@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from typing import Any, TextIO
 
+from .dx import compute_next_action
 from .providers import ProviderRegistry
 from .scheduler import TaskScheduler
 from .spec import validate_organization
@@ -37,6 +38,19 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "providers_config": {"type": "string", "description": "Optional path to providers.yaml"},
             },
+        },
+    },
+    {
+        "name": "persona_next",
+        "description": "Deterministic state-machine guide returning the exact next step (CONFIRM_CRITERIA, INGEST_PENDING_RUN, DISPATCH_BLIND_SUBAGENT, DISPATCH_BUILDER, DISPATCH_ADVISOR, ASK_HUMAN_HITL, or DONE).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "workspace": {"type": "string"},
+                "work_dir": {"type": "string"},
+                "team": {"type": "string"},
+            },
+            "required": ["workspace"],
         },
     },
     {
@@ -174,9 +188,11 @@ class PersonaMCPServer:
             return {"providers": reg.detect_available()}
 
         ws = Path(args["workspace"])
-        wd = Path(args["work_dir"])
+        wd = Path(args.get("work_dir") or ws)
         sched = TaskScheduler(wd, workspace_root=ws, team_name=args.get("team"))
 
+        if name == "persona_next":
+            return compute_next_action(sched)
         if name == "persona_status":
             return {
                 "state": sched.load_state(),

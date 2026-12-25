@@ -213,7 +213,7 @@ def run_doctor(workspace: Path | None, providers_config: Path | None = None) -> 
     provs = reg.detect_available()
     ready_apis = [p["name"] for p in provs if p["available"] and p["kind"].endswith("Provider") and p["name"] not in ("ollama", "vllm", "subagent") and not p["name"].endswith("-cli")]
     ready_clis = [p["name"] for p in provs if p["available"] and p["name"].endswith("-cli")]
-    local_endpoints = [p["name"] for p in provs if p["name"] in ("ollama", "vllm")]
+    local_endpoints = [p["name"] for p in provs if p["available"] and p["name"] in ("ollama", "vllm")]
 
     ws_status: dict[str, Any] = {"detected": False}
     if ws and (ws / "teams").is_dir():
@@ -492,6 +492,17 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
     inbox = collect_inbox(sched)
     st = str(state.get("status") or "IDLE")
 
+    if st == "RUNNING" and state.get("pending_run_id"):
+        rid = str(state["pending_run_id"])
+        ppath = sched.bb.bundles_dir / rid / "prompt.md"
+        return {
+            "action": "INGEST_PENDING_RUN",
+            "run_id": rid,
+            "prompt_path": str(ppath) if ppath.is_file() else None,
+            "reason": f"A bundle ({rid}) is currently in flight; complete or ingest it before bundling another step.",
+            "command": f"porg --workspace {sched.workspace_root} ingest --run-id {rid} --response <response.json> --model-family <family>",
+        }
+
     if st == "AWAITING_HUMAN_DECISION" or inbox["total_actionable"] > 0:
         return {
             "action": "ASK_HUMAN_HITL",
@@ -737,7 +748,7 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
                 )
         lines.append(f"Cloud APIs: {', '.join(payload['ready_api_providers']) or '(none configured)'}")
         lines.append(f"Local CLIs: {', '.join(payload['ready_cli_providers']) or '(none on PATH)'}")
-        lines.append(f"Local HTTP: {', '.join(payload['local_openai_endpoints'])}")
+        lines.append(f"Local HTTP: {', '.join(payload['local_endpoints'] if 'local_endpoints' in payload else payload['local_openai_endpoints']) or '(none running)'}")
         if payload["hints"]:
             lines.append("Hints:")
             for h in payload["hints"]:
@@ -803,6 +814,9 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
         ]
         for idx, ac in enumerate(payload.get("acceptance_criteria") or [], 1):
             lines.append(f"    {idx}. {ac}")
+        if payload.get("assignments"):
+            pairs = ", ".join(f"{r}={p}" for r, p in sorted(payload["assignments"].items()))
+            lines.append(f"  Staffed People: {pairs}")
         if payload.get("starter_files"):
             lines.append(f"  Starter files: {', '.join(Path(x).name for x in payload['starter_files'])}")
         if payload.get("run_result"):

@@ -601,9 +601,12 @@ class PersonRuntime:
         return scored[:top_k]
 
     def record_card_use(self, card_id: str, *, helpful: bool, today: str | None = None) -> PersonCard:
-        p = self.cards_dir / f"{card_id}.md"
-        if not p.is_file():
-            raise FileNotFoundError(f"Card not found for person {self.spec.person_id!r}: {card_id!r}")
+        cid = str(card_id or "").strip()
+        if not _CARD_ID_RE.fullmatch(cid):
+            raise ValueError(f"Invalid card_id: {card_id!r}")
+        p = (self.cards_dir / f"{cid}.md").resolve()
+        if self.cards_dir.resolve() not in p.parents or p.is_symlink() or not p.is_file():
+            raise FileNotFoundError(f"Card not found for person {self.spec.person_id!r}: {cid!r}")
         card = _parse_card(p)
         card.uses += 1
         if helpful:

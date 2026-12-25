@@ -194,7 +194,6 @@ class ProviderRegistry:
         pb = person_model_binding or {}
         person_prov = str(pb.get("provider") or "").strip() or None
         person_model = str(pb.get("model") or "").strip() or None
-        eff_model = model or person_model
 
         chosen_name = (
             explicit_provider
@@ -202,6 +201,10 @@ class ProviderRegistry:
             else (provider_map or {}).get(persona.name)
             or person_prov
             or self.persona_bindings.get(persona.name)
+        )
+        # Only inherit Person's bound model when chosen provider matches person_prov (or person_prov is unset)
+        eff_model = model or (
+            person_model if (not person_prov or not chosen_name or chosen_name == person_prov) else None
         )
         if chosen_name and chosen_name != "auto":
             prov = self.build_override(chosen_name, model=eff_model, base_url=base_url)

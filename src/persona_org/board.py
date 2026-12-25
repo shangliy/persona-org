@@ -883,7 +883,7 @@ def serve_board_web(
                     return f"Rejected cross-origin request from {origin!r}"
             host_hdr = (self.headers.get("Host") or "").strip()
             if host_hdr:
-                h_only = host_hdr.split(":")[0].strip("[]")
+                h_only = urlparse(f"//{host_hdr}").hostname or ""
                 if host in _LOOPBACK_HOSTS and h_only not in _LOOPBACK_HOSTS:
                     return f"Rejected non-loopback Host header {host_hdr!r}"
             return None

@@ -315,6 +315,14 @@ def test_ws4_ws5_failed_spend_zero_cap_pricing_model_binding_cli_model_and_ollam
     resolved = sched.resolve_provider(prov_reg, sched.personas["architect"], explicit_provider="auto")
     assert resolved.name == "openai"
     assert resolved.model == "gpt-4.1"
+    # Overriding --provider anthropic MUST NOT leak openai's gpt-4.1 model into AnthropicProvider!
+    overridden = sched.resolve_provider(prov_reg, sched.personas["architect"], explicit_provider="anthropic")
+    assert overridden.name == "anthropic"
+    assert overridden.model != "gpt-4.1"
+
+    # record_card_use rejects path traversal card_id
+    with pytest.raises(ValueError, match="Invalid card_id"):
+        reg_ppl.require("arc_openai").record_card_use("../escape", helpful=True)
 
     # Failed-step spend MUST be logged into budget_ledger.jsonl BEFORE raising schema/validator error!
     sched.project.set_goal_status("active")
