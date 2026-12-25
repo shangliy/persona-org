@@ -81,6 +81,14 @@ from .rsi_archive import (
 )
 from .scheduler import TaskScheduler
 from .sdk import PersonaOrg
+from .skills_engine import (
+    SkillDoc,
+    default_org_skills_dir,
+    discover_skills,
+    graduate_cards_to_skill,
+    resolve_effective_skills,
+    select_skills_progressive,
+)
 from .spec import (
     MAX_PERSONA_BODY_BYTES,
     PersonaSpec,
@@ -136,6 +144,7 @@ __all__ = [
     "ProviderAdapter",
     "ProviderError",
     "ProviderRegistry",
+    "SkillDoc",
     "SlotDefinition",
     "SlotVerifierRegistry",
     "SubagentBridgeProvider",
@@ -153,11 +162,14 @@ __all__ = [
     "compute_cost_usd",
     "create_split_manifest",
     "default_global_people_dir",
+    "default_org_skills_dir",
     "describe_templates",
+    "discover_skills",
     "discover_teams",
     "estimate_tokens",
     "find_workspace_root",
     "generate_project_yaml",
+    "graduate_cards_to_skill",
     "infer_template_for_goal",
     "install_agent_skill",
     "lint_prose_anti_slop",
@@ -177,11 +189,13 @@ __all__ = [
     "render_board_html",
     "render_board_markdown",
     "render_board_terminal",
+    "resolve_effective_skills",
     "run_doctor",
     "scaffold_project",
     "scaffold_starter_artifacts",
     "scaffold_workspace",
     "search_markdown_kb",
+    "select_skills_progressive",
     "serve_board_web",
     "start_project",
     "validate_organization",

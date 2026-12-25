@@ -11,6 +11,7 @@ import uuid
 
 from .blackboard import BlackboardStore
 from .people import PersonRuntime, search_markdown_kb
+from .skills_engine import resolve_effective_skills, select_skills_progressive
 from .spec import (
     PersonaSpec,
     TeamSpec,
@@ -128,6 +129,7 @@ class ContextAssembler:
         extra_forbidden_check: dict[str, Any] | None = None,
         person: PersonRuntime | None = None,
         project_id: str | None = None,
+        step_skills: list[str] | None = None,
     ) -> dict[str, Any]:
         if persona.name not in self.team.roster:
             raise ValueError(f"Persona {persona.name!r} is not in team {self.team.name!r}")
@@ -208,15 +210,34 @@ class ContextAssembler:
                         f"{pc['title']}: {pc['body'][:360]}"
                     )
 
-        # Inject declared Persona skills if present under workspace skills/<name>/SKILL.md
-        for sk in persona.skills:
-            sk_path = self.bb.workspace_root / "skills" / sk / "SKILL.md"
-            if sk_path.is_file():
-                sk_text = sk_path.read_text(encoding="utf-8", errors="replace").strip()
-                if sk_text:
-                    sections.append("")
-                    sections.append(f"## Attached Skill: `{sk}`")
-                    sections.append(sk_text[:2500])
+        # Progressive Disclosure Skill Loading:
+        # EffectiveSkills = (Persona.skills U Person.skills U Step.skills) \ Persona.denied_skills
+        eff_skills, forced_skills = resolve_effective_skills(
+            persona,
+            person_skills=(person.spec.skills if person is not None else ()),
+            step_skills=list(step_skills or ()),
+        )
+        skill_sel = select_skills_progressive(
+            eff_skills,
+            query=f"{task_route} {task_prompt}",
+            workspace_root=self.bb.workspace_root,
+            forced_skills=forced_skills,
+            max_expanded=2,
+            disallow_under=(self.bb.work_dir if anonymize else None),
+        )
+        if skill_sel["catalog"]:
+            sections.append("")
+            sections.append("## Available Skills Catalog (Progressive Disclosure)")
+            for item in skill_sel["catalog"]:
+                sections.append(
+                    f"- `{item['name']}` [{item['source_host']}]: {item['description']}"
+                )
+        if skill_sel["expanded"]:
+            sections.append("")
+            sections.append("## Active Expanded Skills (Relevant to Current Step)")
+            for item in skill_sel["expanded"]:
+                sections.append(f"### Skill: `{item['name']}` ({item['source_host']})")
+                sections.append(item["body"])
 
         # Read-only Knowledge Mounts (Persona + Person), strictly blocking project-internal mounts for blind critics
         all_mounts = list(persona.knowledge_mounts) + (
@@ -362,6 +383,10 @@ class ContextAssembler:
             "included_memory_ids": [e["id"] for e in mem_entries],
             "included_person_card_ids": included_person_cards,
             "included_mount_card_ids": included_mount_cards,
+            "available_skills": [s["name"] for s in skill_sel["catalog"]],
+            "expanded_skills": [s["name"] for s in skill_sel["expanded"]],
+            "missing_skills": list(skill_sel["missing"]),
+            "blocked_skills": list(skill_sel["blocked"]),
             "anonymized": anonymize,
             "estimated_tokens": est_tokens,
             "prompt_path": str(prompt_path),

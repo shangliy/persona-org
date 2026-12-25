@@ -74,6 +74,7 @@ class PersonSpec:
     root_dir: Path
     source_path: Path
     sha256: str
+    skills: tuple[str, ...] = ()
     created_at: str = ""
     updated_at: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
@@ -228,6 +229,7 @@ def load_person(person_dir: Path, *, scope: str) -> PersonSpec:
     if not isinstance(mb, dict):
         raise ValueError(f"model_binding must be a mapping in {pfile}")
     traits = tuple(str(x).strip() for x in (data.get("traits") or []) if str(x).strip())
+    skills = tuple(str(x).strip() for x in (data.get("skills") or []) if str(x).strip())
     mounts_raw = data.get("knowledge_mounts") or []
     mounts: list[dict[str, Any]] = []
     for m in mounts_raw:
@@ -255,6 +257,7 @@ def load_person(person_dir: Path, *, scope: str) -> PersonSpec:
         root_dir=person_dir.resolve(),
         source_path=pfile.resolve(),
         sha256=file_sha256(pfile),
+        skills=skills,
         created_at=str(data.get("created_at") or ""),
         updated_at=str(data.get("updated_at") or ""),
         metadata=dict(data.get("metadata") or {}),
@@ -273,6 +276,70 @@ class PersonRuntime:
     def reload(self) -> PersonSpec:
         self.spec = load_person(self.spec.root_dir, scope=self.spec.scope)
         return self.spec
+
+    def equip_skill(self, skill_name: str) -> dict[str, Any]:
+        sn = skill_name.strip()
+        if not sn:
+            raise ValueError("Skill name cannot be empty")
+        raw = yaml.safe_load(self.spec.source_path.read_text(encoding="utf-8"))
+        cur = [str(x).strip() for x in (raw.get("skills") or []) if str(x).strip()]
+        if sn not in cur:
+            cur.append(sn)
+        raw["skills"] = cur
+        raw["updated_at"] = _now_iso()
+        self.spec.source_path.write_text(
+            yaml.safe_dump(raw, sort_keys=False, allow_unicode=True), encoding="utf-8"
+        )
+        self.reload()
+        return {"person_id": self.spec.person_id, "equipped": sn, "skills": list(self.spec.skills)}
+
+    def unequip_skill(self, skill_name: str) -> dict[str, Any]:
+        sn = skill_name.strip()
+        raw = yaml.safe_load(self.spec.source_path.read_text(encoding="utf-8"))
+        cur = [str(x).strip() for x in (raw.get("skills") or []) if str(x).strip() and str(x).strip() != sn]
+        raw["skills"] = cur
+        raw["updated_at"] = _now_iso()
+        self.spec.source_path.write_text(
+            yaml.safe_dump(raw, sort_keys=False, allow_unicode=True), encoding="utf-8"
+        )
+        self.reload()
+        return {"person_id": self.spec.person_id, "unequipped": sn, "skills": list(self.spec.skills)}
+
+    def graduate_to_skill(
+        self,
+        skill_name: str,
+        *,
+        card_ids: list[str] | None = None,
+        min_helpful: int = 1,
+        description: str | None = None,
+        dest_root: Path | None = None,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """Distill high-utility personal cards into a reusable organization SKILL.md."""
+        from .skills_engine import graduate_cards_to_skill
+
+        active = self.list_cards(include_inactive=False)
+        if card_ids:
+            by_id = {c.id: c for c in active}
+            missing = [cid for cid in card_ids if cid not in by_id]
+            if missing:
+                raise ValueError(f"Unknown or inactive card IDs for {self.spec.person_id!r}: {missing}")
+            selected = [by_id[cid] for cid in card_ids]
+        else:
+            selected = [c for c in active if c.helpful >= min_helpful and c.unhelpful == 0]
+            if not selected:
+                raise ValueError(
+                    f"No active cards for {self.spec.person_id!r} meet min_helpful>={min_helpful} with 0 unhelpful."
+                )
+        return graduate_cards_to_skill(
+            person_id=self.spec.person_id,
+            persona_name=self.spec.persona,
+            cards=selected,
+            skill_name=skill_name,
+            description=description,
+            dest_root=dest_root,
+            force=force,
+        )
 
     def list_cards(self, *, include_inactive: bool = False) -> list[PersonCard]:
         if not self.cards_dir.is_dir():
@@ -684,6 +751,7 @@ class PeopleRegistry:
         provider: str | None = None,
         model: str | None = None,
         traits: list[str] | None = None,
+        skills: list[str] | None = None,
         knowledge_mounts: list[dict[str, Any]] | None = None,
         scope: str = "global",
         force: bool = False,
@@ -718,6 +786,7 @@ class PeopleRegistry:
                 "model": model.strip() if model else None,
             },
             "traits": [t.strip() for t in (traits or ()) if t.strip()],
+            "skills": [s.strip() for s in (skills or ()) if s.strip()],
             "knowledge_mounts": list(knowledge_mounts or ()),
             "created_at": now,
             "updated_at": now,
@@ -783,6 +852,7 @@ class PeopleRegistry:
                     "scope": rt.spec.scope,
                     "model_binding": rt.spec.model_binding,
                     "traits": list(rt.spec.traits),
+                    "skills": list(rt.spec.skills),
                     "knowledge_mounts": list(rt.spec.knowledge_mounts),
                     "calibration": rt.calibration_summary(),
                     "root_dir": str(rt.spec.root_dir),

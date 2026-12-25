@@ -74,6 +74,18 @@ porg people show prof_zhang
 porg people evolve prof_zhang --stale-days 30 --apply
 ```
 
+### Skills × Persona × People (Progressive Disclosure & Graduation)
+- **Skill = Operational SOP (`How`)**: Auto-discovered across `project/skills/`, `~/.persona-org/skills/`, `~/.agents/skills/` (Antigravity), `~/.claude/skills/` (Claude Code), and `~/.codex/skills/` (Codex).
+- **Effective Skills Algebra**: `(Persona.skills ∪ Person.skills ∪ Step.skills) \ Persona.denied_skills` — blind roles stay protected via `denied_skills`.
+- **Progressive Disclosure**: All equipped skills appear as 1-line catalog entries; only the Top-2 skills relevant to the current task step are expanded in full so context stays sharp.
+- **Person → Skill Graduation**: Promote a Person's verified high-utility cards (`helpful >= 1`, Answer-Guard clean) into a shared `SKILL.md` for the whole organization!
+
+```bash
+porg skills                                              # inspect all cross-host discoverable skills
+porg people equip prof_zhang pub-figures                 # equip an existing Antigravity/Claude/Codex skill
+porg people graduate prof_zhang --to-skill raw-log-audit # graduate verified personal cards into a shared SKILL.md
+```
+
 ## Five Built-In Flagship Scenarios
 
 `persona-org` ships with ready-to-use multi-persona organizations tailored to four high-leverage domains:

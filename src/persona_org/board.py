@@ -86,6 +86,7 @@ def collect_board_data(sched: TaskScheduler) -> dict[str, Any]:
                     "person_id": p_rt.spec.person_id,
                     "display_name": p_rt.spec.display_name,
                     "scope": p_rt.spec.scope,
+                    "skills": list(p_rt.spec.skills),
                     "active_cards": cal["active_cards"],
                     "total_steps": cal["total_steps"],
                     "human_approval_rate": cal["human_approval_rate"],
@@ -689,8 +690,9 @@ def render_board_html(initial_data: dict[str, Any]) -> str:
       document.getElementById("roster-count").textContent = String(roster.length);
       document.getElementById("col-roster").innerHTML = roster.map(r => {{
         const ap = r.assigned_person;
+        const skText = ap && ap.skills && ap.skills.length ? ` | skills=${{esc(ap.skills.join(", "))}}` : "";
         const personLine = ap
-          ? `<div class="meta" style="color:var(--blue);margin-bottom:3px;">Person: ${{esc(ap.display_name)}} (${{esc(ap.person_id)}} · ${{esc(ap.scope)}}) | steps=${{esc(ap.total_steps)}} · cards=${{esc(ap.active_cards)}}</div>`
+          ? `<div class="meta" style="color:var(--blue);margin-bottom:3px;">Person: ${{esc(ap.display_name)}} (${{esc(ap.person_id)}} · ${{esc(ap.scope)}}) | steps=${{esc(ap.total_steps)}} · cards=${{esc(ap.active_cards)}}${{skText}}</div>`
           : "";
         return `
         <div class="card">

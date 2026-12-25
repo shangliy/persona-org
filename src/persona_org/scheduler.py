@@ -253,6 +253,12 @@ class TaskScheduler:
 
         disallowed = self._disallowed_families(spec, state)
         person = self.resolve_person_for_role(spec.name)
+        route_steps = (self.team.task_routes.get(task_route) or {}).get("steps") or []
+        step_skills: list[str] = []
+        for st in route_steps:
+            if st.get("persona") == spec.name and st.get("skills"):
+                step_skills = [str(x).strip() for x in st["skills"] if str(x).strip()]
+                break
         bundle = self.assembler.compile(
             spec,
             task_route=task_route,
@@ -263,6 +269,7 @@ class TaskScheduler:
             disallowed_families=disallowed,
             person=person,
             project_id=(self.project.spec.project_id if self.project else None),
+            step_skills=step_skills,
         )
         bundle_path = self.bb.bundles_dir / bundle["run_id"] / "context_bundle.json"
         bundle_with_proto = {**bundle, "protocol": chosen_protocol}

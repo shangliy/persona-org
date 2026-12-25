@@ -35,6 +35,7 @@ from .people import PeopleRegistry, VALID_CARD_KINDS
 from .project import ProjectRuntime, load_project
 from .providers import DryRunProvider, ProviderRegistry
 from .scheduler import TaskScheduler
+from .skills_engine import default_org_skills_dir, discover_skills
 from .spec import validate_organization
 from .templates import describe_templates, list_templates, scaffold_project, scaffold_workspace
 
@@ -179,6 +180,7 @@ def build_parser() -> argparse.ArgumentParser:
     ppl_cr.add_argument("--provider", default=None, help="Optional bound provider (e.g. anthropic, openai, claude-cli)")
     ppl_cr.add_argument("--model", default=None, help="Optional bound model ID")
     ppl_cr.add_argument("--trait", action="append", default=[], help="Personal cognitive/style trait (repeatable)")
+    ppl_cr.add_argument("--skill", action="append", default=[], help="Equip a Skill by name (repeatable; auto-discovered across project/org/Antigravity/Claude/Codex)")
     ppl_cr.add_argument("--mount", action="append", default=[], help="Read-only Markdown KB directory mount (e.g. ~/Documents/SecondBrain/kb/cards)")
     ppl_cr.add_argument("--scope", choices=("global", "local"), default="global", help="Store in ~/.persona-org/people (global) or <workspace>/people (local)")
     ppl_cr.add_argument("--force", action="store_true")
@@ -217,6 +219,25 @@ def build_parser() -> argparse.ArgumentParser:
     ppl_as.add_argument("role", help="Persona role name in TEAM.yaml (e.g. professor, reviewer)")
     ppl_as.add_argument("person_id", help="Concrete Person ID to assign")
     ppl_as.add_argument("--project", type=Path, default=None)
+
+    ppl_eq = ppl_sub.add_parser("equip", help="Equip a Skill onto a concrete Person")
+    ppl_eq.add_argument("person_id")
+    ppl_eq.add_argument("skill_name")
+
+    ppl_ueq = ppl_sub.add_parser("unequip", help="Remove a Skill from a concrete Person")
+    ppl_ueq.add_argument("person_id")
+    ppl_ueq.add_argument("skill_name")
+
+    ppl_grad = ppl_sub.add_parser("graduate", help="Distill a Person's verified high-utility cards into a reusable organization SKILL.md")
+    ppl_grad.add_argument("person_id")
+    ppl_grad.add_argument("--to-skill", required=True, help="Target lowercase skill slug")
+    ppl_grad.add_argument("--cards", default=None, help="Comma-separated card IDs (defaults to all helpful>=min-helpful & unhelpful==0 cards)")
+    ppl_grad.add_argument("--min-helpful", type=int, default=1)
+    ppl_grad.add_argument("--description", default=None)
+    ppl_grad.add_argument("--scope", choices=("global", "local"), default="global", help="Write to ~/.persona-org/skills (global) or <workspace>/skills (local)")
+    ppl_grad.add_argument("--force", action="store_true")
+
+    sub.add_parser("skills", help="List all discoverable Skills across project, ~/.persona-org, Antigravity, Claude Code, and Codex")
 
     # --- Plumbing / scripting commands ---
 
@@ -400,6 +421,21 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "templates":
             return _emit({"templates": describe_templates()})
 
+        if args.action == "skills":
+            ws_sk, _ = resolve_workspace_and_workdir(args.workspace, None)
+            has_ws = (ws_sk / "PROJECT.yaml").is_file() or (ws_sk / "teams").is_dir() or (ws_sk / "skills").is_dir()
+            found = discover_skills(ws_sk if has_ws else None)
+            uniq: dict[str, dict[str, str]] = {}
+            for doc in found.values():
+                uniq[doc.name] = {
+                    "name": doc.name,
+                    "source_host": doc.source_host,
+                    "description": doc.description,
+                    "path": str(doc.path),
+                }
+            items = [uniq[k] for k in sorted(uniq.keys())]
+            return _emit({"skills": items, "count": len(items)}, pretty_kind="skills-list", as_json=args.as_json)
+
         if args.action == "people":
             ws_ppl, _ = resolve_workspace_and_workdir(args.workspace, None)
             reg_ppl = PeopleRegistry(ws_ppl if (ws_ppl / "PROJECT.yaml").is_file() or (ws_ppl / "teams").is_dir() else None)
@@ -414,6 +450,7 @@ def main(argv: list[str] | None = None) -> int:
                     provider=args.provider,
                     model=args.model,
                     traits=args.trait,
+                    skills=args.skill,
                     knowledge_mounts=mounts,
                     scope=args.scope,
                     force=args.force,
@@ -428,6 +465,7 @@ def main(argv: list[str] | None = None) -> int:
                         "root_dir": str(rt.spec.root_dir),
                         "model_binding": rt.spec.model_binding,
                         "traits": list(rt.spec.traits),
+                        "skills": list(rt.spec.skills),
                     },
                     pretty_kind="people-create",
                     as_json=args.as_json,
@@ -458,6 +496,7 @@ def main(argv: list[str] | None = None) -> int:
                         "scope": rt.spec.scope,
                         "model_binding": rt.spec.model_binding,
                         "traits": list(rt.spec.traits),
+                        "skills": list(rt.spec.skills),
                         "knowledge_mounts": list(rt.spec.knowledge_mounts),
                         "calibration": rt.calibration_summary(),
                         "cards": cards,
@@ -522,6 +561,25 @@ def main(argv: list[str] | None = None) -> int:
                 p_path = (args.project or (ws_ppl / "PROJECT.yaml")).resolve()
                 proj = ProjectRuntime(p_path)
                 res = proj.assign_person(args.role, args.person_id)
+                return _emit(res)
+            if args.ppl_action == "equip":
+                rt = reg_ppl.require(args.person_id)
+                return _emit(rt.equip_skill(args.skill_name))
+            if args.ppl_action == "unequip":
+                rt = reg_ppl.require(args.person_id)
+                return _emit(rt.unequip_skill(args.skill_name))
+            if args.ppl_action == "graduate":
+                rt = reg_ppl.require(args.person_id)
+                card_ids = [c.strip() for c in args.cards.split(",") if c.strip()] if args.cards else None
+                dest_root = (ws_ppl / "skills") if args.scope == "local" else default_org_skills_dir()
+                res = rt.graduate_to_skill(
+                    args.to_skill,
+                    card_ids=card_ids,
+                    min_helpful=args.min_helpful,
+                    description=args.description,
+                    dest_root=dest_root,
+                    force=args.force,
+                )
                 return _emit(res)
 
         ws, resolved_wd = resolve_workspace_and_workdir(

@@ -630,11 +630,21 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
             lines.append(f"  Next: {payload['next_step']}")
         return "\n".join(lines)
 
+    if kind == "skills-list":
+        if not payload["skills"]:
+            return "No skills discovered across project, ~/.persona-org, ~/.agents, ~/.claude, or ~/.codex."
+        lines = [f"Discoverable Skills ({payload['count']}):", "-" * 60]
+        for s in payload["skills"]:
+            lines.append(f"  - {s['name']:<24} [{s['source_host']:<11}] {s['description'][:64]}")
+        return "\n".join(lines)
+
     if kind == "people-create":
+        sk = ", ".join(payload.get("skills") or []) or "(none)"
         return (
             f"Created Person `{payload['person_id']}` ({payload['display_name']}) = new Persona(`{payload['persona']}`)\n"
             f"  Scope:    {payload['scope']} ({payload['root_dir']})\n"
-            f"  Binding:  provider={payload['model_binding'].get('provider') or 'auto'} | model={payload['model_binding'].get('model') or 'default'}"
+            f"  Binding:  provider={payload['model_binding'].get('provider') or 'auto'} | model={payload['model_binding'].get('model') or 'default'}\n"
+            f"  Skills:   {sk}"
         )
 
     if kind == "people-list":
@@ -643,18 +653,21 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
         lines = [f"People Talent Pool ({payload['count']} active):", "-" * 56]
         for p in payload["people"]:
             cal = p["calibration"]
+            sk_n = len(p.get("skills") or [])
             lines.append(
                 f"  - {p['person_id']:<16} ({p['display_name']}) | persona={p['persona']:<14} | "
-                f"{p['scope']:<6} | steps={cal['total_steps']} cards={cal['active_cards']}"
+                f"{p['scope']:<6} | steps={cal['total_steps']} cards={cal['active_cards']} skills={sk_n}"
             )
         return "\n".join(lines)
 
     if kind == "people-show":
         cal = payload["calibration"]
+        sk = ", ".join(payload.get("skills") or []) or "(none)"
         lines = [
             f"Person: {payload['display_name']} (`{payload['person_id']}` = new Persona(`{payload['persona']}`))",
             f"  Scope:       {payload['scope']} ({payload['root_dir']})",
             f"  Model:       provider={payload['model_binding'].get('provider') or 'auto'} | model={payload['model_binding'].get('model') or 'default'}",
+            f"  Skills:      {sk}",
             f"  Calibration: steps={cal['total_steps']} | projects={cal['projects_count']} | "
             f"validator_pass={cal['validator_pass_rate']:.0%} | human_approval={cal['human_approval_rate'] if cal['human_approval_rate'] is not None else 'N/A'}",
             f"  Cards:       {len(payload['cards'])} active",

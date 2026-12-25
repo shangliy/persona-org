@@ -38,12 +38,14 @@ porg board                 # snapshot in terminal
 porg board --watch         # live auto-refresh in terminal
 porg board --web           # local Looseleaf Paper-and-Ink Kanban at http://127.0.0.1:8765
 
-# 3. Concrete People (`person = new Persona()`) — cross-project learning & calibration
-porg people create prof_zhang --persona professor --name "Prof. Zhang" --mount ~/Documents/SecondBrain/kb/cards
-porg people list
+# 3. Concrete People (`person = new Persona()`) + Cross-Host Skills (`equip` / `graduate`)
+porg skills                                     # discover skills across project, ~/.persona-org, ~/.agents, ~/.claude, ~/.codex
+porg people create prof_zhang --persona professor --name "Prof. Zhang" --skill paper-craft --mount ~/Documents/SecondBrain/kb/cards
+porg people equip prof_zhang de-ai-polish       # equip extra skill (auto Progressive Disclosure at runtime!)
 porg people assign professor prof_zhang
 porg people learn prof_zhang --id zero-gpu-audit --title "Verify logs before reruns" --body "..." --general
 porg people feedback prof_zhang zero-gpu-audit --helpful
+porg people graduate prof_zhang --to-skill zero-gpu-paper-audit   # promote verified cards into a shared SKILL.md!
 porg people evolve prof_zhang --apply
 
 # 4. Advance / Inspect / Approve

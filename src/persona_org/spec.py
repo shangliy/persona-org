@@ -78,7 +78,7 @@ _PERSONA_REQUIRED_KEYS = frozenset(
         "decision_contract",
     }
 )
-_PERSONA_OPTIONAL_KEYS = frozenset({"cognitive_profile", "budget_policy", "knowledge_mounts"})
+_PERSONA_OPTIONAL_KEYS = frozenset({"cognitive_profile", "budget_policy", "knowledge_mounts", "denied_skills"})
 _PERSONA_TOP_KEYS = _PERSONA_REQUIRED_KEYS | _PERSONA_OPTIONAL_KEYS
 
 _TEAM_REQUIRED_KEYS = frozenset(
@@ -185,6 +185,7 @@ class PersonaSpec:
     cognitive_profile: dict[str, Any] = field(default_factory=dict)
     budget_policy: dict[str, Any] = field(default_factory=dict)
     knowledge_mounts: tuple[dict[str, Any], ...] = ()
+    denied_skills: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -316,10 +317,20 @@ def load_persona(
     skills = fm["skills"]
     if not isinstance(skills, list) or any(not isinstance(s, str) or not s.strip() for s in skills):
         raise ValueError(f"skills must be a list of skill names in {path}")
+    denied_skills_raw = fm.get("denied_skills") or []
+    if not isinstance(denied_skills_raw, list) or any(
+        not isinstance(s, str) or not s.strip() for s in denied_skills_raw
+    ):
+        raise ValueError(f"denied_skills must be a list of skill names in {path}")
+    overlap_sk = set(skills) & set(denied_skills_raw)
+    if overlap_sk:
+        raise ValueError(f"Persona {name!r} has overlapping skills and denied_skills: {sorted(overlap_sk)}")
     if strict_skills:
+        from .skills_engine import discover_skills
+        avail_skills = discover_skills(root)
         for sk in skills:
-            if not (root / "skills" / sk / "SKILL.md").is_file():
-                raise ValueError(f"Referenced skill not found for {name}: skills/{sk}/SKILL.md")
+            if sk not in avail_skills and not (root / "skills" / sk / "SKILL.md").is_file():
+                raise ValueError(f"Referenced skill not found for {name}: {sk!r}")
 
     tools = fm["tools"]
     if not isinstance(tools, dict) or tools.get("mode") not in VALID_TOOL_MODES:
@@ -452,6 +463,7 @@ def load_persona(
         cognitive_profile=cog_norm,
         budget_policy=bp_norm,
         knowledge_mounts=tuple(km_norm),
+        denied_skills=tuple(str(s).strip() for s in denied_skills_raw),
     )
 
 
