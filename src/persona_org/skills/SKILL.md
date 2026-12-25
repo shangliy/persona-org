@@ -7,20 +7,24 @@ description: Use `porg` (`persona-org`) to turn a single idea or rough direction
 
 `persona-org` turns a user's raw idea into a structured, self-running multi-agent **Project (`PROJECT.yaml`) + Team (`TEAM.yaml`) + Personas (`PERSONA.md`)** with strict context isolation, blind anonymization, anti-prose-only rebuttals, hard budget caps, and a **live Kanban status board** (`BOARD.md` + `porg board --web`).
 
+## When to Auto-Trigger (and When NOT to)
+- **Skip `porg`** for 1-turn Q&A, 2-line bugfixes, or quick lookups (zero overhead).
+- **Auto-trigger `porg`** whenever the user brings a multi-step project/direction (paper, app feature, GTM campaign, video series, RSI benchmark), requests adversarial/blind review, or wants budget-capped multi-round iteration with HITL gates.
+
 ## Zero-Friction 3-Step User Flow (Default Behavior in Any Coding Agent)
 
 Whenever the user brings an idea or rough direction (e.g., *"I want to write a paper on ..."*, *"Let's build an app for ..."*, or finishes a few brainstorming turns and says *"let's start"*), execute this exact 3-step loop so the user does ZERO manual plumbing:
 
-1. **Scaffold from Idea (1 Command):**
-   Run `porg start "<idea>"` (or `porg start "<idea>" --template paper-iteration|software-dev|gtm-brand|content-creator|rsi-library-dev`).
+1. **Scaffold & Auto-Staff from Idea (1 Command):**
+   Run `porg start "<idea>" --auto-staff` (or `--assign role=person_id` to reuse calibrated global People with zero copy-paste).
    - Automatically creates `PROJECT.yaml`, `IDEA.md`, domain starter artifacts (`paper/main.tex`, `SPEC.md`, `draft.md`, `script.md`, etc.), `personas/`, `teams/`, and initial live `BOARD.md`.
 2. **Confirm Acceptance Criteria First (Direct In-Chat Approval):**
-   - Present the proposed `acceptance_criteria`, chosen persona roster, and USD budget cap directly to the user in chat (use `ask_question` when available: **Approve & Launch Agents**, **Tighten Criteria First**, or **Adjust Budget/Scope**).
+   - Present the proposed `acceptance_criteria`, assigned People/skills, and USD budget cap directly to the user in chat (use `ask_question` when available: **Approve & Launch Agents**, **Tighten Criteria First**, or **Adjust Budget/Scope**).
    - If the user wants stricter criteria or `confirm_goal` is enabled, run cold-start persona confirmers (`porg bundle --task confirm_goal ...` + `porg ingest`) and fold their refinements into `PROJECT.yaml`.
-3. **Auto-Launch Personas & Maintain Live Status Board:**
-   - Once the user confirms criteria, activate the project (`porg project activate` or `porg start ... --yes`) and immediately launch the multi-persona loop (`porg go` or cold-start subagent `bundle` + `ingest` turns) with **zero manual terminal steps** required from the user.
+3. **Follow `porg next` Loop & Maintain Live Status Board:**
+   - Call `porg next --json` to let the deterministic state machine tell you the exact next step (`DISPATCH_BLIND_SUBAGENT`, `DISPATCH_BUILDER`, `DISPATCH_ADVISOR`, `ASK_HUMAN_HITL`, or `DONE`).
    - `BOARD.md` updates automatically on every step; tell the user they can open the live Looseleaf Kanban UI anytime with `porg board --web` (or watch in terminal with `porg board --watch`).
-   - Whenever any HITL gate (`AWAITING_HUMAN_DECISION`, `porg inbox`) triggers, present the decision directly in chat via `ask_question` and execute `porg approve` on the user's behalf.
+   - Whenever `porg next` returns `ASK_HUMAN_HITL`, present the decision directly in chat via `ask_question` and execute `porg approve` on the user's behalf.
 
 ## Everyday Commands (Zero-Flag Porcelain)
 

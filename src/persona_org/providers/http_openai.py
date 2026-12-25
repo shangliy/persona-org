@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import socket
 import time
 from typing import Any
+from urllib.parse import urlparse
 
-from ..billing import compute_cost_usd, parse_openai_usage
+from ..billing import compute_cost_usd_with_provenance, parse_openai_usage
 from ..spec import normalize_family
 from .base import ProviderError, extract_json_object, http_post_json
 
@@ -118,16 +120,35 @@ class OpenAICompatibleProvider:
         self.json_mode = json_mode
         self.extra_headers = dict(extra_headers or {})
 
-    def _resolve_api_key(self) -> str:
-        return self._explicit_api_key or os.environ.get(self.api_key_env, "").strip()
+    def _resolve_api_key(self, scoped_env: dict[str, str] | None = None) -> str:
+        if self._explicit_api_key:
+            return self._explicit_api_key
+        if scoped_env is not None:
+            return str(scoped_env.get(self.api_key_env) or "").strip()
+        return os.environ.get(self.api_key_env, "").strip()
+
+    def _tcp_probe(self, timeout_sec: float = 0.15) -> bool:
+        try:
+            parsed = urlparse(self.base_url)
+            host = parsed.hostname
+            if not host:
+                return False
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            with socket.create_connection((host, port), timeout=timeout_sec):
+                return True
+        except OSError:
+            return False
 
     def is_available(self) -> bool:
         if not self.require_api_key:
+            if self.name in ("ollama", "vllm"):
+                return self._tcp_probe()
             return True
         return bool(self._resolve_api_key())
 
     def run(self, bundle: dict[str, Any], prompt_path: Path) -> dict[str, Any]:
-        api_key = self._resolve_api_key()
+        scoped_env = bundle.get("_scoped_env") if isinstance(bundle, dict) else None
+        api_key = self._resolve_api_key(scoped_env=scoped_env)
         if self.require_api_key and not api_key:
             raise ProviderError(
                 f"Provider {self.name!r} requires environment variable {self.api_key_env}"
@@ -137,6 +158,8 @@ class OpenAICompatibleProvider:
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
 
+        bp = bundle.get("budget_policy") or {}
+        eff_timeout = int(bp.get("timeout_sec") or self.timeout)
         payload: dict[str, Any] = {
             "model": self.model,
             "temperature": self.temperature,
@@ -151,19 +174,21 @@ class OpenAICompatibleProvider:
                 {"role": "user", "content": prompt},
             ],
         }
+        if bp.get("max_output_tokens"):
+            payload["max_tokens"] = int(bp["max_output_tokens"])
         if self.json_mode:
             payload["response_format"] = {"type": "json_object"}
 
         url = f"{self.base_url}/chat/completions"
         t0 = time.monotonic()
         try:
-            data = http_post_json(url, payload, headers=headers, timeout=self.timeout)
+            data = http_post_json(url, payload, headers=headers, timeout=eff_timeout)
         except ProviderError:
             if not self.json_mode:
                 raise
             # Some OpenAI-compatible servers reject response_format; retry once without it
             payload.pop("response_format", None)
-            data = http_post_json(url, payload, headers=headers, timeout=self.timeout)
+            data = http_post_json(url, payload, headers=headers, timeout=eff_timeout)
         elapsed = time.monotonic() - t0
 
         choices = data.get("choices") or []
@@ -173,14 +198,17 @@ class OpenAICompatibleProvider:
         content = str(msg.get("content") or "")
         parsed = extract_json_object(content)
         usage = parse_openai_usage(data, wall_clock_sec=elapsed)
-        cost_usd = compute_cost_usd(self.model, usage, provider=self.name)
+        cost_usd, pricing_known = compute_cost_usd_with_provenance(self.model, usage, provider=self.name)
+        usage_dict = usage.to_dict()
+        usage_dict["pricing_known"] = pricing_known
         return {
             "status": "COMPLETED",
             "provider": self.name,
             "model_family": self.family,
             "model_id": self.model,
             "isolation_mode": "http_stateless",
-            "usage": usage.to_dict(),
+            "usage": usage_dict,
             "cost_usd": cost_usd,
+            "pricing_known": pricing_known,
             "response": parsed,
         }

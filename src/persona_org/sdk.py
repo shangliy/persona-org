@@ -82,7 +82,8 @@ class PersonaOrg:
         spec, _ = self.scheduler._resolve_persona_and_protocol(task_route, persona, protocol)
         if isinstance(provider, str):
             disallowed = self.scheduler._disallowed_families(spec, self.scheduler.load_state())
-            prov = self.providers.resolve_for_persona(
+            prov = self.scheduler.resolve_provider(
+                self.providers,
                 spec,
                 disallowed_families=disallowed,
                 explicit_provider=provider,
@@ -116,7 +117,8 @@ class PersonaOrg:
         stop_verdicts: set[str] | None = None,
     ) -> dict[str, Any]:
         def _resolver(spec: Any, disallowed: list[str]) -> ProviderAdapter:
-            return self.providers.resolve_for_persona(
+            return self.scheduler.resolve_provider(
+                self.providers,
                 spec,
                 disallowed_families=disallowed,
                 explicit_provider=provider,

@@ -124,11 +124,15 @@ def test_web_board_api_and_approve_flow(tmp_path: Path) -> None:
             assert snap["state_status"] == "AWAITING_HUMAN_DECISION"
             assert snap["inbox"]["total_actionable"] == 1
 
-        # 3. POST /api/approve clears HITL inbox and updates BOARD.md
+        # 3. POST /api/approve requires CSRF token + explicit approve_all: true
+        csrf = getattr(srv, "csrf_token")
         req = Request(
             f"http://127.0.0.1:{port}/api/approve",
-            data=b"{}",
-            headers={"Content-Type": "application/json"},
+            data=json.dumps({"approve_all": True}).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "X-Persona-Org-CSRF": csrf,
+            },
             method="POST",
         )
         with urlopen(req, timeout=5) as r:

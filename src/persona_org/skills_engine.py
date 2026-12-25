@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
 import os
 from pathlib import Path
 import re
+import time
 from typing import Any
 
 import yaml
@@ -33,6 +33,18 @@ def default_org_skills_dir() -> Path:
     return (Path.home() / ".persona-org" / "skills").expanduser().resolve()
 
 
+def _find_parent_repo_skills(workspace_root: Path) -> Path | None:
+    """Walk upward from workspace_root up to the nearest .git root to find a parent repo's skills/ directory."""
+    cur = workspace_root.resolve()
+    for parent in cur.parents:
+        cand = parent / "skills"
+        if cand.is_dir():
+            return cand
+        if (parent / ".git").exists():
+            break
+    return None
+
+
 def skill_search_roots(
     workspace_root: Path | None = None,
     *,
@@ -42,7 +54,11 @@ def skill_search_roots(
     """Return ordered (host_label, skills_dir) pairs from highest to lowest precedence."""
     roots: list[tuple[str, Path]] = []
     if workspace_root is not None:
-        roots.append(("project", Path(workspace_root).resolve() / "skills"))
+        ws = Path(workspace_root).resolve()
+        roots.append(("project", ws / "skills"))
+        parent_sk = _find_parent_repo_skills(ws)
+        if parent_sk is not None and parent_sk != (ws / "skills"):
+            roots.append(("parent-repo", parent_sk))
     roots.append(("org", default_org_skills_dir()))
 
     env_dirs = os.environ.get("PERSONA_ORG_SKILL_DIRS")
@@ -96,14 +112,21 @@ def discover_skills(
     *,
     home_dir: Path | None = None,
     extra_dirs: list[Path] | None = None,
+    exclude_hosts: set[str] | frozenset[str] = frozenset(),
 ) -> dict[str, SkillDoc]:
-    """Discover SKILL.md files across project, org, Antigravity, Claude Code, and Codex (higher precedence wins)."""
+    """Discover SKILL.md files across project, parent-repo, org, Antigravity, Claude Code, and Codex (symlinks rejected)."""
     found: dict[str, SkillDoc] = {}
     for host_label, root in skill_search_roots(workspace_root, home_dir=home_dir, extra_dirs=extra_dirs):
-        if not root.is_dir():
+        if host_label in exclude_hosts:
             continue
+        if root.is_symlink() or not root.is_dir():
+            continue
+        root_res = root.resolve()
         for sk_file in sorted(root.glob("*/SKILL.md")):
-            if not sk_file.is_file():
+            if sk_file.is_symlink() or sk_file.parent.is_symlink() or not sk_file.is_file():
+                continue
+            sk_res = sk_file.resolve()
+            if root_res not in sk_res.parents:
                 continue
             doc = parse_skill_markdown(sk_file, source_host=host_label)
             key = doc.name
@@ -136,6 +159,14 @@ def resolve_effective_skills(
     return ordered, forced
 
 
+def _is_under_any(path: Path, roots: tuple[Path, ...]) -> bool:
+    p_res = path.resolve()
+    for r in roots:
+        if p_res == r or r in p_res.parents:
+            return True
+    return False
+
+
 def select_skills_progressive(
     effective_skill_names: list[str],
     query: str,
@@ -144,7 +175,8 @@ def select_skills_progressive(
     forced_skills: list[str] | None = None,
     max_expanded: int = 2,
     max_chars_per_skill: int = 2800,
-    disallow_under: Path | None = None,
+    disallow_under: Path | tuple[Path, ...] | list[Path] | None = None,
+    anonymize: bool = False,
     home_dir: Path | None = None,
     extra_dirs: list[Path] | None = None,
 ) -> dict[str, Any]:
@@ -152,10 +184,22 @@ def select_skills_progressive(
     if not effective_skill_names:
         return {"catalog": [], "expanded": [], "missing": [], "blocked": []}
 
-    available = discover_skills(workspace_root, home_dir=home_dir, extra_dirs=extra_dirs)
+    if isinstance(disallow_under, Path):
+        disallow_roots = (disallow_under.resolve(),)
+    elif disallow_under:
+        disallow_roots = tuple(Path(p).resolve() for p in disallow_under)
+    else:
+        disallow_roots = ()
+
+    exclude_hosts = frozenset({"project", "parent-repo"}) if anonymize else frozenset()
+    available = discover_skills(
+        workspace_root,
+        home_dir=home_dir,
+        extra_dirs=extra_dirs,
+        exclude_hosts=exclude_hosts,
+    )
     forced_set = set(forced_skills or ())
     q_tokens = {t.lower() for t in _TOKEN_RE.findall(query or "")}
-    disallow_res = disallow_under.resolve() if disallow_under else None
 
     catalog: list[dict[str, str]] = []
     scored: list[tuple[float, SkillDoc]] = []
@@ -165,11 +209,17 @@ def select_skills_progressive(
     for sname in effective_skill_names:
         doc = available.get(sname)
         if doc is None:
+            if anonymize:
+                all_avail = discover_skills(workspace_root, home_dir=home_dir, extra_dirs=extra_dirs)
+                if sname in all_avail:
+                    blocked.append(sname)
+                    continue
             missing.append(sname)
             continue
-        if disallow_res is not None and (
-            doc.path == disallow_res or disallow_res in doc.path.parents
-        ):
+        if disallow_roots and _is_under_any(doc.path, disallow_roots):
+            blocked.append(sname)
+            continue
+        if anonymize and check_answer_guard(f"{doc.description}\n{doc.body}"):
             blocked.append(sname)
             continue
         catalog.append(
@@ -231,8 +281,15 @@ def graduate_cards_to_skill(
     if not cards:
         raise ValueError("No eligible cards provided to graduate into a skill")
 
-    # Enforce Answer-Guard across every graduated card so one-off secrets/dates/IDs never enter shared skills
+    # Enforce general==True, status=='active', and Answer-Guard across every graduated card
     for c in cards:
+        if getattr(c, "status", "active") != "active":
+            raise ValueError(f"Card {c.id!r} is not active (status={c.status!r}) and cannot graduate to a shared Skill")
+        if not bool(getattr(c, "general", False)):
+            raise ValueError(
+                f"Card {c.id!r} has general=False (project-specific) and cannot graduate to a shared Skill; "
+                "distill into a general card first."
+            )
         ag = check_answer_guard(f"{c.title}\n{c.body}")
         if ag:
             raise ValueError(
@@ -249,7 +306,6 @@ def graduate_cards_to_skill(
         f"Distilled operational skill graduated from {person_id} ({persona_name}) covering "
         + ", ".join(c.title for c in cards[:3])
     )
-    now_iso = datetime.now(timezone.utc).isoformat()
     fm = {
         "name": sname,
         "description": desc,
@@ -257,7 +313,7 @@ def graduate_cards_to_skill(
         "source_persona": persona_name,
         "source_cards": [c.id for c in cards],
         "tags": all_tags,
-        "graduated_at": now_iso,
+        "graduated_epoch": int(time.time()),
     }
     body_lines = [
         f"# Skill: `{sname}`",

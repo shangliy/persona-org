@@ -217,13 +217,15 @@ class ContextAssembler:
             person_skills=(person.spec.skills if person is not None else ()),
             step_skills=list(step_skills or ()),
         )
+        disallow_roots = (self.bb.work_dir.resolve(), self.bb.workspace_root.resolve()) if anonymize else ()
         skill_sel = select_skills_progressive(
             eff_skills,
             query=f"{task_route} {task_prompt}",
             workspace_root=self.bb.workspace_root,
             forced_skills=forced_skills,
             max_expanded=2,
-            disallow_under=(self.bb.work_dir if anonymize else None),
+            disallow_under=disallow_roots,
+            anonymize=anonymize,
         )
         if skill_sel["catalog"]:
             sections.append("")
@@ -268,6 +270,8 @@ class ContextAssembler:
                     query=task_prompt,
                     tags=m.get("tags"),
                     max_cards=int(m.get("max_cards") or 4),
+                    anonymize=anonymize,
+                    disallow_under=disallow_roots,
                 )
                 for h in hits:
                     included_mount_cards.append(h["id"])
@@ -378,6 +382,7 @@ class ContextAssembler:
                 "disallowed_families": disallowed_norm,
                 "eligible_families": eligible_fams,
             },
+            "budget_policy": dict(persona.budget_policy or {}),
             "included_slots": sorted(public_items.keys()),
             "input_digests": input_digests,
             "included_memory_ids": [e["id"] for e in mem_entries],

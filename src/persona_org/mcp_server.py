@@ -106,6 +106,10 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "response": {"type": "object", "description": "JSON response matching persona decision_contract"},
                 "model_family": {"type": "string"},
                 "protocol": {"type": "string"},
+                "waive_heterogeneity_reason": {
+                    "type": "string",
+                    "description": "Explicit auditable waiver for single-host offline subagent sessions",
+                },
             },
             "required": ["workspace", "work_dir", "run_id", "response", "model_family"],
         },
@@ -194,7 +198,8 @@ class PersonaMCPServer:
                 args["task"], args.get("persona"), args.get("protocol")
             )
             disallowed = sched._disallowed_families(spec, sched.load_state())
-            prov = reg.resolve_for_persona(
+            prov = sched.resolve_provider(
+                reg,
                 spec,
                 disallowed_families=disallowed,
                 explicit_provider=args.get("provider") or "auto",
@@ -216,6 +221,7 @@ class PersonaMCPServer:
                 args["response"],
                 model_family=args["model_family"],
                 protocol=args.get("protocol"),
+                heterogeneity_waiver_reason=args.get("waive_heterogeneity_reason"),
             )
         if name == "persona_decide":
             return sched.resolve_human_decision(

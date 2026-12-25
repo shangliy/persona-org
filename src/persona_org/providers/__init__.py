@@ -181,23 +181,30 @@ class ProviderRegistry:
         disallowed_families: list[str] | None = None,
         explicit_provider: str | None = None,
         provider_map: dict[str, str] | None = None,
+        person_model_binding: dict[str, Any] | None = None,
         model: str | None = None,
         base_url: str | None = None,
     ) -> ProviderAdapter:
-        """Select a provider respecting persona bindings, tool write-mode, allowed_families, and distinct_family_from."""
+        """Select a provider respecting explicit args, provider_map, Person.model_binding, providers.yaml, and heterogeneity."""
         disallowed = {normalize_family(f) for f in (disallowed_families or ())}
         raw_allowed = [str(f).strip().lower() for f in persona.model_policy["allowed_families"]]
         allow_any = "any" in raw_allowed
         allowed_norm = {normalize_family(f) for f in raw_allowed}
 
+        pb = person_model_binding or {}
+        person_prov = str(pb.get("provider") or "").strip() or None
+        person_model = str(pb.get("model") or "").strip() or None
+        eff_model = model or person_model
+
         chosen_name = (
             explicit_provider
             if explicit_provider and explicit_provider != "auto"
             else (provider_map or {}).get(persona.name)
+            or person_prov
             or self.persona_bindings.get(persona.name)
         )
         if chosen_name and chosen_name != "auto":
-            prov = self.build_override(chosen_name, model=model, base_url=base_url)
+            prov = self.build_override(chosen_name, model=eff_model, base_url=base_url)
             if prov.name != "subagent":
                 fam = normalize_family(prov.family, model=prov.model)
                 if fam in disallowed:
@@ -212,10 +219,10 @@ class ProviderRegistry:
                     )
             return prov
 
-        # Auto selection: prefer CLI agents for write-capable personas, APIs for read-only/referee
+        # Auto selection: prefer CLI agents for write-capable personas, cloud APIs > CLIs > probed local HTTP for read-only
         needs_write = persona.tools.get("mode") in ("workspace_write", "sandbox_exec")
         cli_names = [n for n in ("claude-cli", "codex-cli", "gemini-cli") if n in self._providers]
-        api_names = [
+        cloud_api_names = [
             n
             for n in (
                 "anthropic",
@@ -226,32 +233,32 @@ class ProviderRegistry:
                 "groq",
                 "together",
                 "siliconflow",
-                "ollama",
-                "vllm",
             )
             if n in self._providers
         ]
+        local_http_names = [n for n in ("ollama", "vllm") if n in self._providers]
         custom_names = [
             n
             for n in self.names()
-            if n not in cli_names and n not in api_names and n != "subagent"
+            if n not in cli_names and n not in cloud_api_names and n not in local_http_names and n != "subagent"
         ]
         order = (
-            (custom_names + cli_names + api_names)
+            (custom_names + cli_names + cloud_api_names + local_http_names)
             if needs_write
-            else (custom_names + api_names + cli_names)
+            else (custom_names + cloud_api_names + cli_names + local_http_names)
         )
 
         for name in order:
             prov = self._providers[name]
             if not prov.is_available():
                 continue
-            fam = normalize_family(prov.family, model=prov.model)
+            cand = self.build_override(name, model=eff_model, base_url=base_url) if eff_model else prov
+            fam = normalize_family(cand.family, model=cand.model)
             if fam in disallowed:
                 continue
             if not allow_any and fam not in allowed_norm:
                 continue
-            return prov
+            return cand
 
         raise ProviderError(
             f"No available provider satisfies {persona.name!r} "

@@ -19,6 +19,7 @@ CLI_PRESETS: dict[str, dict[str, Any]] = {
         "family": "anthropic",
         "args": ["-p", "{prompt}", "--output-format", "text"],
         "read_only_args": ["-p", "{prompt}", "--output-format", "text", "--tools", ""],
+        "model_flag": "--model",
         "read_only_isolation_mode": "cli_no_tools_tmpdir",
     },
     "codex-cli": {
@@ -26,6 +27,7 @@ CLI_PRESETS: dict[str, dict[str, Any]] = {
         "family": "openai",
         "args": ["exec", "{prompt}"],
         "read_only_args": ["exec", "--sandbox", "read-only", "{prompt}"],
+        "model_flag": "--model",
         "read_only_isolation_mode": "cli_readonly_tmpdir",
     },
     "gemini-cli": {
@@ -33,6 +35,7 @@ CLI_PRESETS: dict[str, dict[str, Any]] = {
         "family": "google",
         "args": ["-p", "{prompt}", "--yolo"],
         "read_only_args": ["-p", "{prompt}"],
+        "model_flag": "--model",
         "read_only_isolation_mode": "cli_readonly_tmpdir",
         "env": {"GEMINI_CLI_TRUST_WORKSPACE": "true"},
         "read_only_env": {},
@@ -75,6 +78,7 @@ class CLIAgentProvider:
             preset.get("read_only_isolation_mode") or "cli_isolated_tmpdir"
         )
         self.model = model
+        self.model_flag = preset.get("model_flag")
         self.family = normalize_family(family or preset.get("family") or self.binary, model=model)
         self.timeout = timeout
         self.env_overrides = {**(preset.get("env") or {}), **(env_overrides or {})}
@@ -101,12 +105,23 @@ class CLIAgentProvider:
     ) -> list[str]:
         template = self.read_only_args if isolated else self.args
         cmd = [self.binary]
-        for token in template:
+        # Insert subcommand (e.g. `codex exec`) before --model flag
+        tokens = list(template)
+        inserted_model = False
+        if self.model and self.model_flag:
+            if tokens and not tokens[0].startswith("-") and "{prompt}" not in tokens[0]:
+                cmd.append(tokens.pop(0))
+            cmd.extend([str(self.model_flag), str(self.model)])
+            inserted_model = True
+        for token in tokens:
             cmd.append(
                 token.replace("{prompt}", prompt)
                 .replace("{prompt_path}", str(effective_prompt_path))
                 .replace("{work_dir}", str(effective_work_dir))
+                .replace("{model}", str(self.model or ""))
             )
+        if self.model and not inserted_model and "{model}" not in " ".join(template):
+            cmd.extend(["--model", str(self.model)])
         return cmd
 
     def run(self, bundle: dict[str, Any], prompt_path: Path) -> dict[str, Any]:
@@ -117,7 +132,17 @@ class CLIAgentProvider:
         prompt = prompt_path.read_text(encoding="utf-8")
         isolated = self._needs_isolation(bundle)
         env = os.environ.copy()
+        # Strip project credentials not explicitly granted to this persona
+        strip_vars = bundle.get("_strip_env_vars") or ()
+        for k in strip_vars:
+            env.pop(str(k), None)
+        scoped_env = bundle.get("_scoped_env")
+        if isinstance(scoped_env, dict):
+            env.update(scoped_env)
         env.update(self.read_only_env_overrides if isolated else self.env_overrides)
+
+        bp = bundle.get("budget_policy") or {}
+        eff_timeout = int(bp.get("timeout_sec") or self.timeout)
 
         if isolated:
             isolation_mode = self.read_only_isolation_mode
@@ -138,7 +163,7 @@ class CLIAgentProvider:
                     stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
-                    timeout=self.timeout,
+                    timeout=eff_timeout,
                     env=env,
                 )
         else:
@@ -157,7 +182,7 @@ class CLIAgentProvider:
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
-                timeout=self.timeout,
+                timeout=eff_timeout,
                 env=env,
             )
 

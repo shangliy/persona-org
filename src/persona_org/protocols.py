@@ -28,10 +28,23 @@ class ValidatorViolationError(ValueError):
 
 
 _ANCHOR_RE = re.compile(
-    r"(?:`[^`]+`|\bL\d+\b|\bline\s+\d+\b|\b[A-Za-z0-9_.-]+\.(?:py|tex|md|yaml|yml|json|diff|txt|ts|js)\b|\bslot[:=]\s*[a-z0-9_-]+|\"[^\"]{4,}\")",
+    r"(?:\bL\d+\b|\bline\s+\d+\b|:\d+\b|\b[A-Za-z0-9_.-]+\.(?:py|tex|md|yaml|yml|json|diff|txt|ts|js|rs|go|sh)\b|\bslot[:=]\s*[a-z0-9_-]+|`[A-Za-z0-9_./:-]{2,}`)",
     re.I,
 )
 _EPISTEMIC_TAG_RE = re.compile(r"\[(?:OBSERVED|EXTRACTED|INFERRED|UNKNOWN)\]")
+
+
+def _iter_leaf_strings(obj: Any) -> list[str]:
+    out: list[str] = []
+    if isinstance(obj, str):
+        out.append(obj)
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            out.extend(_iter_leaf_strings(v))
+    elif isinstance(obj, list):
+        for x in obj:
+            out.extend(_iter_leaf_strings(x))
+    return out
 
 
 class ProtocolEngine:
@@ -136,16 +149,27 @@ class ProtocolEngine:
         violations: list[str] = []
 
         if "evidence_anchor_required" in validators:
-            for key in ("findings", "verified_defects", "verified_reviewer_flaws", "leakage_or_hack_flags"):
+            anchor_keys = (
+                "findings",
+                "verified_defects",
+                "verified_reviewer_flaws",
+                "leakage_or_hack_flags",
+                "required_fixes",
+                "issues",
+                "claims",
+            )
+            explicit_fields = ("slot", "file", "line", "quote", "evidence", "ref", "anchor", "location")
+            for key in anchor_keys:
                 items = response.get(key)
                 if not isinstance(items, list) or not items:
                     continue
                 for idx, item in enumerate(items):
                     if isinstance(item, dict):
                         has_anchor = any(
-                            str(item.get(k) or "").strip()
-                            for k in ("slot", "file", "line", "quote", "evidence", "ref", "anchor")
-                        ) or bool(_ANCHOR_RE.search(json.dumps(item, ensure_ascii=False)))
+                            str(item.get(k) or "").strip() for k in explicit_fields
+                        ) or any(
+                            bool(_ANCHOR_RE.search(s)) for s in _iter_leaf_strings(item)
+                        )
                     else:
                         has_anchor = bool(_ANCHOR_RE.search(str(item)))
                     if not has_anchor:
@@ -154,8 +178,26 @@ class ProtocolEngine:
                         )
 
         if "epistemic_tags" in validators:
-            blob = json.dumps(response, ensure_ascii=False)
-            if not _EPISTEMIC_TAG_RE.search(blob):
+            checked_any = False
+            for key in ("findings", "verified_defects", "claims", "issues"):
+                items = response.get(key)
+                if isinstance(items, list) and items:
+                    checked_any = True
+                    for idx, item in enumerate(items):
+                        item_text = " ".join(_iter_leaf_strings(item))
+                        if not _EPISTEMIC_TAG_RE.search(item_text):
+                            violations.append(
+                                f"epistemic_tags: {key}[{idx}] must include [OBSERVED], [EXTRACTED], [INFERRED], or [UNKNOWN]"
+                            )
+            for key in ("rationale", "summary"):
+                val = response.get(key)
+                if isinstance(val, str) and val.strip():
+                    checked_any = True
+                    if not _EPISTEMIC_TAG_RE.search(val):
+                        violations.append(
+                            f"epistemic_tags: {key} must include [OBSERVED], [EXTRACTED], [INFERRED], or [UNKNOWN]"
+                        )
+            if not checked_any and not _EPISTEMIC_TAG_RE.search(" ".join(_iter_leaf_strings(response))):
                 violations.append(
                     "epistemic_tags: response must tag key claims with [OBSERVED], [EXTRACTED], [INFERRED], or [UNKNOWN]"
                 )

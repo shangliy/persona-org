@@ -22,6 +22,7 @@ from .dx import (
     approve_inbox_items,
     build_goal_prompt,
     collect_inbox,
+    compute_next_action,
     format_pretty,
     install_agent_skill,
     pick_primary_route,
@@ -100,11 +101,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_start.add_argument("--rounds", type=int, default=2)
     p_start.add_argument("--provider", default="auto")
     p_start.add_argument("--provider-map", default=None)
+    p_start.add_argument("--assign", default=None, help="Zero-copy global person assignments, e.g. reviewer=rev_strict,professor=prof_zhang")
+    p_start.add_argument("--auto-staff", action="store_true", help="Automatically assign the highest-calibrated People from ~/.persona-org/people/")
     p_start.add_argument("--model", default=None)
     p_start.add_argument("--base-url", default=None)
     p_start.add_argument("--tags", default=None)
     p_start.add_argument("--dry-run-json", type=Path, default=None)
     p_start.add_argument("--force", action="store_true")
+
+    p_next = sub.add_parser("next", help="Deterministic state-machine guide telling coding agents/users the exact next step")
+    p_next.add_argument("--work-dir", type=Path, default=None)
 
     p_board = sub.add_parser("board", help="Live project status board (terminal summary, --watch live refresh, --web Kanban UI, or --write-md)")
     p_board.add_argument("--work-dir", type=Path, default=None)
@@ -112,6 +118,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_board.add_argument("--interval", type=float, default=2.0, help="Refresh interval in seconds for --watch")
     p_board.add_argument("--web", action="store_true", help="Launch local Looseleaf Paper-and-Ink Web Kanban UI (127.0.0.1)")
     p_board.add_argument("--host", default="127.0.0.1")
+    p_board.add_argument("--allow-non-local", action="store_true", help="Explicit opt-in to bind Web Kanban outside loopback")
     p_board.add_argument("--port", type=int, default=8765)
     p_board.add_argument("--write-md", action="store_true", help="Write/refresh BOARD.md in the project directory")
 
@@ -387,6 +394,8 @@ def main(argv: list[str] | None = None) -> int:
                 rounds=args.rounds,
                 provider=args.provider,
                 provider_map=_parse_provider_map(args.provider_map),
+                assignments=_parse_kv_pairs(args.assign, flag="--assign"),
+                auto_staff=args.auto_staff,
                 model=args.model,
                 base_url=args.base_url,
                 context_tags=_parse_kv_pairs(args.tags, flag="--tags"),
@@ -561,7 +570,12 @@ def main(argv: list[str] | None = None) -> int:
                 p_path = (args.project or (ws_ppl / "PROJECT.yaml")).resolve()
                 proj = ProjectRuntime(p_path)
                 res = proj.assign_person(args.role, args.person_id)
-                return _emit(res)
+                try:
+                    sched_sync = TaskScheduler(p_path.parent, workspace_root=p_path.parent)
+                    write_board_markdown(sched_sync)
+                except Exception:
+                    pass
+                return _emit(res, pretty_kind="people-assign", as_json=args.as_json)
             if args.ppl_action == "equip":
                 rt = reg_ppl.require(args.person_id)
                 return _emit(rt.equip_skill(args.skill_name))
@@ -656,6 +670,9 @@ def main(argv: list[str] | None = None) -> int:
             team_name=args.team,
         )
 
+        if args.action == "next":
+            return _emit(compute_next_action(sched), pretty_kind="next", as_json=args.as_json)
+
         if args.action == "board":
             if args.write_md:
                 md_path = write_board_markdown(sched)
@@ -670,7 +687,12 @@ def main(argv: list[str] | None = None) -> int:
                 watch_board_terminal(sched, interval_sec=args.interval)
                 return 0
             if args.web:
-                srv = serve_board_web(sched, host=args.host, port=args.port)
+                srv = serve_board_web(
+                    sched,
+                    host=args.host,
+                    port=args.port,
+                    allow_non_local=args.allow_non_local,
+                )
                 actual_port = srv.server_address[1]
                 print(
                     f"persona-org Live Kanban Board running at http://{args.host}:{actual_port}/ "
@@ -713,7 +735,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 reg = _make_registry(ws, args.providers_config)
                 pmap = _parse_provider_map(args.provider_map)
-                resolver = lambda spec, disallowed: reg.resolve_for_persona(  # noqa: E731
+                resolver = lambda spec, disallowed: sched.resolve_provider(  # noqa: E731
+                    reg,
                     spec,
                     disallowed_families=disallowed,
                     explicit_provider=args.provider,
@@ -754,7 +777,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 reg = _make_registry(ws, args.providers_config)
                 pmap = _parse_provider_map(args.provider_map)
-                resolver = lambda spec, disallowed: reg.resolve_for_persona(  # noqa: E731
+                resolver = lambda spec, disallowed: sched.resolve_provider(  # noqa: E731
+                    reg,
                     spec,
                     disallowed_families=disallowed,
                     explicit_provider=args.provider,
@@ -829,7 +853,8 @@ def main(argv: list[str] | None = None) -> int:
                     args.task, args.persona, args.protocol
                 )
                 disallowed = sched._disallowed_families(spec, sched.load_state())
-                prov = reg.resolve_for_persona(
+                prov = sched.resolve_provider(
+                    reg,
                     spec,
                     disallowed_families=disallowed,
                     explicit_provider=args.provider,
@@ -859,7 +884,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 reg = _make_registry(ws, args.providers_config)
                 pmap = _parse_provider_map(args.provider_map)
-                resolver = lambda spec, disallowed: reg.resolve_for_persona(  # noqa: E731
+                resolver = lambda spec, disallowed: sched.resolve_provider(  # noqa: E731
+                    reg,
                     spec,
                     disallowed_families=disallowed,
                     explicit_provider=args.provider,

@@ -8,7 +8,7 @@ import time
 from typing import Any
 import urllib.parse
 
-from ..billing import compute_cost_usd, parse_gemini_usage
+from ..billing import compute_cost_usd_with_provenance, parse_gemini_usage
 from .base import ProviderError, extract_json_object, http_post_json
 
 
@@ -43,10 +43,13 @@ class GeminiProvider:
         self.temperature = temperature
         self.timeout = timeout
 
-    def _resolve_api_key(self) -> str:
+    def _resolve_api_key(self, scoped_env: dict[str, str] | None = None) -> str:
+        if self._explicit_api_key:
+            return self._explicit_api_key
+        if scoped_env is not None:
+            return str(scoped_env.get(self.api_key_env) or scoped_env.get("GOOGLE_API_KEY") or "").strip()
         return (
-            self._explicit_api_key
-            or os.environ.get(self.api_key_env, "").strip()
+            os.environ.get(self.api_key_env, "").strip()
             or os.environ.get("GOOGLE_API_KEY", "").strip()
         )
 
@@ -54,12 +57,21 @@ class GeminiProvider:
         return bool(self._resolve_api_key())
 
     def run(self, bundle: dict[str, Any], prompt_path: Path) -> dict[str, Any]:
-        api_key = self._resolve_api_key()
+        scoped_env = bundle.get("_scoped_env") if isinstance(bundle, dict) else None
+        api_key = self._resolve_api_key(scoped_env=scoped_env)
         if not api_key:
             raise ProviderError(
                 f"GeminiProvider requires {self.api_key_env} or GOOGLE_API_KEY"
             )
         prompt = prompt_path.read_text(encoding="utf-8")
+        bp = bundle.get("budget_policy") or {}
+        eff_timeout = int(bp.get("timeout_sec") or self.timeout)
+        gen_cfg: dict[str, Any] = {
+            "temperature": self.temperature,
+            "responseMimeType": "application/json",
+        }
+        if bp.get("max_output_tokens"):
+            gen_cfg["maxOutputTokens"] = int(bp["max_output_tokens"])
         payload = {
             "systemInstruction": {
                 "parts": [
@@ -72,15 +84,12 @@ class GeminiProvider:
                 ]
             },
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {
-                "temperature": self.temperature,
-                "responseMimeType": "application/json",
-            },
+            "generationConfig": gen_cfg,
         }
         q = urllib.parse.urlencode({"key": api_key})
         url = f"{self.base_url}/models/{self.model}:generateContent?{q}"
         t0 = time.monotonic()
-        data = http_post_json(url, payload, headers={}, timeout=self.timeout)
+        data = http_post_json(url, payload, headers={}, timeout=eff_timeout)
         elapsed = time.monotonic() - t0
         candidates = data.get("candidates") or []
         if not candidates:
@@ -89,14 +98,17 @@ class GeminiProvider:
         text = "\n".join(str(p.get("text") or "") for p in parts if isinstance(p, dict))
         parsed = extract_json_object(text)
         usage = parse_gemini_usage(data, wall_clock_sec=elapsed)
-        cost_usd = compute_cost_usd(self.model, usage, provider=self.name)
+        cost_usd, pricing_known = compute_cost_usd_with_provenance(self.model, usage, provider=self.name)
+        usage_dict = usage.to_dict()
+        usage_dict["pricing_known"] = pricing_known
         return {
             "status": "COMPLETED",
             "provider": self.name,
             "model_family": self.family,
             "model_id": self.model,
             "isolation_mode": "http_stateless",
-            "usage": usage.to_dict(),
+            "usage": usage_dict,
             "cost_usd": cost_usd,
+            "pricing_known": pricing_known,
             "response": parsed,
         }

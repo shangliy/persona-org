@@ -198,7 +198,15 @@ def load_project(path: Path) -> ProjectSpec:
     assign_raw = data.get("assignments") or {}
     if not isinstance(assign_raw, dict):
         raise ValueError(f"assignments must be a role -> person_id mapping in {p}")
-    assignments = {str(k).strip(): str(v).strip() for k, v in assign_raw.items() if str(v or "").strip()}
+    assignments: dict[str, str] = {}
+    for k, v in assign_raw.items():
+        if not str(v or "").strip():
+            continue
+        role_k = str(k).strip()
+        pid_v = str(v).strip()
+        if not _ID_RE.fullmatch(pid_v):
+            raise ValueError(f"Invalid person_id {pid_v!r} in assignments.{role_k} of {p}")
+        assignments[role_k] = pid_v
 
     return ProjectSpec(
         project_id=pid,
@@ -284,12 +292,12 @@ class ProjectRuntime:
         if not s["enforce_hard_stop"]:
             return s
         b = self.spec.budget
-        if b["max_total_usd"] > 0 and (s["spent_usd"] + estimated_run_usd) > b["max_total_usd"]:
+        if (s["spent_usd"] + estimated_run_usd) > b["max_total_usd"]:
             raise BudgetExceededError(
                 f"Project {self.spec.project_id!r} exceeded money cap: "
                 f"${s['spent_usd']:.4f} + ${estimated_run_usd:.4f} > ${b['max_total_usd']:.4f}"
             )
-        if b["max_per_run_usd"] > 0 and estimated_run_usd > b["max_per_run_usd"]:
+        if estimated_run_usd > b["max_per_run_usd"]:
             raise BudgetExceededError(
                 f"Single run estimate ${estimated_run_usd:.4f} exceeds max_per_run_usd=${b['max_per_run_usd']:.4f}"
             )
@@ -387,6 +395,15 @@ class ProjectRuntime:
                     granted[c["env_var"]] = val
         return granted
 
+    def ungranted_credential_env_vars(self, persona_name: str) -> list[str]:
+        """Return credential env_vars declared in PROJECT.yaml that are NOT granted to `persona_name`."""
+        denied: list[str] = []
+        for c in self.spec.credentials:
+            allowed = c["allowed_personas"]
+            if persona_name not in allowed and "*" not in allowed:
+                denied.append(c["env_var"])
+        return denied
+
     def scoped_databases_for_persona(self, persona_name: str) -> list[dict[str, Any]]:
         """Return ONLY database bindings visible to `persona_name` (never exposing secret values)."""
         dbs = self.spec.context.get("databases") or []
@@ -422,6 +439,11 @@ class ProjectRuntime:
             raise ValueError(
                 f"Invalid goal confirmation verdict {verdict!r} (expected GOAL_CONFIRMED, GOAL_REVISE, or GOAL_REJECTED)"
             )
+        req_check = set(self.spec.goal.get("required_confirmers") or ())
+        if req_check and persona not in req_check:
+            raise ValueError(
+                f"Persona {persona!r} is not in goal.required_confirmers ({sorted(req_check)})"
+            )
         self.team_dir.mkdir(parents=True, exist_ok=True)
         core = {
             "schema_version": 1,
@@ -441,12 +463,17 @@ class ProjectRuntime:
         with self.goal_log_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec, ensure_ascii=False, allow_nan=False) + "\n")
 
-        # Update PROJECT.yaml goal status deterministically
+        # Update PROJECT.yaml goal status deterministically; invalidate stale confirmations on revision
         raw = yaml.safe_load(self.project_path.read_text(encoding="utf-8"))
         goal = raw["goal"]
-        confirmed_list = [
-            c for c in (goal.get("confirmed_by") or []) if c.get("persona") != persona
-        ]
+        old_criteria = list(goal.get("acceptance_criteria") or [])
+        criteria_mutated = bool(revised_criteria) and list(revised_criteria) != old_criteria
+        if verdict == "GOAL_REVISE" or criteria_mutated:
+            confirmed_list: list[dict[str, Any]] = []
+        else:
+            confirmed_list = [
+                c for c in (goal.get("confirmed_by") or []) if c.get("persona") != persona
+            ]
         if verdict == "GOAL_CONFIRMED":
             confirmed_list.append(
                 {
@@ -494,9 +521,12 @@ class ProjectRuntime:
 
     def assign_person(self, role: str, person_id: str) -> dict[str, Any]:
         """Bind a concrete Person instance to a Persona role in PROJECT.yaml."""
+        pid = person_id.strip()
+        if not _ID_RE.fullmatch(pid):
+            raise ValueError(f"Invalid person_id {pid!r} (expected lowercase slug)")
         raw = yaml.safe_load(self.project_path.read_text(encoding="utf-8"))
         assign = dict(raw.get("assignments") or {})
-        assign[role.strip()] = person_id.strip()
+        assign[role.strip()] = pid
         raw["assignments"] = assign
         self.project_path.write_text(
             yaml.safe_dump(raw, sort_keys=False, allow_unicode=True),
@@ -506,7 +536,7 @@ class ProjectRuntime:
         return {
             "project_id": self.spec.project_id,
             "role": role.strip(),
-            "person_id": person_id.strip(),
+            "person_id": pid,
             "assignments": dict(self.spec.assignments),
         }
 

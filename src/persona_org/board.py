@@ -7,8 +7,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import html
 import json
 from pathlib import Path
+import secrets
+import threading
 import time
 from typing import Any
+from urllib.parse import urlparse
 
 from .dx import approve_inbox_items, collect_inbox
 from .rsi_archive import ParetoArchive
@@ -74,6 +77,7 @@ def collect_board_data(sched: TaskScheduler) -> dict[str, Any]:
     pending_run = state.get("pending_run_id") or ""
 
     roster_cards: list[dict[str, Any]] = []
+    board_warnings: list[str] = []
     for pname in sched.team.roster:
         pspec = sched.personas[pname]
         last_d = last_by_persona.get(pname)
@@ -92,7 +96,8 @@ def collect_board_data(sched: TaskScheduler) -> dict[str, Any]:
                     "human_approval_rate": cal["human_approval_rate"],
                     "validator_pass_rate": cal["validator_pass_rate"],
                 }
-        except Exception:
+        except Exception as exc:
+            board_warnings.append(f"Assigned person error for {pname}: {exc}")
             assigned_person = None
         is_running = bool(pending_run and f"-{pname}-" in pending_run)
         if is_running:
@@ -162,6 +167,7 @@ def collect_board_data(sched: TaskScheduler) -> dict[str, Any]:
         "inbox": inbox,
         "recent_decisions": recent_decisions,
         "archive_runs": archive_runs,
+        "warnings": board_warnings,
     }
 
 
@@ -235,6 +241,9 @@ def render_board_markdown(data: dict[str, Any]) -> str:
             lines.append(f"- **[DECISION]** `{d['id']}` — `{d['persona']}` -> **{d['verdict']}** ({d.get('rationale', '')[:120]})")
         for m in inb["pending_memory_proposals"]:
             lines.append(f"- **[{m['kind'].upper()}]** `{m['id']}` — `{m['persona']}`: {m['summary'][:120]}")
+        for q in inb.get("queued_approvals") or []:
+            qid = q.get("decision_id") or q.get("id") or "queued"
+            lines.append(f"- **[QUEUED:{q.get('type', 'hitl')}]** `{qid}` — {str(q.get('summary') or '')[:120]}")
 
     lines.extend(["", "## 5. Recent Decisions Timeline", ""])
     if not data["recent_decisions"]:
@@ -283,12 +292,15 @@ def render_board_terminal(data: dict[str, Any]) -> str:
     lines.append(f"HITL INBOX ({inb['total_actionable']} pending):")
     if inb["pending_goal_confirmers"]:
         lines.append(f"  * Waiting for goal confirmation: {', '.join(inb['pending_goal_confirmers'])}")
-    if not inb["pending_decisions"] and not inb["pending_memory_proposals"]:
+    if not inb["pending_decisions"] and not inb["pending_memory_proposals"] and not (inb.get("queued_approvals") or []):
         lines.append("  (empty)")
     for d in inb["pending_decisions"]:
         lines.append(f"  ! [DECISION] {d['id']} {d['persona']} -> {d['verdict']}")
     for m in inb["pending_memory_proposals"]:
         lines.append(f"  ! [{m['kind'].upper()}] {m['id']} {m['persona']}: {m['summary'][:70]}")
+    for q in inb.get("queued_approvals") or []:
+        qid = q.get("decision_id") or q.get("id") or "queued"
+        lines.append(f"  ! [QUEUED:{q.get('type', 'hitl')}] {qid}: {str(q.get('summary') or '')[:70]}")
     lines.append("-" * 72)
     lines.append("RECENT DECISIONS:")
     if not data["recent_decisions"]:
@@ -301,10 +313,11 @@ def render_board_terminal(data: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def render_board_html(initial_data: dict[str, Any]) -> str:
+def render_board_html(initial_data: dict[str, Any], *, csrf_token: str = "") -> str:
     """Render a tactile Looseleaf Paper-and-Ink live Kanban web dashboard (zero third-party runtime deps)."""
     title = html.escape(str(initial_data["project"]["name"]))
     boot_json = json.dumps(initial_data, ensure_ascii=False).replace("</", "<\\/")
+    csrf_json = json.dumps(csrf_token)
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -643,6 +656,7 @@ def render_board_html(initial_data: dict[str, Any]) -> str:
 
   <script>
     const INITIAL_DATA = {boot_json};
+    const CSRF_TOKEN = {csrf_json};
 
     function esc(s) {{
       return String(s ?? "").replace(/[&<>"']/g, c => ({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}}[c]));
@@ -683,8 +697,13 @@ def render_board_html(initial_data: dict[str, Any]) -> str:
       document.getElementById("usd-bar").style.width = pct(b.spent_usd, b.max_total_usd) + "%";
       document.getElementById("tok-text").textContent = `${{Number(b.spent_tokens || 0).toLocaleString()}} / ${{Number(b.max_total_tokens || 0).toLocaleString()}}`;
       document.getElementById("tok-bar").style.width = pct(b.spent_tokens, b.max_total_tokens) + "%";
-      document.getElementById("budget-extra").textContent =
-        `Inference: $${{Number(b.inference_usd || 0).toFixed(4)}} (${{Number(b.inference_tokens || 0).toLocaleString()}} tok) | RSI Search: $${{Number(b.rsi_search_usd || 0).toFixed(4)}} (${{Number(b.rsi_search_tokens || 0).toLocaleString()}} tok)`;
+      const isRsi = (p.domain === "rsi-benchmark") || ((d.archive_runs || []).length > 0);
+      document.getElementById("budget-extra").textContent = isRsi
+        ? `Inference: $${{Number(b.inference_usd || 0).toFixed(4)}} (${{Number(b.inference_tokens || 0).toLocaleString()}} tok) | RSI Search: $${{Number(b.rsi_search_usd || 0).toFixed(4)}} (${{Number(b.rsi_search_tokens || 0).toLocaleString()}} tok)`
+        : `Remaining: $${{Number(b.remaining_usd ?? 0).toFixed(4)}} ${{b.currency || "USD"}} | Cached tokens: ${{Number(b.cached_tokens || 0).toLocaleString()}}`;
+      if ((d.warnings || []).length) {{
+        showBanner("Warnings: " + d.warnings.join(" | "));
+      }}
 
       const roster = d.roster || [];
       document.getElementById("roster-count").textContent = String(roster.length);
@@ -792,7 +811,14 @@ last_verdict=${{esc(r.last_verdict || "none")}}</div>
     document.getElementById("btn-refresh").addEventListener("click", refreshBoard);
     document.getElementById("btn-approve-all").addEventListener("click", async () => {{
       try {{
-        const res = await fetch("/api/approve", {{ method: "POST" }});
+        const res = await fetch("/api/approve", {{
+          method: "POST",
+          headers: {{
+            "Content-Type": "application/json",
+            "X-Persona-Org-CSRF": CSRF_TOKEN,
+          }},
+          body: JSON.stringify({{ approve_all: true }}),
+        }});
         if (!res.ok) {{
           const err = await res.text();
           throw new Error(err || ("HTTP " + res.status));
@@ -812,13 +838,24 @@ last_verdict=${{esc(r.last_verdict || "none")}}</div>
 """
 
 
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+_MAX_POST_BODY_BYTES = 65536
+
+
 def serve_board_web(
     sched: TaskScheduler,
     *,
     host: str = "127.0.0.1",
     port: int = 8765,
+    allow_non_local: bool = False,
 ) -> ThreadingHTTPServer:
-    """Create a localhost-only live Kanban HTTP server for `porg board --web`."""
+    """Create a CSRF-protected localhost live Kanban HTTP server for `porg board --web`."""
+    if host not in _LOOPBACK_HOSTS and not allow_non_local:
+        raise ValueError(
+            f"Refusing to bind Web Kanban to non-loopback host {host!r} without allow_non_local=True"
+        )
+    csrf_token = secrets.token_urlsafe(24)
+    write_lock = threading.Lock()
 
     class BoardHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -832,10 +869,29 @@ def serve_board_web(
             self.end_headers()
             self.wfile.write(body)
 
+        def _check_origin_and_csrf(self) -> str | None:
+            token = (self.headers.get("X-Persona-Org-CSRF") or "").strip()
+            if not token or not secrets.compare_digest(token, csrf_token):
+                return "Missing or invalid X-Persona-Org-CSRF token"
+            ctype = (self.headers.get("Content-Type") or "").lower()
+            if "application/json" not in ctype:
+                return "Content-Type must be application/json"
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin:
+                parsed = urlparse(origin)
+                if parsed.hostname not in _LOOPBACK_HOSTS:
+                    return f"Rejected cross-origin request from {origin!r}"
+            host_hdr = (self.headers.get("Host") or "").strip()
+            if host_hdr:
+                h_only = host_hdr.split(":")[0].strip("[]")
+                if host in _LOOPBACK_HOSTS and h_only not in _LOOPBACK_HOSTS:
+                    return f"Rejected non-loopback Host header {host_hdr!r}"
+            return None
+
         def do_GET(self) -> None:
             if self.path in ("/", "/index.html"):
                 data = collect_board_data(sched)
-                html_doc = render_board_html(data).encode("utf-8")
+                html_doc = render_board_html(data, csrf_token=csrf_token).encode("utf-8")
                 self._send(200, html_doc, "text/html; charset=utf-8")
                 return
             if self.path == "/api/board":
@@ -846,18 +902,33 @@ def serve_board_web(
 
         def do_POST(self) -> None:
             if self.path == "/api/approve":
+                auth_err = self._check_origin_and_csrf()
+                if auth_err:
+                    self._send(403, json.dumps({"error": auth_err}).encode("utf-8"), "application/json")
+                    return
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    raw_body = self.rfile.read(length) if length > 0 else b""
-                    body = json.loads(raw_body.decode("utf-8")) if raw_body.strip() else {}
+                    raw_len = self.headers.get("Content-Length")
+                    length = int(raw_len) if raw_len is not None else 0
+                    if length <= 0 or length > _MAX_POST_BODY_BYTES:
+                        raise ValueError(
+                            f"POST /api/approve requires explicit JSON payload (1..{_MAX_POST_BODY_BYTES} bytes)"
+                        )
+                    raw_body = self.rfile.read(length)
+                    body = json.loads(raw_body.decode("utf-8"))
+                    if not isinstance(body, dict):
+                        raise ValueError("JSON body must be an object")
                     item_id = body.get("item_id")
-                    res = approve_inbox_items(
-                        sched,
-                        item_id=item_id,
-                        approve_all=not bool(item_id),
-                        note=str(body.get("note") or "Approved via porg web board"),
-                    )
-                    write_board_markdown(sched)
+                    approve_all = body.get("approve_all") is True
+                    if not item_id and not approve_all:
+                        raise ValueError("Specify `item_id` or explicit `approve_all: true`")
+                    with write_lock:
+                        res = approve_inbox_items(
+                            sched,
+                            item_id=str(item_id) if item_id else None,
+                            approve_all=approve_all and not bool(item_id),
+                            note=str(body.get("note") or "Approved via porg web board"),
+                        )
+                        write_board_markdown(sched)
                     self._send(200, json.dumps(res, ensure_ascii=False).encode("utf-8"), "application/json")
                 except Exception as exc:
                     self._send(
@@ -868,7 +939,9 @@ def serve_board_web(
                 return
             self._send(404, b'{"error":"not found"}', "application/json")
 
-    return ThreadingHTTPServer((host, port), BoardHandler)
+    srv = ThreadingHTTPServer((host, port), BoardHandler)
+    srv.csrf_token = csrf_token  # type: ignore[attr-defined]
+    return srv
 
 
 def watch_board_terminal(sched: TaskScheduler, *, interval_sec: float = 2.0) -> None:

@@ -81,67 +81,72 @@ class PersonSpec:
 
 
 def _serialize_card(card: PersonCard) -> str:
-    lines = [
-        "---",
-        f"id: {card.id}",
-        f"title: {card.title}",
-        f"kind: {card.kind}",
-        f"status: {card.status}",
-        f"general: {'true' if card.general else 'false'}",
-        f"created: {card.created}",
-        f"last_used: {card.last_used}",
-        f"uses: {card.uses}",
-        f"helpful: {card.helpful}",
-        f"unhelpful: {card.unhelpful}",
-        f"tags: {', '.join(card.tags)}",
-        f"sources: {', '.join(card.sources)}",
-        f"project_origin: {card.project_origin}",
-        f"invalidated_if: {card.invalidated_if}",
-        f"merged_from: {', '.join(card.merged_from)}",
-        f"merged_into: {card.merged_into}",
-        "---",
-        "",
-        card.body.strip(),
-        "",
-    ]
-    return "\n".join(lines)
+    fm = {
+        "id": card.id,
+        "title": card.title,
+        "kind": card.kind,
+        "status": card.status,
+        "general": bool(card.general),
+        "created": card.created,
+        "last_used": card.last_used,
+        "uses": int(card.uses),
+        "helpful": int(card.helpful),
+        "unhelpful": int(card.unhelpful),
+        "tags": list(card.tags),
+        "sources": list(card.sources),
+        "project_origin": card.project_origin,
+        "invalidated_if": card.invalidated_if,
+        "merged_from": list(card.merged_from),
+        "merged_into": card.merged_into,
+    }
+    return (
+        "---\n"
+        + yaml.safe_dump(fm, sort_keys=False, allow_unicode=True).strip()
+        + "\n---\n\n"
+        + card.body.strip()
+        + "\n"
+    )
+
+
+def _as_str_list(val: Any) -> list[str]:
+    if isinstance(val, list):
+        return [str(x).strip() for x in val if str(x).strip()]
+    if isinstance(val, str):
+        return [x.strip() for x in val.split(",") if x.strip()]
+    return []
 
 
 def _parse_card(path: Path) -> PersonCard:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Missing or indirect card file: {path}")
     text = path.read_text(encoding="utf-8")
-    if not text.startswith("---\n"):
-        raise ValueError(f"{path.name}: missing YAML frontmatter")
-    parts = text.split("\n---\n", 1)
-    if len(parts) != 2:
-        raise ValueError(f"{path.name}: malformed YAML frontmatter")
-    header_raw, body = parts[0][4:], parts[1].strip()
-    meta: dict[str, str] = {}
-    for line in header_raw.splitlines():
-        if ":" in line:
-            k, v = line.split(":", 1)
-            meta[k.strip()] = v.strip()
-
-    def _csv(key: str) -> list[str]:
-        val = meta.get(key, "")
-        return [x.strip() for x in val.split(",") if x.strip()]
-
+    m = re.match(r"^---\n(.*?)\n---\n(.*)$", text, re.S)
+    if not m:
+        raise ValueError(f"{path.name}: missing or malformed YAML frontmatter")
+    meta = yaml.safe_load(m.group(1))
+    if not isinstance(meta, dict):
+        raise ValueError(f"{path.name}: frontmatter must be a YAML mapping")
+    body = m.group(2).strip()
+    raw_gen = meta.get("general", False)
+    is_gen = raw_gen if isinstance(raw_gen, bool) else str(raw_gen).strip().lower() in ("true", "yes", "1")
+    created = str(meta.get("created") or _today())
     return PersonCard(
-        id=meta["id"],
-        title=meta["title"],
-        kind=meta.get("kind", "lesson"),
-        status=meta.get("status", "active"),
-        general=meta.get("general", "false").lower() in ("true", "yes", "1"),
-        created=meta.get("created", _today()),
-        last_used=meta.get("last_used", meta.get("created", _today())),
-        uses=int(meta.get("uses", "0")),
-        helpful=int(meta.get("helpful", "0")),
-        unhelpful=int(meta.get("unhelpful", "0")),
-        tags=_csv("tags"),
-        sources=_csv("sources"),
-        project_origin=meta.get("project_origin", ""),
-        invalidated_if=meta.get("invalidated_if", ""),
-        merged_from=_csv("merged_from"),
-        merged_into=meta.get("merged_into", ""),
+        id=str(meta["id"]).strip(),
+        title=str(meta["title"]).strip(),
+        kind=str(meta.get("kind") or "lesson").strip(),
+        status=str(meta.get("status") or "active").strip(),
+        general=is_gen,
+        created=created,
+        last_used=str(meta.get("last_used") or created),
+        uses=int(meta.get("uses") or 0),
+        helpful=int(meta.get("helpful") or 0),
+        unhelpful=int(meta.get("unhelpful") or 0),
+        tags=_as_str_list(meta.get("tags")),
+        sources=_as_str_list(meta.get("sources")),
+        project_origin=str(meta.get("project_origin") or "").strip(),
+        invalidated_if=str(meta.get("invalidated_if") or "").strip(),
+        merged_from=_as_str_list(meta.get("merged_from")),
+        merged_into=str(meta.get("merged_into") or "").strip(),
         body=body,
     )
 
@@ -153,50 +158,73 @@ def _fts_query(raw: str) -> str:
     return " OR ".join(f'"{t}"' for t in tokens[:24])
 
 
+def _safe_int(val: Any, default: int = 0) -> int:
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
 def search_markdown_kb(
     mount_path: Path,
     query: str,
     *,
     tags: list[str] | None = None,
     max_cards: int = 4,
+    anonymize: bool = False,
+    disallow_under: tuple[Path, ...] = (),
 ) -> list[dict[str, Any]]:
-    """Zero-dependency reader for external Markdown frontmatter card directories (e.g. SecondBrain/kb/cards)."""
-    root = Path(mount_path).expanduser().resolve()
-    if not root.is_dir():
+    """Zero-dependency reader for external Markdown frontmatter card directories (symlinks rejected)."""
+    raw_root = Path(mount_path).expanduser()
+    if raw_root.is_symlink() or not raw_root.is_dir():
         return []
+    root = raw_root.resolve()
+    disallow_res = tuple(Path(p).resolve() for p in disallow_under)
     req_tags = {t.strip().casefold() for t in (tags or ()) if t.strip()}
     q_tokens = {t.lower() for t in re.findall(r"[A-Za-z0-9_.-]{2,}|[\u4e00-\u9fff]{2,}", query or "")}
     hits: list[dict[str, Any]] = []
     for md in sorted(root.glob("*.md")):
+        if md.is_symlink() or not md.is_file():
+            continue
+        md_res = md.resolve()
+        if root not in md_res.parents:
+            continue
+        if any(md_res == d or d in md_res.parents for d in disallow_res):
+            continue
         try:
             text = md.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        meta: dict[str, str] = {}
+        meta: dict[str, Any] = {}
         body = text.strip()
-        if text.startswith("---\n") and "\n---\n" in text:
-            hdr, body = text[4:].split("\n---\n", 1)
-            body = body.strip()
-            for ln in hdr.splitlines():
-                if ":" in ln:
-                    k, v = ln.split(":", 1)
-                    meta[k.strip()] = v.strip()
-        if meta.get("status", "active") != "active":
+        m = re.match(r"^---\n(.*?)\n---\n(.*)$", text, re.S)
+        if m:
+            body = m.group(2).strip()
+            try:
+                loaded = yaml.safe_load(m.group(1))
+                if isinstance(loaded, dict):
+                    meta = loaded
+            except Exception:
+                meta = {}
+        if str(meta.get("status") or "active") != "active":
             continue
-        card_tags = {t.strip().casefold() for t in meta.get("tags", "").split(",") if t.strip()}
+        title = str(meta.get("title") or md.stem)
+        if anonymize and check_answer_guard(f"{title}\n{body}"):
+            continue
+        card_tags = {t.casefold() for t in _as_str_list(meta.get("tags"))}
         if req_tags and not (req_tags & card_tags):
             continue
-        blob = f"{meta.get('id', md.stem)} {meta.get('title', '')} {meta.get('tags', '')} {body}".lower()
+        blob = f"{meta.get('id', md.stem)} {title} {' '.join(card_tags)} {body}".lower()
         tok_hits = sum(1 for t in q_tokens if t in blob) if q_tokens else 1
         if q_tokens and tok_hits == 0 and not req_tags:
             continue
-        helpful = int(meta.get("helpful", "0") or 0)
-        unhelpful = int(meta.get("unhelpful", "0") or 0)
+        helpful = _safe_int(meta.get("helpful"), 0)
+        unhelpful = _safe_int(meta.get("unhelpful"), 0)
         score = tok_hits * 2.0 + (helpful - unhelpful) * 0.5 + (1.5 if req_tags else 0.0)
         hits.append(
             {
-                "id": meta.get("id") or md.stem,
-                "title": meta.get("title") or md.stem,
+                "id": str(meta.get("id") or md.stem),
+                "title": title,
                 "tags": sorted(card_tags),
                 "helpful": helpful,
                 "unhelpful": unhelpful,
@@ -233,15 +261,18 @@ def load_person(person_dir: Path, *, scope: str) -> PersonSpec:
     mounts_raw = data.get("knowledge_mounts") or []
     mounts: list[dict[str, Any]] = []
     for m in mounts_raw:
-        if isinstance(m, dict) and str(m.get("path") or "").strip():
-            mounts.append(
-                {
-                    "path": str(m["path"]).strip(),
-                    "tags": [str(t).strip() for t in (m.get("tags") or []) if str(t).strip()],
-                    "read_only": True,
-                    "max_cards": int(m.get("max_cards") or 4),
-                }
-            )
+        if not isinstance(m, dict) or not str(m.get("path") or "").strip():
+            raise ValueError(f"Invalid knowledge_mounts entry in {pfile}: {m!r}")
+        if m.get("read_only", True) is not True:
+            raise ValueError(f"knowledge_mounts must set read_only: true in {pfile}")
+        mounts.append(
+            {
+                "path": str(m["path"]).strip(),
+                "tags": [str(t).strip() for t in (m.get("tags") or []) if str(t).strip()],
+                "read_only": True,
+                "max_cards": int(m.get("max_cards") or 4),
+            }
+        )
     return PersonSpec(
         person_id=pid,
         display_name=str(data.get("display_name") or pid).strip(),
@@ -326,10 +357,13 @@ class PersonRuntime:
                 raise ValueError(f"Unknown or inactive card IDs for {self.spec.person_id!r}: {missing}")
             selected = [by_id[cid] for cid in card_ids]
         else:
-            selected = [c for c in active if c.helpful >= min_helpful and c.unhelpful == 0]
+            selected = [
+                c for c in active if c.general and c.helpful >= min_helpful and c.unhelpful == 0
+            ]
             if not selected:
                 raise ValueError(
-                    f"No active cards for {self.spec.person_id!r} meet min_helpful>={min_helpful} with 0 unhelpful."
+                    f"No active general cards for {self.spec.person_id!r} meet general=True, "
+                    f"min_helpful>={min_helpful}, and unhelpful==0."
                 )
         return graduate_cards_to_skill(
             person_id=self.spec.person_id,
@@ -454,6 +488,32 @@ class PersonRuntime:
         self.reindex()
         return card
 
+    def _fts_is_stale(self) -> bool:
+        if not self.db_path.is_file():
+            return True
+        if not self.cards_dir.is_dir():
+            return False
+        db_mtime = self.db_path.stat().st_mtime
+        md_files = list(self.cards_dir.glob("*.md"))
+        if any(f.stat().st_mtime > db_mtime for f in md_files):
+            return True
+        try:
+            conn = sqlite3.connect(self.db_path)
+            try:
+                cnt = conn.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
+            finally:
+                conn.close()
+            return int(cnt) != len(md_files)
+        except sqlite3.Error:
+            return True
+
+    @staticmethod
+    def _origin_matches(project_origin: str, excluded_project: str | None) -> bool:
+        if not excluded_project or not project_origin:
+            return False
+        origins = {x.strip() for x in project_origin.split(",") if x.strip()}
+        return excluded_project.strip() in origins
+
     def search_cards(
         self,
         query: str,
@@ -465,7 +525,7 @@ class PersonRuntime:
         all_active = self.list_cards(include_inactive=False)
         if not all_active:
             return []
-        if not self.db_path.is_file():
+        if self._fts_is_stale():
             self.reindex()
 
         rows: list[sqlite3.Row] = []
@@ -490,7 +550,7 @@ class PersonRuntime:
 
         scored: list[dict[str, Any]] = []
         for r in rows:
-            if exclude_project and r["project_origin"] == exclude_project:
+            if self._origin_matches(str(r["project_origin"] or ""), exclude_project):
                 continue
             if general_only and check_answer_guard(f"{r['title']}\n{r['body']}"):
                 continue
@@ -517,7 +577,7 @@ class PersonRuntime:
             for c in all_active:
                 if general_only and not c.general:
                     continue
-                if exclude_project and c.project_origin == exclude_project:
+                if self._origin_matches(c.project_origin, exclude_project):
                     continue
                 if general_only and check_answer_guard(f"{c.title}\n{c.body}"):
                     continue
@@ -568,12 +628,27 @@ class PersonRuntime:
     ) -> PersonCard:
         if len(source_ids) < 2:
             raise ValueError("merge_cards requires at least 2 source card IDs")
+        if not _CARD_ID_RE.fullmatch(new_id):
+            raise ValueError(f"Invalid merged card new_id: {new_id!r}")
+        if kind not in VALID_CARD_KINDS:
+            raise ValueError(f"Invalid card kind: {kind!r}")
+        for sid in source_ids:
+            if not _CARD_ID_RE.fullmatch(sid):
+                raise ValueError(f"Invalid source card_id: {sid!r}")
         src_cards = [_parse_card(self.cards_dir / f"{sid}.md") for sid in source_ids]
         now = today or _today()
         if general:
             ag = check_answer_guard(f"{title}\n{body}")
             if ag:
                 raise ValueError(f"Merged general card failed Answer-Guard: {ag}")
+        origins = sorted(
+            {
+                orig.strip()
+                for c in src_cards
+                for orig in (c.project_origin or "").split(",")
+                if orig.strip()
+            }
+        )
         merged = PersonCard(
             id=new_id,
             title=title.strip(),
@@ -587,7 +662,7 @@ class PersonRuntime:
             unhelpful=sum(c.unhelpful for c in src_cards),
             tags=sorted({t for c in src_cards for t in c.tags}),
             sources=sorted({s for c in src_cards for s in c.sources}),
-            project_origin="",
+            project_origin=", ".join(origins),
             invalidated_if="Superseded by stronger controlled evidence.",
             merged_from=list(source_ids),
             merged_into="",
@@ -798,10 +873,13 @@ class PeopleRegistry:
         return rt
 
     def get(self, person_id: str) -> PersonRuntime | None:
-        if self.local_dir and (self.local_dir / person_id / "PERSON.yaml").is_file():
-            return PersonRuntime(load_person(self.local_dir / person_id, scope="local"))
-        if (self.global_dir / person_id / "PERSON.yaml").is_file():
-            return PersonRuntime(load_person(self.global_dir / person_id, scope="global"))
+        if not _PERSON_ID_RE.fullmatch(str(person_id or "").strip()):
+            raise ValueError(f"Invalid person_id {person_id!r} (expected lowercase slug)")
+        pid = person_id.strip()
+        if self.local_dir and (self.local_dir / pid / "PERSON.yaml").is_file():
+            return PersonRuntime(load_person(self.local_dir / pid, scope="local"))
+        if (self.global_dir / pid / "PERSON.yaml").is_file():
+            return PersonRuntime(load_person(self.global_dir / pid, scope="global"))
         return None
 
     def require(self, person_id: str) -> PersonRuntime:
@@ -818,6 +896,7 @@ class PeopleRegistry:
         *,
         persona: str | None = None,
         include_inactive: bool = False,
+        errors_out: list[dict[str, str]] | None = None,
     ) -> list[dict[str, Any]]:
         found: dict[str, PersonRuntime] = {}
         # Global first, then local overrides global!
@@ -826,15 +905,17 @@ class PeopleRegistry:
                 try:
                     rt = PersonRuntime(load_person(pfile.parent, scope="global"))
                     found[rt.spec.person_id] = rt
-                except Exception:
-                    continue
+                except Exception as exc:
+                    if errors_out is not None:
+                        errors_out.append({"scope": "global", "path": str(pfile), "error": str(exc)})
         if self.local_dir and self.local_dir.is_dir():
             for pfile in sorted(self.local_dir.glob("*/PERSON.yaml")):
                 try:
                     rt = PersonRuntime(load_person(pfile.parent, scope="local"))
                     found[rt.spec.person_id] = rt
-                except Exception:
-                    continue
+                except Exception as exc:
+                    if errors_out is not None:
+                        errors_out.append({"scope": "local", "path": str(pfile), "error": str(exc)})
 
         out: list[dict[str, Any]] = []
         for pid in sorted(found.keys()):

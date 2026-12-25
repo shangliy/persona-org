@@ -15,10 +15,13 @@ This installs `porg` / `persona-org` globally and registers `SKILL.md` for **Ant
 ### Step 2: Give ONE idea (in terminal or directly in chat)
 ```bash
 # Terminal 1-command start (auto-scaffolds PROJECT.yaml + IDEA.md + paper/main.tex or SPEC.md + BOARD.md):
-porg start "Write a SIGIR paper on verifiable retrieval-augmented decoding"
+porg start "Write a SIGIR paper on verifiable retrieval-augmented decoding" --auto-staff
 
-# Or auto-confirm criteria & immediately launch the persona team:
-porg start "Build a FastAPI JWT auth and per-user rate-limiter" --yes --rounds 2
+# Or assign specific global People with zero copy-paste & launch immediately:
+porg start "Build a FastAPI JWT auth and per-user rate-limiter" --assign architect=arch_chen,blind_reviewer=rev_strict --yes --rounds 2
+
+# Let any coding agent ask the deterministic state machine what to do next:
+porg next
 ```
 Or simply tell your coding agent (**Claude Code / Antigravity / Codex**) after chatting a few rounds to shape your idea:
 > *"Use `persona-org` to start this idea: write a paper on ..."*
@@ -88,7 +91,7 @@ porg people graduate prof_zhang --to-skill raw-log-audit # graduate verified per
 
 ## Five Built-In Flagship Scenarios
 
-`persona-org` ships with ready-to-use multi-persona organizations tailored to four high-leverage domains:
+`persona-org` ships with ready-to-use multi-persona organizations tailored to five high-leverage domains:
 
 | Scenario | Templates | Personas | What Isolation Protects Against |
 | :--- | :--- | :--- | :--- |

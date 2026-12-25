@@ -188,7 +188,7 @@ def test_person_equip_unequip_and_graduate_to_shared_skill(
     assert "fail-closed-auth-audit" in b["expanded_skills"]
     assert "fail closed with HTTP 503" in Path(b["prompt_path"]).read_text(encoding="utf-8")
 
-    # Answer-Guard MUST block graduating a card containing hardcoded dates/PR IDs
+    # Non-general project cards MUST be blocked from graduating into shared skills
     reg = PeopleRegistry(proj)
     arc = reg.require("arc_lin")
     arc.add_card(
@@ -198,5 +198,10 @@ def test_person_equip_unequip_and_graduate_to_shared_skill(
         general=False,
     )
     arc.record_card_use("dirty-note", helpful=True)
+    with pytest.raises(ValueError, match="general=False"):
+        arc.graduate_to_skill("dirty-skill", card_ids=["dirty-note"])
+    # And even if general=true is manually edited on disk, Answer-Guard STILL blocks graduation!
+    dirty_path = arc.cards_dir / "dirty-note.md"
+    dirty_path.write_text(dirty_path.read_text(encoding="utf-8").replace("general: false", "general: true"), encoding="utf-8")
     with pytest.raises(ValueError, match="Answer-Guard"):
         arc.graduate_to_skill("dirty-skill", card_ids=["dirty-note"])

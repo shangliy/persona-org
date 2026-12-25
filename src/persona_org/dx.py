@@ -111,10 +111,13 @@ def collect_inbox(sched: TaskScheduler) -> dict[str, Any]:
 
     queued_approvals: list[dict[str, Any]] = []
     qpath = sched.bb.team_dir / "approval_queue.json"
+    pending_dec_ids = {d["id"] for d in pending_decisions}
     if qpath.is_file():
+        raw_q = json.loads(qpath.read_text(encoding="utf-8"))
         queued_approvals = [
-            q for q in json.loads(qpath.read_text(encoding="utf-8"))
+            q for q in raw_q
             if q.get("status", "pending") == "pending"
+            and q.get("decision_id") not in pending_dec_ids
         ]
 
     return {
@@ -131,6 +134,31 @@ def collect_inbox(sched: TaskScheduler) -> dict[str, Any]:
     }
 
 
+def _resolve_approval_queue(
+    sched: TaskScheduler,
+    *,
+    decision_ids: set[str] | None = None,
+    approve_all: bool = False,
+    note: str = "",
+) -> int:
+    qpath = sched.bb.team_dir / "approval_queue.json"
+    if not qpath.is_file():
+        return 0
+    rows = json.loads(qpath.read_text(encoding="utf-8"))
+    changed = 0
+    for q in rows:
+        if q.get("status", "pending") != "pending":
+            continue
+        qid = q.get("decision_id") or q.get("id")
+        if approve_all or (decision_ids and qid in decision_ids):
+            q["status"] = "approved"
+            q["resolution_note"] = note
+            changed += 1
+    if changed:
+        qpath.write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return changed
+
+
 def approve_inbox_items(
     sched: TaskScheduler,
     *,
@@ -142,15 +170,23 @@ def approve_inbox_items(
     approved: list[dict[str, Any]] = []
 
     if approve_all:
+        resolved_dec_ids: set[str] = set()
         for d in inbox["pending_decisions"]:
             res = sched.resolve_human_decision(d["id"], action="approve", reason=note)
             approved.append({"id": d["id"], "kind": "decision", "status": res["state"]["status"]})
+            resolved_dec_ids.add(d["id"])
         for m in inbox["pending_memory_proposals"]:
             res = sched.memory.approve(m["id"], note=note)
             approved.append({"id": m["id"], "kind": m["kind"], "status": res["resolution"]})
+        q_cleared = _resolve_approval_queue(sched, approve_all=True, note=note)
+        for q in inbox.get("queued_approvals") or []:
+            qid = q.get("decision_id") or q.get("id") or "queued"
+            approved.append({"id": qid, "kind": "queued_approval", "status": "approved"})
         if sched.project is not None and sched.project.spec.goal.get("status") == "confirmed":
             act = sched.project.set_goal_status("active")
             approved.append({"id": sched.project.spec.project_id, "kind": "project_activate", "status": act["goal_status"]})
+        if q_cleared and not approved:
+            approved.append({"id": "approval_queue", "kind": "queued_approval", "status": "approved"})
         return {"approved": approved, "count": len(approved)}
 
     if not item_id:
@@ -158,10 +194,13 @@ def approve_inbox_items(
 
     if item_id.startswith("dec-"):
         res = sched.resolve_human_decision(item_id, action="approve", reason=note)
+        _resolve_approval_queue(sched, decision_ids={item_id}, note=note)
         return {"approved": [{"id": item_id, "kind": "decision", "status": res["state"]["status"]}], "count": 1}
     if item_id.startswith("mem-"):
         res = sched.memory.approve(item_id, note=note)
         return {"approved": [{"id": item_id, "kind": "memory", "status": res["resolution"]}], "count": 1}
+    if _resolve_approval_queue(sched, decision_ids={item_id}, note=note) > 0:
+        return {"approved": [{"id": item_id, "kind": "queued_approval", "status": "approved"}], "count": 1}
     raise ValueError(f"Unrecognized item id {item_id!r} (expected dec-... or mem-...)")
 
 
@@ -421,6 +460,114 @@ def quick_new_project(
     return res
 
 
+def _auto_staff_project(sched: TaskScheduler) -> dict[str, str]:
+    """Zero-copy auto-assignment: pick the highest-calibrated active Person per role from global/local pool."""
+    if sched.project is None:
+        return {}
+    assigned: dict[str, str] = dict(sched.project.spec.assignments or {})
+    all_people = sched.people.list_all(include_inactive=False)
+    for role in sched.team.roster:
+        if role in assigned:
+            continue
+        cands = [p for p in all_people if p["persona"] == role]
+        if not cands:
+            continue
+        def _rank(p: dict[str, Any]) -> tuple[float, int, int, str]:
+            cal = p["calibration"]
+            vpass = float(cal.get("validator_pass_rate") or 1.0)
+            happ = float(cal["human_approval_rate"]) if cal.get("human_approval_rate") is not None else 0.85
+            steps = int(cal.get("total_steps") or 0)
+            cards = int(cal.get("active_cards") or 0)
+            return (round(vpass * happ, 4), steps, cards, p["person_id"])
+        cands.sort(key=_rank, reverse=True)
+        best = cands[0]["person_id"]
+        sched.project.assign_person(role, best)
+        assigned[role] = best
+    return assigned
+
+
+def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
+    """Deterministic state-machine guide (`porg next`) so any coding agent knows the exact next step."""
+    state = sched.load_state()
+    inbox = collect_inbox(sched)
+    st = str(state.get("status") or "IDLE")
+
+    if st == "AWAITING_HUMAN_DECISION" or inbox["total_actionable"] > 0:
+        return {
+            "action": "ASK_HUMAN_HITL",
+            "reason": "Pending human approval in HITL inbox.",
+            "pending_decisions": inbox["pending_decisions"],
+            "pending_memory_proposals": inbox["pending_memory_proposals"],
+            "queued_approvals": inbox["queued_approvals"],
+            "command": f"porg --workspace {sched.workspace_root} approve --all",
+        }
+
+    if st == "CIRCUIT_BROKEN_PIVOT_REQUIRED":
+        trip_p = sched.team.circuit_breakers["on_trip_persona"]
+        return {
+            "action": "CIRCUIT_BROKEN_PIVOT",
+            "persona": trip_p,
+            "reason": f"Circuit breaker tripped ({state.get('rejected_rounds')} rejected rounds); only `{trip_p}` may authorize pivot.",
+            "command": f"porg --workspace {sched.workspace_root} bundle --task {pick_primary_route(sched)} --persona {trip_p} --prompt \"Authorize pivot or kill\"",
+        }
+
+    if sched.project is not None:
+        sched.project.reload()
+        gstatus = sched.project.spec.goal.get("status")
+        if gstatus == "proposed":
+            return {
+                "action": "CONFIRM_CRITERIA",
+                "reason": "Project goal is still `proposed`. Confirm acceptance criteria with user (and/or run confirm_goal).",
+                "acceptance_criteria": list(sched.project.spec.goal.get("acceptance_criteria") or []),
+                "pending_confirmers": inbox["pending_goal_confirmers"],
+                "has_confirm_goal_route": "confirm_goal" in sched.team.task_routes,
+                "command": (
+                    f"porg --workspace {sched.workspace_root} go --rounds 1"
+                    if "confirm_goal" in sched.team.task_routes
+                    else f"porg --workspace {sched.workspace_root} start \"{sched.project.spec.goal['statement']}\" --dir {sched.workspace_root} --yes"
+                ),
+            }
+        if gstatus == "confirmed":
+            return {
+                "action": "ACTIVATE_PROJECT",
+                "reason": "Goal is confirmed by personas; awaiting human sign-off to activate.",
+                "command": f"porg --workspace {sched.workspace_root} project activate",
+            }
+        if gstatus in ("achieved", "killed"):
+            return {"action": "DONE", "reason": f"Project goal status is `{gstatus}`."}
+
+    route = pick_primary_route(sched)
+    steps = sched.team.task_routes[route]["steps"]
+    decisions = [r for r in sched.bb.read_decisions() if r.get("record_type") == "DECISION"]
+    next_step = steps[0]
+    if decisions:
+        last_p = decisions[-1].get("persona")
+        for idx, s in enumerate(steps):
+            if s["persona"] == last_p:
+                next_step = steps[(idx + 1) % len(steps)]
+                break
+    spec = sched.personas[next_step["persona"]]
+    person = sched.resolve_person_for_role(spec.name)
+    is_blind = bool(spec.context_contract.get("anonymize_sources"))
+    action_kind = (
+        "DISPATCH_BLIND_SUBAGENT"
+        if is_blind
+        else ("DISPATCH_BUILDER" if spec.role_type in ("builder", "worker") else "DISPATCH_ADVISOR")
+    )
+    return {
+        "action": action_kind,
+        "route": route,
+        "persona": spec.name,
+        "person_id": person.spec.person_id if person is not None else None,
+        "protocol": next_step["protocol"],
+        "isolation": "cold_read_only_anonymized" if is_blind else spec.tools["mode"],
+        "command": (
+            f"porg --workspace {sched.workspace_root} bundle --task {route} "
+            f"--persona {spec.name} --protocol {next_step['protocol']} --prompt \"Advance {route}\""
+        ),
+    }
+
+
 def start_project(
     idea: str,
     *,
@@ -432,33 +579,70 @@ def start_project(
     rounds: int = 2,
     provider: str = "auto",
     provider_map: dict[str, str] | None = None,
+    assignments: dict[str, str] | None = None,
+    auto_staff: bool = False,
     model: str | None = None,
     base_url: str | None = None,
     context_tags: dict[str, str] | None = None,
     dry_run_fixtures: dict[str, Any] | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
-    """One-command Idea -> Criteria Confirmation -> Auto-Scaffold -> Multi-Agent Launch + Live Board."""
-    created = quick_new_project(
-        idea,
-        dest=dest,
-        template=template,
-        domain=domain,
-        budget_usd=budget_usd,
-        force=force,
-    )
-    target_dir = Path(created["project_dir"])
-    sched = TaskScheduler(target_dir, workspace_root=target_dir)
+    """One-command Idea -> Criteria Confirmation -> Auto-Scaffold/Resume -> Zero-Copy Staffing -> Launch Agents + Live Board."""
+    inferred_tmpl, inferred_dom = infer_template_for_goal(idea, domain_hint=domain)
+    pid_guess = slugify(idea)
+    cand_dir = (dest or (Path.cwd() / pid_guess)).resolve()
+    resumed_existing = (cand_dir / "PROJECT.yaml").is_file() and not force
+
+    if resumed_existing:
+        target_dir = cand_dir
+        sched = TaskScheduler(target_dir, workspace_root=target_dir)
+        assert sched.project is not None
+        created = {
+            "project_id": sched.project.spec.project_id,
+            "project_dir": str(target_dir),
+            "template": sched.project.spec.team,
+            "domain": sched.project.spec.domain,
+            "acceptance_criteria": list(sched.project.spec.goal.get("acceptance_criteria") or []),
+            "starter_files": [],
+        }
+    else:
+        created = quick_new_project(
+            idea,
+            dest=dest,
+            template=template or inferred_tmpl,
+            domain=domain or inferred_dom,
+            budget_usd=budget_usd,
+            force=force,
+        )
+        target_dir = Path(created["project_dir"])
+        sched = TaskScheduler(target_dir, workspace_root=target_dir)
+
+    # Zero-copy explicit `--assign role=person_id` and/or `--auto-staff`
+    final_assignments: dict[str, str] = dict(sched.project.spec.assignments) if sched.project else {}
+    if assignments and sched.project is not None:
+        for role, person_id in assignments.items():
+            rt = sched.people.require(person_id)
+            if rt.spec.persona != role:
+                raise ValueError(
+                    f"Person {person_id!r} instantiates persona {rt.spec.persona!r}, cannot assign to role {role!r}"
+                )
+            sched.project.assign_person(role, person_id)
+            final_assignments[role] = person_id
+    if auto_staff:
+        final_assignments = _auto_staff_project(sched)
+
     from .board import write_board_markdown
 
     out: dict[str, Any] = {
         "status": "AWAITING_CRITERIA_CONFIRMATION",
+        "resumed": resumed_existing,
         "project_id": created["project_id"],
         "project_dir": str(target_dir),
         "template": created["template"],
         "domain": created["domain"],
         "goal": idea.strip(),
         "acceptance_criteria": created["acceptance_criteria"],
+        "assignments": final_assignments,
         "starter_files": created["starter_files"],
         "board_path": str(target_dir / "BOARD.md"),
         "confirm_result": None,
@@ -469,7 +653,8 @@ def start_project(
         write_board_markdown(sched)
         out["next_step"] = (
             "Review acceptance criteria above (or edit PROJECT.yaml), then launch agents with "
-            f"`porg --workspace {target_dir} go --rounds {rounds}` (or re-run `porg start ... --yes`)."
+            f"`porg start \"{idea.strip()}\" --dir {target_dir} --yes --rounds {rounds}` "
+            f"or `porg --workspace {target_dir} next`."
         )
         return out
 
@@ -487,7 +672,8 @@ def start_project(
         if cfg.is_file():
             reg.load_config(cfg)
         pmap = provider_map or {}
-        resolver = lambda spec, disallowed: reg.resolve_for_persona(  # noqa: E731
+        resolver = lambda spec, disallowed: sched.resolve_provider(  # noqa: E731
+            reg,
             spec,
             disallowed_families=disallowed,
             explicit_provider=provider,
@@ -674,6 +860,23 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
         ]
         for c in payload["cards"][:8]:
             lines.append(f"    * [{c['id']}] ({c['kind']}, +{c['helpful']}/-{c['unhelpful']}) {c['title']}")
+        return "\n".join(lines)
+
+    if kind == "people-assign":
+        return (
+            f"Assigned `{payload['person_id']}` -> role `{payload['role']}` in project `{payload['project_id']}`\n"
+            f"  Active assignments: {json.dumps(payload['assignments'], ensure_ascii=False)}"
+        )
+
+    if kind == "next":
+        lines = [f"Next Action -> {payload['action']}"]
+        if payload.get("persona"):
+            who = f" ({payload['person_id']})" if payload.get("person_id") else ""
+            lines.append(f"  Target:    {payload['persona']}{who} | protocol={payload.get('protocol')} | isolation={payload.get('isolation')}")
+        if payload.get("reason"):
+            lines.append(f"  Reason:    {payload['reason']}")
+        if payload.get("command"):
+            lines.append(f"  Command:   $ {payload['command']}")
         return "\n".join(lines)
 
     if kind == "go":

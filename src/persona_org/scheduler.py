@@ -136,6 +136,29 @@ class TaskScheduler:
             )
         return person
 
+    def resolve_provider(
+        self,
+        registry: Any,
+        persona: PersonaSpec,
+        *,
+        disallowed_families: list[str] | None = None,
+        explicit_provider: str | None = None,
+        provider_map: dict[str, str] | None = None,
+        model: str | None = None,
+        base_url: str | None = None,
+    ) -> Any:
+        """Shared provider resolver that wires assigned Person.model_binding cleanly into ProviderRegistry."""
+        person = self.resolve_person_for_role(persona.name)
+        return registry.resolve_for_persona(
+            persona,
+            disallowed_families=disallowed_families,
+            explicit_provider=explicit_provider,
+            provider_map=provider_map,
+            person_model_binding=(person.spec.model_binding if person is not None else None),
+            model=model,
+            base_url=base_url,
+        )
+
     def load_state(self) -> dict[str, Any]:
         if not self.bb.state_path.exists():
             return {
@@ -256,9 +279,14 @@ class TaskScheduler:
         route_steps = (self.team.task_routes.get(task_route) or {}).get("steps") or []
         step_skills: list[str] = []
         for st in route_steps:
-            if st.get("persona") == spec.name and st.get("skills"):
+            if st.get("persona") == spec.name and st.get("protocol") == chosen_protocol and st.get("skills"):
                 step_skills = [str(x).strip() for x in st["skills"] if str(x).strip()]
                 break
+        if not step_skills:
+            for st in route_steps:
+                if st.get("persona") == spec.name and st.get("skills"):
+                    step_skills = [str(x).strip() for x in st["skills"] if str(x).strip()]
+                    break
         bundle = self.assembler.compile(
             spec,
             task_route=task_route,
@@ -331,11 +359,40 @@ class TaskScheduler:
                 )
 
         chosen_protocol = protocol or raw.get("protocol") or "HANDOFF"
-        person: PersonRuntime | None = None
-        if raw.get("person_id"):
-            person = self.people.get(str(raw["person_id"]))
-        elif self.project is not None:
-            person = self.resolve_person_for_role(persona.name)
+        # Strictly bind calibration to the sealed bundle's person_id (never fall back to live PROJECT.yaml)
+        person: PersonRuntime | None = (
+            self.people.get(str(raw["person_id"])) if raw.get("person_id") else None
+        )
+
+        u = usage or {}
+        est_in = int(u.get("input_tokens") or raw.get("estimated_tokens") or 0)
+        est_out = int(
+            u.get("output_tokens")
+            or max(1, (len(json.dumps(response, ensure_ascii=False)) + 3) // 4)
+        )
+        default_cat = (
+            "offline_rsi_search"
+            if (self.project is not None and self.project.spec.domain == "rsi-benchmark")
+            else "workflow_step"
+        )
+
+        # Record real API spend BEFORE raising on per-step cap / validator / rebuttal rejections
+        if self.project is not None:
+            self.project.record_spend(
+                run_id=run_id,
+                persona=persona.name,
+                provider=provider_name or norm_fam,
+                cost_usd=float(cost_usd or 0.0),
+                input_tokens=est_in,
+                cached_tokens=int(u.get("cached_tokens") or 0),
+                output_tokens=est_out,
+                reasoning_tokens=int(u.get("reasoning_tokens") or 0),
+                orchestrator_tokens=int(u.get("orchestrator_tokens") or 0),
+                critic_tokens=int(u.get("critic_tokens") or 0),
+                retry_tokens=int(u.get("retry_tokens") or 0),
+                wall_clock_sec=float(u.get("wall_clock_sec") or 0.0),
+                category=str(u.get("category") or default_cat),
+            )
 
         max_step_usd = persona.budget_policy.get("max_cost_per_step_usd")
         if max_step_usd is not None and float(cost_usd or 0.0) > float(max_step_usd):
@@ -345,6 +402,7 @@ class TaskScheduler:
             )
 
         proj_id = self.project.spec.project_id if self.project is not None else self.work_dir.name
+        total_step_tokens = est_in + est_out + int(u.get("reasoning_tokens") or 0)
         try:
             decision = self.protocols.record_decision(
                 raw,
@@ -365,7 +423,7 @@ class TaskScheduler:
                     project_id=proj_id,
                     verdict="PROSE_ONLY_REJECTED",
                     cost_usd=float(cost_usd or 0.0),
-                    tokens=int((usage or {}).get("input_tokens") or raw.get("estimated_tokens") or 0),
+                    tokens=total_step_tokens,
                     validator_ok=False,
                     prose_only_rebuttal=True,
                 )
@@ -376,7 +434,7 @@ class TaskScheduler:
                     project_id=proj_id,
                     verdict="VALIDATOR_FAILED",
                     cost_usd=float(cost_usd or 0.0),
-                    tokens=int((usage or {}).get("input_tokens") or raw.get("estimated_tokens") or 0),
+                    tokens=total_step_tokens,
                     validator_ok=False,
                 )
             raise
@@ -413,37 +471,16 @@ class TaskScheduler:
             state["pending_decision_id"] = None
 
         self._save_state(state)
-        u = usage or {}
-        est_in = int(u.get("input_tokens") or raw.get("estimated_tokens") or 0)
-        est_out = int(
-            u.get("output_tokens")
-            or max(1, (len(json.dumps(response, ensure_ascii=False)) + 3) // 4)
-        )
         if person is not None:
             person.record_step_outcome(
                 project_id=proj_id,
                 verdict=verdict,
                 cost_usd=float(cost_usd or 0.0),
-                tokens=est_in + est_out + int(u.get("reasoning_tokens") or 0),
+                tokens=total_step_tokens,
                 decision_id=decision["decision_id"],
                 validator_ok=True,
             )
         if self.project is not None:
-            self.project.record_spend(
-                run_id=run_id,
-                persona=persona.name,
-                provider=provider_name or norm_fam,
-                cost_usd=float(cost_usd or 0.0),
-                input_tokens=est_in,
-                cached_tokens=int(u.get("cached_tokens") or 0),
-                output_tokens=est_out,
-                reasoning_tokens=int(u.get("reasoning_tokens") or 0),
-                orchestrator_tokens=int(u.get("orchestrator_tokens") or 0),
-                critic_tokens=int(u.get("critic_tokens") or 0),
-                retry_tokens=int(u.get("retry_tokens") or 0),
-                wall_clock_sec=float(u.get("wall_clock_sec") or 0.0),
-                category=str(u.get("category") or "offline_rsi_search"),
-            )
             # If the persona emitted a goal confirmation verdict, record it automatically
             if verdict in ("GOAL_CONFIRMED", "GOAL_REVISE", "GOAL_REJECTED"):
                 self.project.record_goal_confirmation(
@@ -520,7 +557,12 @@ class TaskScheduler:
             requested_slots=requested_slots,
         )
         prompt_path = Path(bundle["prompt_path"])
-        run_out = provider.run(bundle, prompt_path)
+        runtime_bundle = dict(bundle)
+        if self.project is not None:
+            pname = str(bundle["persona"])
+            runtime_bundle["_scoped_env"] = self.project.scoped_env_for_persona(pname)
+            runtime_bundle["_strip_env_vars"] = self.project.ungranted_credential_env_vars(pname)
+        run_out = provider.run(runtime_bundle, prompt_path)
         if run_out.get("status") == "COMPLETED":
             ingested = self.ingest_response(
                 bundle["run_id"],

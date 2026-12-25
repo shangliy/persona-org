@@ -86,6 +86,31 @@ class TokenUsage:
         )
 
 
+def resolve_pricing_with_status(
+    model_id: str | None,
+    *,
+    provider: str | None = None,
+    custom_pricing: dict[str, tuple[float, float, float]] | None = None,
+) -> tuple[tuple[float, float, float], bool]:
+    """Match model_id (longest prefix) against custom or default pricing tables; returns ((in, out, cache), known)."""
+    table = {**DEFAULT_PRICING_PER_1M, **(custom_pricing or {})}
+    if provider and provider.strip().lower() in ("ollama", "vllm", "dry-run"):
+        return (0.0, 0.0, 0.0), True
+    m = (model_id or "").strip().lower()
+    if "/" in m:
+        m = m.split("/", 1)[1]
+    if m in table:
+        return table[m], True
+    # Prefix match (e.g. claude-sonnet-4-20250514 -> claude-sonnet-4)
+    best_key = ""
+    for key in table:
+        if m.startswith(key) and len(key) > len(best_key):
+            best_key = key
+    if best_key:
+        return table[best_key], True
+    return (0.0, 0.0, 0.0), False
+
+
 def resolve_pricing(
     model_id: str | None,
     *,
@@ -93,22 +118,33 @@ def resolve_pricing(
     custom_pricing: dict[str, tuple[float, float, float]] | None = None,
 ) -> tuple[float, float, float]:
     """Match model_id (longest prefix) against custom or default pricing tables."""
-    table = {**DEFAULT_PRICING_PER_1M, **(custom_pricing or {})}
-    if provider and provider.strip().lower() in ("ollama", "vllm", "dry-run"):
-        return (0.0, 0.0, 0.0)
-    m = (model_id or "").strip().lower()
-    if "/" in m:
-        m = m.split("/", 1)[1]
-    if m in table:
-        return table[m]
-    # Prefix match (e.g. claude-sonnet-4-20250514 -> claude-sonnet-4)
-    best_key = ""
-    for key in table:
-        if m.startswith(key) and len(key) > len(best_key):
-            best_key = key
-    if best_key:
-        return table[best_key]
-    return (0.0, 0.0, 0.0)
+    rates, _ = resolve_pricing_with_status(model_id, provider=provider, custom_pricing=custom_pricing)
+    return rates
+
+
+def compute_cost_usd_with_provenance(
+    model_id: str | None,
+    usage: TokenUsage,
+    *,
+    provider: str | None = None,
+    custom_pricing: dict[str, tuple[float, float, float]] | None = None,
+) -> tuple[float, bool]:
+    """Return (cost_usd, pricing_known) so callers can explicitly flag unlisted cloud models."""
+    (in_rate, out_rate, cache_rate), known = resolve_pricing_with_status(
+        model_id, provider=provider, custom_pricing=custom_pricing
+    )
+    uncached_in = usage.billable_input_tokens
+    cached_in = int(usage.cached_tokens)
+    out_and_reason = int(usage.output_tokens) + int(usage.reasoning_tokens)
+    aux = int(usage.orchestrator_tokens) + int(usage.critic_tokens) + int(usage.retry_tokens)
+    aux_rate = (in_rate + out_rate) / 2.0
+    usd = (
+        (uncached_in * in_rate)
+        + (cached_in * cache_rate)
+        + (out_and_reason * out_rate)
+        + (aux * aux_rate)
+    ) / 1_000_000.0
+    return round(usd, 6), known
 
 
 def compute_cost_usd(
@@ -119,22 +155,10 @@ def compute_cost_usd(
     custom_pricing: dict[str, tuple[float, float, float]] | None = None,
 ) -> float:
     """Compute transparent USD cost across uncached input, cached input, output, reasoning, and overhead tokens."""
-    in_rate, out_rate, cache_rate = resolve_pricing(
-        model_id, provider=provider, custom_pricing=custom_pricing
+    usd, _ = compute_cost_usd_with_provenance(
+        model_id, usage, provider=provider, custom_pricing=custom_pricing
     )
-    uncached_in = usage.billable_input_tokens
-    cached_in = int(usage.cached_tokens)
-    out_and_reason = int(usage.output_tokens) + int(usage.reasoning_tokens)
-    # Conservatively price auxiliary orchestrator/critic/retry tokens at input+output average if not billed separately
-    aux = int(usage.orchestrator_tokens) + int(usage.critic_tokens) + int(usage.retry_tokens)
-    aux_rate = (in_rate + out_rate) / 2.0
-    usd = (
-        (uncached_in * in_rate)
-        + (cached_in * cache_rate)
-        + (out_and_reason * out_rate)
-        + (aux * aux_rate)
-    ) / 1_000_000.0
-    return round(usd, 6)
+    return usd
 
 
 def parse_openai_usage(data: dict[str, Any], *, wall_clock_sec: float = 0.0) -> TokenUsage:
