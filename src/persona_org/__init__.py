@@ -14,6 +14,15 @@ from .blackboard import (
     SlotDefinition,
     SlotVerifierRegistry,
 )
+from .board import (
+    collect_board_data,
+    render_board_html,
+    render_board_markdown,
+    render_board_terminal,
+    serve_board_web,
+    watch_board_terminal,
+    write_board_markdown,
+)
 from .context import ContextAssembler, ContextBudgetExceeded, estimate_tokens
 from .daemon import OvernightDaemon
 from .dx import (
@@ -24,6 +33,8 @@ from .dx import (
     install_agent_skill,
     quick_new_project,
     run_doctor,
+    scaffold_starter_artifacts,
+    start_project,
 )
 from .mcp_server import PersonaMCPServer
 from .memory import MemoryManager
@@ -118,6 +129,7 @@ __all__ = [
     "approve_inbox_items",
     "audit_harness_diff",
     "build_goal_prompt",
+    "collect_board_data",
     "collect_inbox",
     "compute_cost_usd",
     "create_split_manifest",
@@ -140,9 +152,17 @@ __all__ = [
     "parse_gemini_usage",
     "parse_openai_usage",
     "quick_new_project",
+    "render_board_html",
+    "render_board_markdown",
+    "render_board_terminal",
     "run_doctor",
     "scaffold_project",
+    "scaffold_starter_artifacts",
     "scaffold_workspace",
+    "serve_board_web",
+    "start_project",
     "validate_organization",
     "verify_split_manifest",
+    "watch_board_terminal",
+    "write_board_markdown",
 ]

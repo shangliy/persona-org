@@ -8,6 +8,15 @@ from pathlib import Path
 import sys
 from typing import Any
 
+from .board import (
+    collect_board_data,
+    render_board_html,
+    render_board_markdown,
+    render_board_terminal,
+    serve_board_web,
+    watch_board_terminal,
+    write_board_markdown,
+)
 from .daemon import OvernightDaemon
 from .dx import (
     approve_inbox_items,
@@ -19,6 +28,7 @@ from .dx import (
     quick_new_project,
     resolve_workspace_and_workdir,
     run_doctor,
+    start_project,
 )
 from .mcp_server import PersonaMCPServer
 from .project import ProjectRuntime, load_project
@@ -75,6 +85,34 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="action", required=True)
 
     # --- Everyday zero-friction porcelain commands ---
+    p_start = sub.add_parser(
+        "start",
+        help='1-command Idea -> Acceptance Criteria -> Auto-Scaffold -> Launch Agents + Live Board (`porg start "Write a paper on ..."`)',
+    )
+    p_start.add_argument("idea", help="Plain-language idea or rough direction")
+    p_start.add_argument("--dir", dest="dest", type=Path, default=None, help="Target directory (defaults to ./<slug>)")
+    p_start.add_argument("--template", choices=list_templates(), default=None)
+    p_start.add_argument("--domain", default=None)
+    p_start.add_argument("--budget", type=float, default=25.0, help="Hard USD budget cap")
+    p_start.add_argument("--yes", "-y", dest="auto_yes", action="store_true", help="Confirm criteria immediately and launch persona agents")
+    p_start.add_argument("--rounds", type=int, default=2)
+    p_start.add_argument("--provider", default="auto")
+    p_start.add_argument("--provider-map", default=None)
+    p_start.add_argument("--model", default=None)
+    p_start.add_argument("--base-url", default=None)
+    p_start.add_argument("--tags", default=None)
+    p_start.add_argument("--dry-run-json", type=Path, default=None)
+    p_start.add_argument("--force", action="store_true")
+
+    p_board = sub.add_parser("board", help="Live project status board (terminal summary, --watch live refresh, --web Kanban UI, or --write-md)")
+    p_board.add_argument("--work-dir", type=Path, default=None)
+    p_board.add_argument("--watch", action="store_true", help="Continuously refresh terminal board")
+    p_board.add_argument("--interval", type=float, default=2.0, help="Refresh interval in seconds for --watch")
+    p_board.add_argument("--web", action="store_true", help="Launch local Looseleaf Paper-and-Ink Web Kanban UI (127.0.0.1)")
+    p_board.add_argument("--host", default="127.0.0.1")
+    p_board.add_argument("--port", type=int, default=8765)
+    p_board.add_argument("--write-md", action="store_true", help="Write/refresh BOARD.md in the project directory")
+
     p_new = sub.add_parser("new", help='Create a new project from one plain-language goal (e.g. `porg new "Polish launch post"`)')
     p_new.add_argument("goal", help="Plain-language project goal")
     p_new.add_argument("--dir", dest="dest", type=Path, default=None, help="Target directory (defaults to ./<slug>)")
@@ -126,6 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_sa = sub.add_parser("setup-agent", help="Install the bundled persona-org Agent Skill and print MCP host configuration")
     p_sa.add_argument("--dest", type=Path, default=None, help="Target SKILL.md path (defaults to ~/.agents/skills/persona-org/SKILL.md)")
+    p_sa.add_argument("--all-hosts", action="store_true", help="Install SKILL.md for Antigravity (~/.agents), Claude Code (~/.claude), and Codex (~/.codex)")
     p_sa.add_argument("--no-overwrite", action="store_true")
 
     # --- Plumbing / scripting commands ---
@@ -260,6 +299,30 @@ def main(argv: list[str] | None = None) -> int:
             PersonaMCPServer().serve_stdio()
             return 0
 
+        if args.action == "start":
+            dry_fixtures = (
+                json.loads(args.dry_run_json.read_text(encoding="utf-8"))
+                if args.dry_run_json
+                else None
+            )
+            res = start_project(
+                args.idea,
+                dest=args.dest,
+                template=args.template,
+                domain=args.domain,
+                budget_usd=args.budget,
+                auto_approve_criteria=args.auto_yes,
+                rounds=args.rounds,
+                provider=args.provider,
+                provider_map=_parse_provider_map(args.provider_map),
+                model=args.model,
+                base_url=args.base_url,
+                context_tags=_parse_kv_pairs(args.tags, flag="--tags"),
+                dry_run_fixtures=dry_fixtures,
+                force=args.force,
+            )
+            return _emit(res, pretty_kind="start", as_json=args.as_json)
+
         if args.action == "new":
             res = quick_new_project(
                 args.goal,
@@ -276,7 +339,11 @@ def main(argv: list[str] | None = None) -> int:
             return _emit(res, pretty_kind="doctor", as_json=args.as_json)
 
         if args.action == "setup-agent":
-            res = install_agent_skill(args.dest, force=not args.no_overwrite)
+            res = install_agent_skill(
+                args.dest,
+                all_hosts=args.all_hosts,
+                force=not args.no_overwrite,
+            )
             return _emit(res, pretty_kind="setup-agent", as_json=args.as_json)
 
         if args.action == "templates":
@@ -355,6 +422,40 @@ def main(argv: list[str] | None = None) -> int:
             workspace_root=ws,
             team_name=args.team,
         )
+
+        if args.action == "board":
+            if args.write_md:
+                md_path = write_board_markdown(sched)
+                data = collect_board_data(sched)
+                data["board_md"] = str(md_path)
+                if args.as_json:
+                    return _emit(data)
+                print(render_board_terminal(data))
+                print(f"Wrote live board to: {md_path}")
+                return 0
+            if args.watch:
+                watch_board_terminal(sched, interval_sec=args.interval)
+                return 0
+            if args.web:
+                srv = serve_board_web(sched, host=args.host, port=args.port)
+                actual_port = srv.server_address[1]
+                print(
+                    f"persona-org Live Kanban Board running at http://{args.host}:{actual_port}/ "
+                    "(Ctrl-C to stop)",
+                    flush=True,
+                )
+                try:
+                    srv.serve_forever()
+                except KeyboardInterrupt:
+                    pass
+                finally:
+                    srv.server_close()
+                return 0
+            data = collect_board_data(sched)
+            if args.as_json:
+                return _emit(data)
+            print(render_board_terminal(data))
+            return 0
 
         if args.action == "inbox":
             return _emit(collect_inbox(sched), pretty_kind="inbox", as_json=args.as_json)

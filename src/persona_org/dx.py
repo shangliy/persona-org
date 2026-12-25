@@ -9,7 +9,7 @@ import shutil
 from typing import Any
 
 from .project import ProjectRuntime, infer_template_for_goal
-from .providers import ProviderRegistry
+from .providers import ProviderError, ProviderRegistry
 from .scheduler import TaskScheduler
 from .spec import discover_teams, validate_organization
 from .templates import scaffold_project
@@ -105,8 +105,9 @@ def collect_inbox(sched: TaskScheduler) -> dict[str, Any]:
         sched.project.reload()
         g = sched.project.spec.goal
         goal_status = g.get("status")
-        done = {c.get("persona") for c in (g.get("confirmed_by") or [])}
-        goal_pending = sorted(set(g.get("required_confirmers") or ()) - done)
+        if goal_status == "proposed":
+            done = {c.get("persona") for c in (g.get("confirmed_by") or [])}
+            goal_pending = sorted(set(g.get("required_confirmers") or ()) - done)
 
     queued_approvals: list[dict[str, Any]] = []
     qpath = sched.bb.team_dir / "approval_queue.json"
@@ -236,14 +237,124 @@ def build_goal_prompt(ws: Path, work_dir: Path, *, team: str | None = None) -> d
     }
 
 
-def install_agent_skill(dest: Path | None = None, *, force: bool = True) -> dict[str, Any]:
-    target = (dest or (Path.home() / ".agents" / "skills" / "persona-org" / "SKILL.md")).expanduser().resolve()
+HOST_SKILL_PATHS: dict[str, tuple[str, ...]] = {
+    "antigravity": (".agents", "skills", "persona-org", "SKILL.md"),
+    "claude-code": (".claude", "skills", "persona-org", "SKILL.md"),
+    "codex": (".codex", "skills", "persona-org", "SKILL.md"),
+}
+
+
+def _write_if_missing(path: Path, content: str, *, force: bool = False) -> bool:
+    if path.exists() and not force:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return True
+
+
+def scaffold_starter_artifacts(
+    target_dir: Path,
+    *,
+    template: str,
+    goal: str,
+    force: bool = False,
+) -> list[str]:
+    """Create initial domain starter files so persona agents can start immediately from just an idea."""
+    created: list[str] = []
+    idea_md = target_dir / "IDEA.md"
+    if _write_if_missing(
+        idea_md,
+        f"# Project Idea\n\n"
+        f"**Raw Idea / Direction:** {goal.strip()}\n\n"
+        f"**Selected Scenario Template:** `{template}`\n\n"
+        f"## Notes & Constraints\n"
+        f"- Acceptance criteria live in `PROJECT.yaml`.\n"
+        f"- Live multi-agent progress is tracked automatically in `BOARD.md`.\n",
+        force=force,
+    ):
+        created.append(str(idea_md))
+
+    if template == "paper-iteration":
+        paper_tex = target_dir / "paper" / "main.tex"
+        if _write_if_missing(
+            paper_tex,
+            "\\documentclass[11pt]{article}\n"
+            "\\title{" + goal.strip().replace("_", "\\_") + "}\n"
+            "\\author{Anonymous Submission}\n"
+            "\\begin{document}\n"
+            "\\maketitle\n"
+            "\\begin{abstract}\n"
+            "Draft abstract for: " + goal.strip() + "\n"
+            "\\end{abstract}\n"
+            "\\section{Introduction}\n"
+            "TODO: Populate motivation, hypotheses, and controlled experimental results.\n"
+            "\\end{document}\n",
+            force=force,
+        ):
+            created.append(str(paper_tex))
+    elif template == "research-team":
+        pitch = target_dir / "pitch_v1.md"
+        if _write_if_missing(
+            pitch,
+            f"# Research Pitch (v1)\n\n## Core Idea\n{goal.strip()}\n\n## Falsifiable Hypothesis\n- TBD during persona triage.\n",
+            force=force,
+        ):
+            created.append(str(pitch))
+    elif template in ("software-dev", "code-review", "rsi-library-dev"):
+        spec = target_dir / "SPEC.md"
+        if _write_if_missing(
+            spec,
+            f"# Engineering Spec\n\n## Objective\n{goal.strip()}\n\n## Scope & Verification\n- All acceptance criteria are tracked in `PROJECT.yaml`.\n- Zero silent fallbacks; verify changes with automated tests.\n",
+            force=force,
+        ):
+            created.append(str(spec))
+    elif template == "gtm-brand":
+        for fname, body in (
+            ("draft.md", f"# GTM Draft\n\n## Core Angle\n{goal.strip()}\n"),
+            ("audience_profile.md", "# Target ICP / Audience Profile\n\n- Technical decision-makers skeptical of generic AI hype.\n"),
+            ("brand_kit.md", "# Brand Voice & Guardrails\n\n- Concrete evidence over buzzwords.\n"),
+        ):
+            fp = target_dir / fname
+            if _write_if_missing(fp, body, force=force):
+                created.append(str(fp))
+    elif template == "content-creator":
+        for fname, body in (
+            ("script.md", f"# Script Draft\n\n## Hook (0-5s)\n{goal.strip()}\n"),
+            ("creative_brief.md", f"# Creative Brief\n\n- Topic: {goal.strip()}\n- Goal: High retention and distinctive voice.\n"),
+        ):
+            fp = target_dir / fname
+            if _write_if_missing(fp, body, force=force):
+                created.append(str(fp))
+    return created
+
+
+def install_agent_skill(
+    dest: Path | None = None,
+    *,
+    all_hosts: bool = False,
+    home_dir: Path | None = None,
+    force: bool = True,
+) -> dict[str, Any]:
     if not BUNDLED_SKILL_PATH.is_file():
         raise FileNotFoundError(f"Bundled SKILL.md missing at {BUNDLED_SKILL_PATH}")
-    if target.exists() and not force:
-        raise FileExistsError(f"Skill already exists at {target}; pass --force to overwrite")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(BUNDLED_SKILL_PATH, target)
+    base_home = (home_dir or Path.home()).expanduser().resolve()
+    targets: list[tuple[str, Path]] = []
+    if dest is not None:
+        targets.append(("custom", dest.expanduser().resolve()))
+    elif all_hosts:
+        for host_name, parts in HOST_SKILL_PATHS.items():
+            targets.append((host_name, base_home.joinpath(*parts)))
+    else:
+        targets.append(("antigravity", base_home.joinpath(*HOST_SKILL_PATHS["antigravity"])))
+
+    installed: list[dict[str, str]] = []
+    for host_name, target in targets:
+        if target.exists() and not force:
+            raise FileExistsError(f"Skill already exists at {target}; pass --force to overwrite")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(BUNDLED_SKILL_PATH, target)
+        installed.append({"host": host_name, "path": str(target)})
+
     mcp_snippet = {
         "mcpServers": {
             "persona-org": {
@@ -254,7 +365,8 @@ def install_agent_skill(dest: Path | None = None, *, force: bool = True) -> dict
     }
     return {
         "status": "installed",
-        "skill_path": str(target),
+        "skill_path": installed[0]["path"],
+        "installed_hosts": installed,
         "mcp_config": mcp_snippet,
     }
 
@@ -286,12 +398,122 @@ def quick_new_project(
         max_total_usd=budget_usd,
         force=force,
     )
+    starter_files = scaffold_starter_artifacts(
+        target_dir,
+        template=chosen_tmpl,
+        goal=goal.strip(),
+        force=force,
+    )
+    # Emit initial live BOARD.md right away
+    sched = TaskScheduler(target_dir, workspace_root=target_dir)
+    from .board import write_board_markdown
+    board_path = write_board_markdown(sched)
+
+    res["project_dir"] = str(target_dir)
+    res["starter_files"] = starter_files
+    res["board_path"] = str(board_path)
+    res["acceptance_criteria"] = list(sched.project.spec.goal.get("acceptance_criteria") or []) if sched.project else []
     res["next_commands"] = [
         f"cd {target_dir}",
-        "porg doctor",
-        "porg go",
+        "porg board --web   # open live Kanban board",
+        "porg go --rounds 2",
     ]
     return res
+
+
+def start_project(
+    idea: str,
+    *,
+    dest: Path | None = None,
+    template: str | None = None,
+    domain: str | None = None,
+    budget_usd: float = 25.0,
+    auto_approve_criteria: bool = False,
+    rounds: int = 2,
+    provider: str = "auto",
+    provider_map: dict[str, str] | None = None,
+    model: str | None = None,
+    base_url: str | None = None,
+    context_tags: dict[str, str] | None = None,
+    dry_run_fixtures: dict[str, Any] | None = None,
+    force: bool = False,
+) -> dict[str, Any]:
+    """One-command Idea -> Criteria Confirmation -> Auto-Scaffold -> Multi-Agent Launch + Live Board."""
+    created = quick_new_project(
+        idea,
+        dest=dest,
+        template=template,
+        domain=domain,
+        budget_usd=budget_usd,
+        force=force,
+    )
+    target_dir = Path(created["project_dir"])
+    sched = TaskScheduler(target_dir, workspace_root=target_dir)
+    from .board import write_board_markdown
+
+    out: dict[str, Any] = {
+        "status": "AWAITING_CRITERIA_CONFIRMATION",
+        "project_id": created["project_id"],
+        "project_dir": str(target_dir),
+        "template": created["template"],
+        "domain": created["domain"],
+        "goal": idea.strip(),
+        "acceptance_criteria": created["acceptance_criteria"],
+        "starter_files": created["starter_files"],
+        "board_path": str(target_dir / "BOARD.md"),
+        "confirm_result": None,
+        "run_result": None,
+    }
+
+    if not auto_approve_criteria:
+        write_board_markdown(sched)
+        out["next_step"] = (
+            "Review acceptance criteria above (or edit PROJECT.yaml), then launch agents with "
+            f"`porg --workspace {target_dir} go --rounds {rounds}` (or re-run `porg start ... --yes`)."
+        )
+        return out
+
+    # Auto-approve criteria: activate project goal & launch primary persona cycle immediately
+    if sched.project is not None:
+        sched.project.set_goal_status("active")
+
+    if dry_run_fixtures is not None:
+        from .providers import DryRunProvider
+        dry = DryRunProvider(dry_run_fixtures)
+        resolver = lambda spec, disallowed: dry  # noqa: E731
+    else:
+        reg = ProviderRegistry()
+        cfg = target_dir / "providers.yaml"
+        if cfg.is_file():
+            reg.load_config(cfg)
+        pmap = provider_map or {}
+        resolver = lambda spec, disallowed: reg.resolve_for_persona(  # noqa: E731
+            spec,
+            disallowed_families=disallowed,
+            explicit_provider=provider,
+            provider_map=pmap,
+            model=model,
+            base_url=base_url,
+        )
+
+    route = pick_primary_route(sched)
+    try:
+        run_res = sched.run_loop(
+            route,
+            provider_resolver=resolver,
+            task_prompt=idea.strip(),
+            max_rounds=rounds,
+            context_tags=context_tags or {},
+        )
+        out["status"] = str(run_res.get("status") or "RUNNING")
+        out["phase"] = route
+        out["run_result"] = run_res
+    except ProviderError as exc:
+        out["status"] = "READY_NO_PROVIDER"
+        out["phase"] = route
+        out["provider_notice"] = str(exc)
+    write_board_markdown(sched)
+    return out
 
 
 def format_pretty(kind: str, payload: dict[str, Any]) -> str:
@@ -372,12 +594,40 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
         return str(payload["goal_prompt"])
 
     if kind == "setup-agent":
+        hosts = payload.get("installed_hosts") or [{"host": "default", "path": payload["skill_path"]}]
+        lines = ["Installed Agent Skill:"]
+        for h in hosts:
+            lines.append(f"  - [{h['host']}] {h['path']}")
+        lines.extend(
+            [
+                "",
+                "Optional MCP config (Claude Code / Cursor / Codex / Antigravity):",
+                json.dumps(payload["mcp_config"], indent=2),
+            ]
+        )
+        return "\n".join(lines)
+
+    if kind == "start":
         lines = [
-            f"Installed Agent Skill to: {payload['skill_path']}",
-            "",
-            "Optional MCP config (Claude Code / Cursor / Codex / Antigravity):",
-            json.dumps(payload["mcp_config"], indent=2),
+            f"persona-org Start -> {payload['status']}",
+            f"  Project:  {payload['project_id']} ({payload['template']} / {payload['domain']})",
+            f"  Location: {payload['project_dir']}",
+            f"  Board:    {payload['board_path']}  (Web UI: porg --workspace {payload['project_dir']} board --web)",
+            "  Acceptance Criteria:",
         ]
+        for idx, ac in enumerate(payload.get("acceptance_criteria") or [], 1):
+            lines.append(f"    {idx}. {ac}")
+        if payload.get("starter_files"):
+            lines.append(f"  Starter files: {', '.join(Path(x).name for x in payload['starter_files'])}")
+        if payload.get("run_result"):
+            for step in payload["run_result"].get("history") or []:
+                lines.append(
+                    f"  R{step['round']} {step['persona']} ({step['protocol']}) -> {step.get('verdict') or step['status']}"
+                )
+        if payload.get("provider_notice"):
+            lines.append(f"  Provider notice: {payload['provider_notice']}")
+        if payload.get("next_step"):
+            lines.append(f"  Next: {payload['next_step']}")
         return "\n".join(lines)
 
     if kind == "go":

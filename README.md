@@ -1,8 +1,44 @@
-# `persona-org`
+# `persona-org` (`porg`)
 
-General-purpose declarative multi-agent **Persona + Isolated Blackboard + Anti-Sycophancy Protocol** engine (`PERSONA.md` + `TEAM.yaml` + `memory.yaml`), installable as a standalone Python package and usable across **any LLM API, local OpenAI-compatible server, coding CLI, or MCP host**.
+Turn a single idea into a self-running multi-persona organization (**Research/Paper**, **Software Dev**, **GTM/Brand**, **Content Creation**, **RSI/Benchmarks**) with **acceptance-criteria confirmation, strict blind-critic isolation, hard budget caps, and a live Kanban status board** — usable inside **Claude Code, Antigravity, Codex, Cursor, or any terminal**.
 
-## Four Built-In Flagship Scenarios
+## 1-Minute Zero-Friction Workflow (Claude Code / Antigravity / Codex)
+
+### Step 1: Copy ONE command to install & register the Agent Skill
+```bash
+uv tool install git+https://github.com/shangliy/persona-org.git && porg setup-agent --all-hosts
+```
+*(Or with pipx/pip: `pip install git+https://github.com/shangliy/persona-org.git && porg setup-agent --all-hosts`)*
+
+This installs `porg` / `persona-org` globally and registers `SKILL.md` for **Antigravity (`~/.agents/skills/`)**, **Claude Code (`~/.claude/skills/`)**, and **Codex (`~/.codex/skills/`)** in one shot.
+
+### Step 2: Give ONE idea (in terminal or directly in chat)
+```bash
+# Terminal 1-command start (auto-scaffolds PROJECT.yaml + IDEA.md + paper/main.tex or SPEC.md + BOARD.md):
+porg start "Write a SIGIR paper on verifiable retrieval-augmented decoding"
+
+# Or auto-confirm criteria & immediately launch the persona team:
+porg start "Build a FastAPI JWT auth and per-user rate-limiter" --yes --rounds 2
+```
+Or simply tell your coding agent (**Claude Code / Antigravity / Codex**) after chatting a few rounds to shape your idea:
+> *"Use `persona-org` to start this idea: write a paper on ..."*
+
+Your coding agent will automatically:
+1. Run `porg start "<idea>"` to scaffold `PROJECT.yaml`, starter artifacts, and `BOARD.md`.
+2. **Confirm Acceptance Criteria** with you first (one-click in chat).
+3. **Auto-launch all persona agents** (`reviewer` / `professor` / `phd_student` or `blind_reviewer` / `architect` / `engineer`) with zero manual setup, pausing only at HITL approval gates.
+
+### Step 3: Watch live progress on the Kanban Board
+Every step automatically refreshes `BOARD.md` in your project directory, and you can open the live **Looseleaf Paper-and-Ink Web Kanban UI** or terminal watcher anytime:
+```bash
+porg board --web     # Local live Kanban at http://127.0.0.1:8765 (auto-refreshes + 1-click HITL Approve)
+porg board --watch   # Live terminal status dashboard
+porg board           # Instant terminal snapshot
+```
+
+---
+
+## Five Built-In Flagship Scenarios
 
 `persona-org` ships with ready-to-use multi-persona organizations tailored to four high-leverage domains:
 
@@ -47,13 +83,13 @@ persona-org --workspace ./my-rsi-project project activate
 - **Context-Tagged Anti-Rot Memory (`T1/T2/T3`)**: Filter persona T2 memory by arbitrary runtime tags (`--tags channel=linkedin`, `--tags format=short_video`, `--tags stack=python`); require explicit human approval for T2/T3 writes and high-stakes verdicts (`READY_TO_SUBMIT`, `APPROVE_MERGE`, `READY_TO_PUBLISH`, `READY_TO_PRODUCE`).
 - **Zero-Bloat Multi-Provider Engine**: Core depends only on `PyYAML` (HTTP providers and JSON-RPC 2.0 MCP server use Python stdlib).
 
-## Installation
+## Installation (From Source / Development)
 
 ```bash
 git clone https://github.com/shangliy/persona-org.git
 cd persona-org
 pip install -e .
-porg setup-agent   # installs bundled Agent Skill + prints MCP config
+porg setup-agent --all-hosts   # installs Skill to Claude Code, Antigravity & Codex + prints MCP config
 
 # Optional 100+ provider LiteLLM extra:
 pip install -e ".[litellm]"
@@ -61,26 +97,29 @@ pip install -e ".[litellm]"
 
 Installs two identical CLI entrypoints: `persona-org` and `porg`.
 
-## 30-Second Quickstart (Zero-Friction Porcelain)
+## Everyday Zero-Friction Commands
 
 ```bash
-# 1. Create a project from one plain-language goal (auto-selects scenario template & personas)
-porg new "Polish my LinkedIn launch post without AI slop"
-cd polish-linkedin-launch-post-without-ai
+# 1. Start a project from one idea (scaffolds starter files + BOARD.md, confirms criteria, launches agents)
+porg start "Polish my LinkedIn launch post without AI slop"
+porg start "Polish my LinkedIn launch post without AI slop" --yes --rounds 2
 
-# 2. 1-second health check (detected API keys, local Ollama, claude/codex/gemini CLIs)
+# 2. Live Kanban board (Web UI, terminal watch, or Markdown)
+porg board --web
+porg board --watch
+
+# 3. 1-second health check (detected API keys, local Ollama, claude/codex/gemini CLIs)
 porg doctor
 
-# 3. Auto-advance (confirms goal first if proposed, then runs the primary persona cycle)
+# 4. Auto-advance (confirms goal first if proposed, then runs the primary persona cycle)
 porg go --rounds 2
 
-# 4. Inspect & approve pending HITL decisions or memory proposals
+# 5. Inspect & approve pending HITL decisions or memory proposals
 porg inbox
 porg approve --all
 
-# 5. Generate a 1-line /goal trigger or install the global Agent Skill
+# 6. Generate a 1-line /goal trigger
 porg goal-prompt
-porg setup-agent
 ```
 
 ## Concrete End-to-End Walkthroughs

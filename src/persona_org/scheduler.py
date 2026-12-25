@@ -250,6 +250,7 @@ class TaskScheduler:
         state["pending_run_id"] = bundle["run_id"]
         state["status"] = "RUNNING"
         self._save_state(state)
+        self._sync_board_markdown()
         return bundle_with_proto
 
     def ingest_response(
@@ -374,6 +375,7 @@ class TaskScheduler:
                     revised_criteria=response.get("revised_acceptance_criteria"),
                     notes=str(response.get("rationale") or response.get("notes") or ""),
                 )
+        self._sync_board_markdown()
         return {"bundle": raw, "decision": decision, "state": state}
 
     def resolve_human_decision(
@@ -394,7 +396,16 @@ class TaskScheduler:
             if action == "override":
                 state["rejected_rounds"] = 0
             self._save_state(state)
+        self._sync_board_markdown()
         return {"resolution": res, "state": state}
+
+    def _sync_board_markdown(self) -> None:
+        """Best-effort live BOARD.md sync on every state transition."""
+        try:
+            from .board import write_board_markdown
+            write_board_markdown(self)
+        except Exception:
+            return
 
     def run_step(
         self,
