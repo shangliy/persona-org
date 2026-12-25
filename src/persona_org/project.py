@@ -32,7 +32,7 @@ _PROJECT_REQUIRED_KEYS = frozenset(
         "budget",
     }
 )
-_PROJECT_OPTIONAL_KEYS = frozenset({"tags", "description", "metadata"})
+_PROJECT_OPTIONAL_KEYS = frozenset({"tags", "description", "metadata", "assignments"})
 _PROJECT_ALL_KEYS = _PROJECT_REQUIRED_KEYS | _PROJECT_OPTIONAL_KEYS
 
 _ID_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
@@ -65,6 +65,11 @@ class ProjectSpec:
     description: str
     source_path: Path
     sha256: str
+    assignments: dict[str, str] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.assignments is None:
+            object.__setattr__(self, "assignments", {})
 
 
 def _scan_no_literal_secrets(obj: Any, *, path_hint: str = "PROJECT.yaml") -> None:
@@ -190,6 +195,11 @@ def load_project(path: Path) -> ProjectSpec:
         raise ValueError(f"tags must be a mapping in {p}")
     tags = {str(k).strip(): str(v).strip() for k, v in tags_raw.items()}
 
+    assign_raw = data.get("assignments") or {}
+    if not isinstance(assign_raw, dict):
+        raise ValueError(f"assignments must be a role -> person_id mapping in {p}")
+    assignments = {str(k).strip(): str(v).strip() for k, v in assign_raw.items() if str(v or "").strip()}
+
     return ProjectSpec(
         project_id=pid,
         name=name,
@@ -210,6 +220,7 @@ def load_project(path: Path) -> ProjectSpec:
         description=str(data.get("description") or "").strip(),
         source_path=p.resolve(),
         sha256=file_sha256(p),
+        assignments=assignments,
     )
 
 
@@ -480,6 +491,24 @@ class ProjectRuntime:
         )
         self.reload()
         return {"project_id": self.spec.project_id, "goal_status": self.spec.goal["status"]}
+
+    def assign_person(self, role: str, person_id: str) -> dict[str, Any]:
+        """Bind a concrete Person instance to a Persona role in PROJECT.yaml."""
+        raw = yaml.safe_load(self.project_path.read_text(encoding="utf-8"))
+        assign = dict(raw.get("assignments") or {})
+        assign[role.strip()] = person_id.strip()
+        raw["assignments"] = assign
+        self.project_path.write_text(
+            yaml.safe_dump(raw, sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+        )
+        self.reload()
+        return {
+            "project_id": self.spec.project_id,
+            "role": role.strip(),
+            "person_id": person_id.strip(),
+            "assignments": dict(self.spec.assignments),
+        }
 
     def require_confirmed_goal(self) -> None:
         status = self.spec.goal.get("status")

@@ -38,7 +38,15 @@ porg board                 # snapshot in terminal
 porg board --watch         # live auto-refresh in terminal
 porg board --web           # local Looseleaf Paper-and-Ink Kanban at http://127.0.0.1:8765
 
-# 3. Advance / Inspect / Approve
+# 3. Concrete People (`person = new Persona()`) — cross-project learning & calibration
+porg people create prof_zhang --persona professor --name "Prof. Zhang" --mount ~/Documents/SecondBrain/kb/cards
+porg people list
+porg people assign professor prof_zhang
+porg people learn prof_zhang --id zero-gpu-audit --title "Verify logs before reruns" --body "..." --general
+porg people feedback prof_zhang zero-gpu-audit --helpful
+porg people evolve prof_zhang --apply
+
+# 4. Advance / Inspect / Approve
 porg doctor                # 1-second health check (APIs, local CLIs, PROJECT.yaml)
 porg go --rounds 2         # auto-advance (confirms goal if proposed, then runs primary cycle)
 porg inbox                 # inspect pending HITL decisions & memory proposals

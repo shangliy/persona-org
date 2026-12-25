@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 from pathlib import Path
@@ -18,8 +18,53 @@ VALID_MEMORY_MODES = frozenset({"stateless", "private_persistent"})
 VALID_UPDATE_GATES = frozenset({"none", "human_confirm", "kernel_receipt"})
 VALID_OUTPUT_FORMATS = frozenset({"json", "markdown_bundle"})
 VALID_PROTOCOLS = frozenset({"HANDOFF", "VERDICT", "BLIND_REVIEW", "EVIDENCE_REBUTTAL"})
+VALID_VALIDATORS = frozenset({"evidence_anchor_required", "epistemic_tags", "prose_anti_slop"})
 
-_PERSONA_TOP_KEYS = frozenset(
+MAX_PERSONA_BODY_BYTES = 8192
+
+_ANSWER_GUARD_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Hardcoded calendar date in generic Persona/Card", re.compile(r"\b202\d-\d{2}-\d{2}\b")),
+    ("Hardcoded submission/PR ID in generic Persona/Card", re.compile(r"#\d{3,5}\b")),
+    ("Literal OpenAI/Anthropic API key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
+    ("Literal GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")),
+    ("Literal Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{30,}\b")),
+    ("Literal private key block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+)
+
+_PROSE_SLOP_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Banned pattern '不是X，而是Y'", re.compile(r"不是[^。\n]{1,25}[，,]?\s*而是")),
+    ("Banned pattern '进行+动词'", re.compile(r"进行[\u4e00-\u9fff]{2,4}")),
+    ("Stacked em-dashes on one line", re.compile(r"——[^。\n]*——")),
+    ("English AI-slop phrase 'delve into'", re.compile(r"\bdelve\s+into\b", re.I)),
+    ("English AI-slop cliché 'in conclusion, it is worth noting'", re.compile(r"\bin conclusion,\s+it is worth noting\b", re.I)),
+)
+
+
+def check_answer_guard(text: str) -> list[str]:
+    """Return Answer-Guard violations (hardcoded dates, one-off IDs, or literal secrets)."""
+    hits: list[str] = []
+    for label, pat in _ANSWER_GUARD_PATTERNS:
+        if pat.search(text or ""):
+            hits.append(label)
+    return hits
+
+
+def lint_prose_anti_slop(text: str) -> list[str]:
+    """Deterministic anti-AI-slop prose linter (inspired by SecondBrain brain_check.py)."""
+    violations: list[str] = []
+    lines = (text or "").splitlines()
+    for lineno, line in enumerate(lines, start=1):
+        for label, pat in _PROSE_SLOP_PATTERNS:
+            if pat.search(line):
+                violations.append(f"L{lineno}: {label}")
+    non_empty = [ln for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
+    bold_lines = [ln for ln in non_empty if "**" in ln]
+    if len(non_empty) >= 5 and (len(bold_lines) / len(non_empty)) > 0.5:
+        violations.append(f"Bold wall: {len(bold_lines)}/{len(non_empty)} lines (>50%) use bold")
+    return violations
+
+
+_PERSONA_REQUIRED_KEYS = frozenset(
     {
         "schema_version",
         "name",
@@ -33,6 +78,8 @@ _PERSONA_TOP_KEYS = frozenset(
         "decision_contract",
     }
 )
+_PERSONA_OPTIONAL_KEYS = frozenset({"cognitive_profile", "budget_policy", "knowledge_mounts"})
+_PERSONA_TOP_KEYS = _PERSONA_REQUIRED_KEYS | _PERSONA_OPTIONAL_KEYS
 
 _TEAM_REQUIRED_KEYS = frozenset(
     {
@@ -134,6 +181,10 @@ class PersonaSpec:
     body_markdown: str
     source_path: Path
     sha256: str
+    schema_version: int = 1
+    cognitive_profile: dict[str, Any] = field(default_factory=dict)
+    budget_policy: dict[str, Any] = field(default_factory=dict)
+    knowledge_mounts: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -211,13 +262,14 @@ def load_persona(
     root = (workspace_root or path.parent.parent.parent).resolve()
     fm, body = _parse_frontmatter(path)
     unknown = set(fm) - _PERSONA_TOP_KEYS
-    missing = _PERSONA_TOP_KEYS - set(fm)
+    missing = _PERSONA_REQUIRED_KEYS - set(fm)
     if unknown:
         raise ValueError(f"Unknown keys in {path}: {sorted(unknown)}")
     if missing:
         raise ValueError(f"Missing required keys in {path}: {sorted(missing)}")
-    if fm["schema_version"] != 1:
-        raise ValueError(f"Unsupported persona schema_version in {path}: {fm['schema_version']!r}")
+    schema_ver = fm["schema_version"]
+    if schema_ver not in (1, 2):
+        raise ValueError(f"Unsupported persona schema_version in {path}: {schema_ver!r} (supported: 1, 2)")
 
     name = str(fm["name"]).strip()
     if not _NAME_RE.fullmatch(name):
@@ -229,6 +281,16 @@ def load_persona(
         raise ValueError(f"Empty description in {path}")
     if not body:
         raise ValueError(f"Empty Markdown lens body in {path}")
+    body_bytes = len(body.encode("utf-8"))
+    if body_bytes > MAX_PERSONA_BODY_BYTES:
+        raise ValueError(
+            f"Persona {name!r} body exceeds MAX_PERSONA_BODY_BYTES ({body_bytes} > {MAX_PERSONA_BODY_BYTES}); "
+            "move mechanically checkable rules into decision_contract.validators instead of prose bloat."
+        )
+    if schema_ver >= 2:
+        ag = check_answer_guard(body)
+        if ag:
+            raise ValueError(f"Answer-Guard violation in v2 persona {name!r} ({path}): {ag}")
 
     mp = fm["model_policy"]
     if not isinstance(mp, dict):
@@ -313,6 +375,65 @@ def load_persona(
         raise ValueError(f"decision_contract.required_fields must be a non-empty list in {path}")
     if type(dc.get("veto_power")) is not bool:
         raise ValueError(f"decision_contract.veto_power must be boolean in {path}")
+    vals = dc.get("validators") or []
+    if not isinstance(vals, list) or any(v not in VALID_VALIDATORS for v in vals):
+        raise ValueError(
+            f"Invalid decision_contract.validators in {path}: {vals!r} (valid: {sorted(VALID_VALIDATORS)})"
+        )
+    dc_norm = {**dc, "validators": list(vals)}
+
+    # Optional v2 fields: cognitive_profile, budget_policy, knowledge_mounts
+    cog_raw = fm.get("cognitive_profile") or {}
+    if not isinstance(cog_raw, dict):
+        raise ValueError(f"cognitive_profile must be a mapping in {path}")
+    cog_norm: dict[str, Any] = {}
+    if cog_raw:
+        cog_norm = {
+            "objective": str(cog_raw.get("objective") or "").strip(),
+            "error_aversion": str(cog_raw.get("error_aversion") or "").strip(),
+            "forbidden_behaviors": [
+                str(x).strip() for x in (cog_raw.get("forbidden_behaviors") or []) if str(x).strip()
+            ],
+        }
+
+    bp_raw = fm.get("budget_policy") or {}
+    if not isinstance(bp_raw, dict):
+        raise ValueError(f"budget_policy must be a mapping in {path}")
+    bp_norm: dict[str, Any] = {}
+    if bp_raw:
+        if "max_cost_per_step_usd" in bp_raw:
+            mc = float(bp_raw["max_cost_per_step_usd"])
+            if mc < 0:
+                raise ValueError(f"budget_policy.max_cost_per_step_usd must be >= 0 in {path}")
+            bp_norm["max_cost_per_step_usd"] = mc
+        if "max_output_tokens" in bp_raw:
+            mot = int(bp_raw["max_output_tokens"])
+            if mot < 100:
+                raise ValueError(f"budget_policy.max_output_tokens must be >= 100 in {path}")
+            bp_norm["max_output_tokens"] = mot
+        if "timeout_sec" in bp_raw:
+            ts = int(bp_raw["timeout_sec"])
+            if ts < 5:
+                raise ValueError(f"budget_policy.timeout_sec must be >= 5 in {path}")
+            bp_norm["timeout_sec"] = ts
+
+    km_raw = fm.get("knowledge_mounts") or []
+    if not isinstance(km_raw, list):
+        raise ValueError(f"knowledge_mounts must be a list in {path}")
+    km_norm: list[dict[str, Any]] = []
+    for item in km_raw:
+        if not isinstance(item, dict) or not str(item.get("path") or "").strip():
+            raise ValueError(f"Each knowledge_mounts entry must be a mapping with `path` in {path}")
+        if item.get("read_only", True) is not True:
+            raise ValueError(f"knowledge_mounts must be read_only: true in {path}")
+        km_norm.append(
+            {
+                "path": str(item["path"]).strip(),
+                "tags": [str(t).strip() for t in (item.get("tags") or []) if str(t).strip()],
+                "read_only": True,
+                "max_cards": int(item.get("max_cards") or 4),
+            }
+        )
 
     return PersonaSpec(
         name=name,
@@ -323,10 +444,14 @@ def load_persona(
         tools=tools,
         context_contract=cc,
         memory_policy=mem,
-        decision_contract=dc,
+        decision_contract=dc_norm,
         body_markdown=body,
         source_path=path.resolve(),
         sha256=file_sha256(path),
+        schema_version=int(schema_ver),
+        cognitive_profile=cog_norm,
+        budget_policy=bp_norm,
+        knowledge_mounts=tuple(km_norm),
     )
 
 

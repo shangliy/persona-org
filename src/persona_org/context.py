@@ -10,6 +10,7 @@ from typing import Any
 import uuid
 
 from .blackboard import BlackboardStore
+from .people import PersonRuntime, search_markdown_kb
 from .spec import (
     PersonaSpec,
     TeamSpec,
@@ -125,6 +126,8 @@ class ContextAssembler:
         requested_slots: list[str] | None = None,
         disallowed_families: list[str] | None = None,
         extra_forbidden_check: dict[str, Any] | None = None,
+        person: PersonRuntime | None = None,
+        project_id: str | None = None,
     ) -> dict[str, Any]:
         if persona.name not in self.team.roster:
             raise ValueError(f"Persona {persona.name!r} is not in team {self.team.name!r}")
@@ -167,13 +170,104 @@ class ContextAssembler:
         sections: list[str] = [
             f"# Persona Contract: {persona.name} ({persona.role_type})",
             persona.body_markdown,
-            "",
-            "## Decision & Output Contract (MUST RETURN VALID JSON ONLY)",
-            json.dumps(persona.decision_contract, indent=2, ensure_ascii=False),
-            "",
-            f"## Task Route: `{task_route}`",
-            task_prompt.strip(),
         ]
+
+        if persona.cognitive_profile:
+            cp = persona.cognitive_profile
+            cp_lines = ["", "## Cognitive Profile & Role Boundaries"]
+            if cp.get("objective"):
+                cp_lines.append(f"- Objective: `{cp['objective']}`")
+            if cp.get("error_aversion"):
+                cp_lines.append(f"- Error Aversion: `{cp['error_aversion']}`")
+            if cp.get("forbidden_behaviors"):
+                cp_lines.append("- Forbidden Behaviors: " + "; ".join(cp["forbidden_behaviors"]))
+            sections.extend(cp_lines)
+
+        included_person_cards: list[str] = []
+        if person is not None:
+            sections.append("")
+            sections.append(
+                f"## Assigned Individual: {person.spec.display_name} "
+                f"(`{person.spec.person_id}`, scope=`{person.spec.scope}`)"
+            )
+            if person.spec.traits:
+                for tr in person.spec.traits:
+                    sections.append(f"- Trait: {tr}")
+            pcards = person.search_cards(
+                task_prompt,
+                top_k=5,
+                general_only=anonymize,
+                exclude_project=(project_id if anonymize else None),
+            )
+            if pcards:
+                sections.append("### Individual Learned Memory (Utility-Ranked FTS5)")
+                for pc in pcards:
+                    included_person_cards.append(pc["id"])
+                    sections.append(
+                        f"- [{pc['id']}] ({pc['kind']}, +{pc['helpful']}/-{pc['unhelpful']}) "
+                        f"{pc['title']}: {pc['body'][:360]}"
+                    )
+
+        # Inject declared Persona skills if present under workspace skills/<name>/SKILL.md
+        for sk in persona.skills:
+            sk_path = self.bb.workspace_root / "skills" / sk / "SKILL.md"
+            if sk_path.is_file():
+                sk_text = sk_path.read_text(encoding="utf-8", errors="replace").strip()
+                if sk_text:
+                    sections.append("")
+                    sections.append(f"## Attached Skill: `{sk}`")
+                    sections.append(sk_text[:2500])
+
+        # Read-only Knowledge Mounts (Persona + Person), strictly blocking project-internal mounts for blind critics
+        all_mounts = list(persona.knowledge_mounts) + (
+            list(person.spec.knowledge_mounts) if person is not None else []
+        )
+        included_mount_cards: list[str] = []
+        if all_mounts:
+            mount_lines: list[str] = []
+            wd_res = self.bb.work_dir.resolve()
+            ws_res = self.bb.workspace_root.resolve()
+            for m in all_mounts:
+                mpath = Path(m["path"]).expanduser()
+                if not mpath.is_absolute():
+                    mpath = (self.bb.workspace_root / mpath).resolve()
+                else:
+                    mpath = mpath.resolve()
+                if anonymize and (
+                    mpath == wd_res
+                    or wd_res in mpath.parents
+                    or mpath == ws_res
+                    or ws_res in mpath.parents
+                ):
+                    raise PermissionError(
+                        f"Blind anonymized persona {persona.name!r} cannot mount project-internal path {mpath}"
+                    )
+                hits = search_markdown_kb(
+                    mpath,
+                    query=task_prompt,
+                    tags=m.get("tags"),
+                    max_cards=int(m.get("max_cards") or 4),
+                )
+                for h in hits:
+                    included_mount_cards.append(h["id"])
+                    mount_lines.append(
+                        f"- [{h['id']}] (+{h['helpful']}/-{h['unhelpful']}) {h['title']}: {h['body'][:320]}"
+                    )
+            if mount_lines:
+                sections.append("")
+                sections.append("## Read-Only Knowledge Mounts")
+                sections.extend(mount_lines)
+
+        sections.extend(
+            [
+                "",
+                "## Decision & Output Contract (MUST RETURN VALID JSON ONLY)",
+                json.dumps(persona.decision_contract, indent=2, ensure_ascii=False),
+                "",
+                f"## Task Route: `{task_route}`",
+                task_prompt.strip(),
+            ]
+        )
 
         if mem_entries:
             sections.append("")
@@ -248,6 +342,9 @@ class ContextAssembler:
             "team": self.team.name,
             "persona": persona.name,
             "persona_sha256": persona.sha256,
+            "person_id": person.spec.person_id if person is not None else None,
+            "person_display_name": person.spec.display_name if person is not None else None,
+            "person_scope": person.spec.scope if person is not None else None,
             "role_type": persona.role_type,
             "tools_mode": persona.tools["mode"],
             "work_dir": str(self.bb.work_dir),
@@ -263,6 +360,8 @@ class ContextAssembler:
             "included_slots": sorted(public_items.keys()),
             "input_digests": input_digests,
             "included_memory_ids": [e["id"] for e in mem_entries],
+            "included_person_card_ids": included_person_cards,
+            "included_mount_card_ids": included_mount_cards,
             "anonymized": anonymize,
             "estimated_tokens": est_tokens,
             "prompt_path": str(prompt_path),

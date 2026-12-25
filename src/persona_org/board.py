@@ -77,6 +77,22 @@ def collect_board_data(sched: TaskScheduler) -> dict[str, Any]:
     for pname in sched.team.roster:
         pspec = sched.personas[pname]
         last_d = last_by_persona.get(pname)
+        assigned_person: dict[str, Any] | None = None
+        try:
+            p_rt = sched.resolve_person_for_role(pname)
+            if p_rt is not None:
+                cal = p_rt.calibration_summary()
+                assigned_person = {
+                    "person_id": p_rt.spec.person_id,
+                    "display_name": p_rt.spec.display_name,
+                    "scope": p_rt.spec.scope,
+                    "active_cards": cal["active_cards"],
+                    "total_steps": cal["total_steps"],
+                    "human_approval_rate": cal["human_approval_rate"],
+                    "validator_pass_rate": cal["validator_pass_rate"],
+                }
+        except Exception:
+            assigned_person = None
         is_running = bool(pending_run and f"-{pname}-" in pending_run)
         if is_running:
             agent_status = "WORKING"
@@ -94,6 +110,7 @@ def collect_board_data(sched: TaskScheduler) -> dict[str, Any]:
                 "anonymized": bool(pspec.context_contract["anonymize_sources"]),
                 "memory_mode": pspec.memory_policy["mode"],
                 "status": agent_status,
+                "assigned_person": assigned_person,
                 "last_verdict": last_d.get("verdict") if last_d else None,
                 "last_family": last_d.get("model_family") if last_d else (state.get("last_model_by_persona") or {}).get(pname),
                 "last_isolation": last_d.get("isolation_mode") if last_d else None,
@@ -115,6 +132,8 @@ def collect_board_data(sched: TaskScheduler) -> dict[str, Any]:
         {
             "decision_id": d["decision_id"],
             "persona": d["persona"],
+            "person_id": d.get("person_id"),
+            "person_display_name": d.get("person_display_name"),
             "role_type": d.get("role_type"),
             "protocol": d.get("protocol"),
             "verdict": d["verdict"],
@@ -193,14 +212,16 @@ def render_board_markdown(data: dict[str, Any]) -> str:
             "",
             "## 3. Agent Roster Status",
             "",
-            "| Persona | Role | Mode | Isolation | Status | Last Verdict | Model |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+            "| Persona | Assigned Person | Role | Mode | Isolation | Status | Last Verdict | Model |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
         ]
     )
     for r in data["roster"]:
         iso = "blind-anon" if r["anonymized"] else "standard"
+        ap = r.get("assigned_person")
+        person_cell = f"{ap['display_name']} (`{ap['person_id']}` · {ap['scope']})" if ap else "-"
         lines.append(
-            f"| `{r['name']}` | {r['role_type']} | {r['tools_mode']} | {iso} | **{r['status']}** | `{r['last_verdict'] or '-'}` | `{r['last_family'] or '-'}` |"
+            f"| `{r['name']}` | {person_cell} | {r['role_type']} | {r['tools_mode']} | {iso} | **{r['status']}** | `{r['last_verdict'] or '-'}` | `{r['last_family'] or '-'}` |"
         )
 
     lines.extend(["", "## 4. Pending Human Approvals (HITL Inbox)", ""])
@@ -252,8 +273,10 @@ def render_board_terminal(data: dict[str, Any]) -> str:
     ]
     for r in data["roster"]:
         blind = " [BLIND]" if r["anonymized"] else ""
+        ap = r.get("assigned_person")
+        who = f" -> {ap['display_name']} ({ap['person_id']})" if ap else ""
         lines.append(
-            f"  - {r['name']:<20} ({r['role_type']:<7}){blind:<8} | {r['status']:<21} | last={r['last_verdict'] or '-'}"
+            f"  - {r['name']:<20} ({r['role_type']:<7}){blind:<8} | {r['status']:<21} | last={r['last_verdict'] or '-'}{who}"
         )
     lines.append("-" * 72)
     lines.append(f"HITL INBOX ({inb['total_actionable']} pending):")
@@ -664,7 +687,12 @@ def render_board_html(initial_data: dict[str, Any]) -> str:
 
       const roster = d.roster || [];
       document.getElementById("roster-count").textContent = String(roster.length);
-      document.getElementById("col-roster").innerHTML = roster.map(r => `
+      document.getElementById("col-roster").innerHTML = roster.map(r => {{
+        const ap = r.assigned_person;
+        const personLine = ap
+          ? `<div class="meta" style="color:var(--blue);margin-bottom:3px;">Person: ${{esc(ap.display_name)}} (${{esc(ap.person_id)}} · ${{esc(ap.scope)}}) | steps=${{esc(ap.total_steps)}} · cards=${{esc(ap.active_cards)}}</div>`
+          : "";
+        return `
         <div class="card">
           <div class="card-head">
             <span class="card-title">${{esc(r.name)}}</span>
@@ -673,10 +701,12 @@ def render_board_html(initial_data: dict[str, Any]) -> str:
               <span class="pill ${{r.status === 'WORKING' ? 'alert' : 'ok'}}">${{esc(r.status)}}</span>
             </span>
           </div>
+          ${{personLine}}
           <div class="meta">role=${{esc(r.role_type)}} | tools=${{esc(r.tools_mode)}} | family=${{esc(r.last_family || "-")}}
 last_verdict=${{esc(r.last_verdict || "none")}}</div>
         </div>
-      `).join("");
+      `;
+      }}).join("");
 
       const pendingD = inb.pending_decisions || [];
       const pendingM = inb.pending_memory_proposals || [];
@@ -714,7 +744,7 @@ last_verdict=${{esc(r.last_verdict || "none")}}</div>
       let decHtml = decs.slice(0, 10).map(x => `
             <div class="card">
               <div class="card-head">
-                <span class="card-title">${{esc(x.persona)}}</span>
+                <span class="card-title">${{esc(x.person_display_name ? `${{x.person_display_name}} (${{x.persona}})` : x.persona)}}</span>
                 <span class="pill ok">${{esc(x.verdict)}}</span>
               </div>
               <div class="meta">${{esc(x.decision_id)}} | ${{esc(x.protocol)}} | ${{esc(x.model_family || "-")}}${{x.human_resolution ? " | human=" + esc(x.human_resolution) : ""}}</div>

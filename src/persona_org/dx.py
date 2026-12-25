@@ -630,6 +630,39 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
             lines.append(f"  Next: {payload['next_step']}")
         return "\n".join(lines)
 
+    if kind == "people-create":
+        return (
+            f"Created Person `{payload['person_id']}` ({payload['display_name']}) = new Persona(`{payload['persona']}`)\n"
+            f"  Scope:    {payload['scope']} ({payload['root_dir']})\n"
+            f"  Binding:  provider={payload['model_binding'].get('provider') or 'auto'} | model={payload['model_binding'].get('model') or 'default'}"
+        )
+
+    if kind == "people-list":
+        if not payload["people"]:
+            return "No People instantiated yet. Create one with: `porg people create prof_zhang --persona professor`"
+        lines = [f"People Talent Pool ({payload['count']} active):", "-" * 56]
+        for p in payload["people"]:
+            cal = p["calibration"]
+            lines.append(
+                f"  - {p['person_id']:<16} ({p['display_name']}) | persona={p['persona']:<14} | "
+                f"{p['scope']:<6} | steps={cal['total_steps']} cards={cal['active_cards']}"
+            )
+        return "\n".join(lines)
+
+    if kind == "people-show":
+        cal = payload["calibration"]
+        lines = [
+            f"Person: {payload['display_name']} (`{payload['person_id']}` = new Persona(`{payload['persona']}`))",
+            f"  Scope:       {payload['scope']} ({payload['root_dir']})",
+            f"  Model:       provider={payload['model_binding'].get('provider') or 'auto'} | model={payload['model_binding'].get('model') or 'default'}",
+            f"  Calibration: steps={cal['total_steps']} | projects={cal['projects_count']} | "
+            f"validator_pass={cal['validator_pass_rate']:.0%} | human_approval={cal['human_approval_rate'] if cal['human_approval_rate'] is not None else 'N/A'}",
+            f"  Cards:       {len(payload['cards'])} active",
+        ]
+        for c in payload["cards"][:8]:
+            lines.append(f"    * [{c['id']}] ({c['kind']}, +{c['helpful']}/-{c['unhelpful']}) {c['title']}")
+        return "\n".join(lines)
+
     if kind == "go":
         lines = [
             f"porg go [{payload.get('phase')}] -> {payload.get('status')}",

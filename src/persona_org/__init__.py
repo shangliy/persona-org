@@ -38,6 +38,15 @@ from .dx import (
 )
 from .mcp_server import PersonaMCPServer
 from .memory import MemoryManager
+from .people import (
+    PeopleRegistry,
+    PersonCard,
+    PersonRuntime,
+    PersonSpec,
+    default_global_people_dir,
+    load_person,
+    search_markdown_kb,
+)
 from .project import (
     BudgetExceededError,
     GoalNotConfirmedError,
@@ -47,7 +56,7 @@ from .project import (
     infer_template_for_goal,
     load_project,
 )
-from .protocols import ProseOnlyRebuttalError, ProtocolEngine
+from .protocols import ProseOnlyRebuttalError, ProtocolEngine, ValidatorViolationError
 from .providers import (
     AnthropicProvider,
     CLIAgentProvider,
@@ -73,9 +82,12 @@ from .rsi_archive import (
 from .scheduler import TaskScheduler
 from .sdk import PersonaOrg
 from .spec import (
+    MAX_PERSONA_BODY_BYTES,
     PersonaSpec,
     TeamSpec,
+    check_answer_guard,
     discover_teams,
+    lint_prose_anti_slop,
     load_memory_file,
     load_persona,
     load_portfolio,
@@ -105,10 +117,15 @@ __all__ = [
     "HeldOutFirewall",
     "HeldOutLeakageError",
     "LiteLLMProvider",
+    "MAX_PERSONA_BODY_BYTES",
     "MemoryManager",
     "OpenAICompatibleProvider",
     "OvernightDaemon",
     "ParetoArchive",
+    "PeopleRegistry",
+    "PersonCard",
+    "PersonRuntime",
+    "PersonSpec",
     "PersonaMCPServer",
     "PersonaOrg",
     "PersonaSpec",
@@ -125,14 +142,17 @@ __all__ = [
     "TaskScheduler",
     "TeamSpec",
     "TokenUsage",
+    "ValidatorViolationError",
     "__version__",
     "approve_inbox_items",
     "audit_harness_diff",
     "build_goal_prompt",
+    "check_answer_guard",
     "collect_board_data",
     "collect_inbox",
     "compute_cost_usd",
     "create_split_manifest",
+    "default_global_people_dir",
     "describe_templates",
     "discover_teams",
     "estimate_tokens",
@@ -140,8 +160,10 @@ __all__ = [
     "generate_project_yaml",
     "infer_template_for_goal",
     "install_agent_skill",
+    "lint_prose_anti_slop",
     "list_templates",
     "load_memory_file",
+    "load_person",
     "load_persona",
     "load_portfolio",
     "load_project",
@@ -159,6 +181,7 @@ __all__ = [
     "scaffold_project",
     "scaffold_starter_artifacts",
     "scaffold_workspace",
+    "search_markdown_kb",
     "serve_board_web",
     "start_project",
     "validate_organization",

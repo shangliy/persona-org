@@ -38,6 +38,42 @@ porg board           # Instant terminal snapshot
 
 ---
 
+## Four-Layer Organization Architecture (`Person = new Persona()`)
+
+```text
+Persona  (Role Class)      -> Immutable contracts: ACL isolation, cognitive_profile, budget_policy, code validators
+   |  person = new Persona(...)
+   v
+Person   (Concrete Agent)  -> Individual identity, dual-scope pool (~/.persona-org/people + project ./people),
+                              SQLite FTS5 utility memory (helpful/unhelpful/merge/evict), cross-project calibration
+   |  assign to role
+   v
+Team     (Workflow Org)    -> Structured BLIND_REVIEW / VERDICT / EVIDENCE_REBUTTAL protocols
+   |  delivers
+   v
+Project  (Goal & Budget)   -> Criteria confirmation, hard USD/token caps, live Kanban BOARD.md & Web UI
+```
+
+### Instantiating & Growing Concrete People Across Projects
+```bash
+# Instantiate concrete individuals from Persona classes (stored globally in ~/.persona-org/people/ by default, or --scope local)
+porg people create prof_zhang --persona professor --name "Prof. Zhang" \
+  --provider openai --trait "Prioritize zero-GPU falsifiable audits before new training runs." \
+  --mount ~/Documents/SecondBrain/kb/cards
+porg people create rev_strict --persona reviewer --name "Reviewer Strict" --provider anthropic
+
+# Assign concrete people to the current PROJECT.yaml (shown live on BOARD.md & porg board --web)
+porg people assign professor prof_zhang
+porg people assign reviewer rev_strict
+
+# Teach, rate utility, and evolve a Person's cross-project FTS5 memory
+porg people learn prof_zhang --id check-raw-logs --title "Cross-check claims against raw logs" \
+  --body "Verify every quantitative claim directly against raw logs before accepting reviewer complaints." --general
+porg people feedback prof_zhang check-raw-logs --helpful
+porg people show prof_zhang
+porg people evolve prof_zhang --stale-days 30 --apply
+```
+
 ## Five Built-In Flagship Scenarios
 
 `persona-org` ships with ready-to-use multi-persona organizations tailored to four high-leverage domains:

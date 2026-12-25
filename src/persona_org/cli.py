@@ -31,6 +31,7 @@ from .dx import (
     start_project,
 )
 from .mcp_server import PersonaMCPServer
+from .people import PeopleRegistry, VALID_CARD_KINDS
 from .project import ProjectRuntime, load_project
 from .providers import DryRunProvider, ProviderRegistry
 from .scheduler import TaskScheduler
@@ -166,6 +167,56 @@ def build_parser() -> argparse.ArgumentParser:
     p_sa.add_argument("--dest", type=Path, default=None, help="Target SKILL.md path (defaults to ~/.agents/skills/persona-org/SKILL.md)")
     p_sa.add_argument("--all-hosts", action="store_true", help="Install SKILL.md for Antigravity (~/.agents), Claude Code (~/.claude), and Codex (~/.codex)")
     p_sa.add_argument("--no-overwrite", action="store_true")
+
+    # --- First-class People (`person = new Persona()`) talent pool ---
+    p_ppl = sub.add_parser("people", help="Manage concrete Person instances (`person = new Persona()`) with cross-project FTS5 memory & calibration")
+    ppl_sub = p_ppl.add_subparsers(dest="ppl_action", required=True)
+
+    ppl_cr = ppl_sub.add_parser("create", help="Instantiate a new concrete Person from a Persona class")
+    ppl_cr.add_argument("person_id", help="Unique lowercase slug, e.g. prof_zhang or rev_strict")
+    ppl_cr.add_argument("--persona", required=True, help="Persona class name to instantiate (e.g. professor, reviewer, architect)")
+    ppl_cr.add_argument("--name", dest="display_name", default=None, help="Human-friendly display name")
+    ppl_cr.add_argument("--provider", default=None, help="Optional bound provider (e.g. anthropic, openai, claude-cli)")
+    ppl_cr.add_argument("--model", default=None, help="Optional bound model ID")
+    ppl_cr.add_argument("--trait", action="append", default=[], help="Personal cognitive/style trait (repeatable)")
+    ppl_cr.add_argument("--mount", action="append", default=[], help="Read-only Markdown KB directory mount (e.g. ~/Documents/SecondBrain/kb/cards)")
+    ppl_cr.add_argument("--scope", choices=("global", "local"), default="global", help="Store in ~/.persona-org/people (global) or <workspace>/people (local)")
+    ppl_cr.add_argument("--force", action="store_true")
+
+    ppl_ls = ppl_sub.add_parser("list", help="List available People across local and global talent pools")
+    ppl_ls.add_argument("--persona", default=None, help="Filter by Persona class")
+    ppl_ls.add_argument("--all", dest="include_inactive", action="store_true")
+
+    ppl_sh = ppl_sub.add_parser("show", help="Inspect a Person's profile, calibration dossier, and learned FTS5 memory cards")
+    ppl_sh.add_argument("person_id")
+
+    ppl_lrn = ppl_sub.add_parser("learn", help="Add a learned experience/skill card to a Person's FTS5 memory")
+    ppl_lrn.add_argument("person_id")
+    ppl_lrn.add_argument("--id", dest="card_id", required=True)
+    ppl_lrn.add_argument("--title", required=True)
+    ppl_lrn.add_argument("--body", required=True)
+    ppl_lrn.add_argument("--kind", choices=sorted(VALID_CARD_KINDS), default="lesson")
+    ppl_lrn.add_argument("--general", action="store_true", help="Mark as Answer-Guard-verified general rule usable even in blind referee mode")
+    ppl_lrn.add_argument("--tags", default="")
+    ppl_lrn.add_argument("--sources", default="")
+    ppl_lrn.add_argument("--project-origin", default="")
+
+    ppl_fb = ppl_sub.add_parser("feedback", help="Record helpful/unhelpful utility feedback on a Person's memory card")
+    ppl_fb.add_argument("person_id")
+    ppl_fb.add_argument("card_id")
+    fb_grp = ppl_fb.add_mutually_exclusive_group(required=True)
+    fb_grp.add_argument("--helpful", action="store_true")
+    fb_grp.add_argument("--unhelpful", action="store_true")
+
+    ppl_ev = ppl_sub.add_parser("evolve", help="Audit or apply memory eviction (negative-utility / stale cards) for a Person")
+    ppl_ev.add_argument("person_id")
+    ppl_ev.add_argument("--stale-days", type=int, default=30)
+    ppl_ev.add_argument("--apply", action="store_true")
+
+    ppl_as = ppl_sub.add_parser("assign", help="Assign a concrete Person to a Persona role in current PROJECT.yaml")
+    ppl_as.add_argument("role", help="Persona role name in TEAM.yaml (e.g. professor, reviewer)")
+    ppl_as.add_argument("person_id", help="Concrete Person ID to assign")
+    ppl_as.add_argument("--project", type=Path, default=None)
 
     # --- Plumbing / scripting commands ---
 
@@ -348,6 +399,130 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.action == "templates":
             return _emit({"templates": describe_templates()})
+
+        if args.action == "people":
+            ws_ppl, _ = resolve_workspace_and_workdir(args.workspace, None)
+            reg_ppl = PeopleRegistry(ws_ppl if (ws_ppl / "PROJECT.yaml").is_file() or (ws_ppl / "teams").is_dir() else None)
+            if args.ppl_action == "create":
+                if args.scope == "local":
+                    reg_ppl = PeopleRegistry(ws_ppl)
+                mounts = [{"path": m, "tags": [], "read_only": True, "max_cards": 4} for m in (args.mount or [])]
+                rt = reg_ppl.create(
+                    args.person_id,
+                    persona=args.persona,
+                    display_name=args.display_name,
+                    provider=args.provider,
+                    model=args.model,
+                    traits=args.trait,
+                    knowledge_mounts=mounts,
+                    scope=args.scope,
+                    force=args.force,
+                )
+                return _emit(
+                    {
+                        "status": "created",
+                        "person_id": rt.spec.person_id,
+                        "display_name": rt.spec.display_name,
+                        "persona": rt.spec.persona,
+                        "scope": rt.spec.scope,
+                        "root_dir": str(rt.spec.root_dir),
+                        "model_binding": rt.spec.model_binding,
+                        "traits": list(rt.spec.traits),
+                    },
+                    pretty_kind="people-create",
+                    as_json=args.as_json,
+                )
+            if args.ppl_action == "list":
+                items = reg_ppl.list_all(persona=args.persona, include_inactive=args.include_inactive)
+                return _emit({"people": items, "count": len(items)}, pretty_kind="people-list", as_json=args.as_json)
+            if args.ppl_action == "show":
+                rt = reg_ppl.require(args.person_id)
+                cards = [
+                    {
+                        "id": c.id,
+                        "title": c.title,
+                        "kind": c.kind,
+                        "general": c.general,
+                        "uses": c.uses,
+                        "helpful": c.helpful,
+                        "unhelpful": c.unhelpful,
+                    }
+                    for c in rt.list_cards(include_inactive=False)
+                ]
+                return _emit(
+                    {
+                        "person_id": rt.spec.person_id,
+                        "display_name": rt.spec.display_name,
+                        "persona": rt.spec.persona,
+                        "status": rt.spec.status,
+                        "scope": rt.spec.scope,
+                        "model_binding": rt.spec.model_binding,
+                        "traits": list(rt.spec.traits),
+                        "knowledge_mounts": list(rt.spec.knowledge_mounts),
+                        "calibration": rt.calibration_summary(),
+                        "cards": cards,
+                        "root_dir": str(rt.spec.root_dir),
+                    },
+                    pretty_kind="people-show",
+                    as_json=args.as_json,
+                )
+            if args.ppl_action == "learn":
+                rt = reg_ppl.require(args.person_id)
+                card = rt.add_card(
+                    card_id=args.card_id,
+                    title=args.title,
+                    body=args.body,
+                    kind=args.kind,
+                    general=args.general,
+                    tags=[t.strip() for t in args.tags.split(",") if t.strip()],
+                    sources=[s.strip() for s in args.sources.split(",") if s.strip()],
+                    project_origin=args.project_origin,
+                )
+                return _emit(
+                    {
+                        "status": "learned",
+                        "person_id": rt.spec.person_id,
+                        "card_id": card.id,
+                        "title": card.title,
+                        "kind": card.kind,
+                        "general": card.general,
+                    }
+                )
+            if args.ppl_action == "feedback":
+                rt = reg_ppl.require(args.person_id)
+                card = rt.record_card_use(args.card_id, helpful=args.helpful)
+                return _emit(
+                    {
+                        "status": "updated",
+                        "person_id": rt.spec.person_id,
+                        "card_id": card.id,
+                        "uses": card.uses,
+                        "helpful": card.helpful,
+                        "unhelpful": card.unhelpful,
+                    }
+                )
+            if args.ppl_action == "evolve":
+                rt = reg_ppl.require(args.person_id)
+                cands = rt.evict_cards(stale_days=args.stale_days, apply=args.apply)
+                return _emit(
+                    {
+                        "person_id": rt.spec.person_id,
+                        "applied": args.apply,
+                        "eviction_candidates": cands,
+                        "calibration": rt.calibration_summary(),
+                    }
+                )
+            if args.ppl_action == "assign":
+                rt = reg_ppl.require(args.person_id)
+                if rt.spec.persona != args.role:
+                    raise ValueError(
+                        f"Person {args.person_id!r} instantiates persona {rt.spec.persona!r}, "
+                        f"cannot assign to role {args.role!r}"
+                    )
+                p_path = (args.project or (ws_ppl / "PROJECT.yaml")).resolve()
+                proj = ProjectRuntime(p_path)
+                res = proj.assign_person(args.role, args.person_id)
+                return _emit(res)
 
         ws, resolved_wd = resolve_workspace_and_workdir(
             args.workspace, getattr(args, "work_dir", None)

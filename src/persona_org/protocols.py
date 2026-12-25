@@ -4,16 +4,34 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import re
 from typing import Any
 import uuid
 
 from .blackboard import BlackboardStore
 from .context import estimate_tokens
-from .spec import PersonaSpec, TeamSpec, canonical_sha256, normalize_family
+from .spec import (
+    PersonaSpec,
+    TeamSpec,
+    canonical_sha256,
+    lint_prose_anti_slop,
+    normalize_family,
+)
 
 
 class ProseOnlyRebuttalError(ValueError):
     """Raised when a builder/worker attempts to rebut a verdict without new empirical artifact changes."""
+
+
+class ValidatorViolationError(ValueError):
+    """Raised when a persona response fails a declarative code-level validator in decision_contract.validators."""
+
+
+_ANCHOR_RE = re.compile(
+    r"(?:`[^`]+`|\bL\d+\b|\bline\s+\d+\b|\b[A-Za-z0-9_.-]+\.(?:py|tex|md|yaml|yml|json|diff|txt|ts|js)\b|\bslot[:=]\s*[a-z0-9_-]+|\"[^\"]{4,}\")",
+    re.I,
+)
+_EPISTEMIC_TAG_RE = re.compile(r"\[(?:OBSERVED|EXTRACTED|INFERRED|UNKNOWN)\]")
 
 
 class ProtocolEngine:
@@ -108,7 +126,51 @@ class ProtocolEngine:
         if protocol == "EVIDENCE_REBUTTAL":
             self.check_rebuttal_evidence()
 
+        self._run_code_validators(persona, response)
         return response
+
+    def _run_code_validators(self, persona: PersonaSpec, response: dict[str, Any]) -> None:
+        validators = list(persona.decision_contract.get("validators") or ())
+        if not validators:
+            return
+        violations: list[str] = []
+
+        if "evidence_anchor_required" in validators:
+            for key in ("findings", "verified_defects", "verified_reviewer_flaws", "leakage_or_hack_flags"):
+                items = response.get(key)
+                if not isinstance(items, list) or not items:
+                    continue
+                for idx, item in enumerate(items):
+                    if isinstance(item, dict):
+                        has_anchor = any(
+                            str(item.get(k) or "").strip()
+                            for k in ("slot", "file", "line", "quote", "evidence", "ref", "anchor")
+                        ) or bool(_ANCHOR_RE.search(json.dumps(item, ensure_ascii=False)))
+                    else:
+                        has_anchor = bool(_ANCHOR_RE.search(str(item)))
+                    if not has_anchor:
+                        violations.append(
+                            f"evidence_anchor_required: {key}[{idx}] lacks concrete file/line/quote/slot anchor"
+                        )
+
+        if "epistemic_tags" in validators:
+            blob = json.dumps(response, ensure_ascii=False)
+            if not _EPISTEMIC_TAG_RE.search(blob):
+                violations.append(
+                    "epistemic_tags: response must tag key claims with [OBSERVED], [EXTRACTED], [INFERRED], or [UNKNOWN]"
+                )
+
+        if "prose_anti_slop" in validators:
+            for key in ("rationale", "summary", "draft", "script", "compressed_brief", "notes", "content"):
+                val = response.get(key)
+                if isinstance(val, str) and val.strip():
+                    for err in lint_prose_anti_slop(val):
+                        violations.append(f"prose_anti_slop ({key}): {err}")
+
+        if violations:
+            raise ValidatorViolationError(
+                f"Persona {persona.name!r} failed code-level validators: " + "; ".join(violations)
+            )
 
     def record_decision(
         self,
@@ -122,6 +184,8 @@ class ProtocolEngine:
         model_id: str | None = None,
         isolation_mode: str | None = None,
         heterogeneity_waiver_reason: str | None = None,
+        person_id: str | None = None,
+        person_display_name: str | None = None,
     ) -> dict[str, Any]:
         self.validate_response(persona, protocol, response)
         verdict = str(response["verdict"])
@@ -147,6 +211,8 @@ class ProtocolEngine:
             "run_id": bundle["run_id"],
             "bundle_sha256": bundle["bundle_sha256"],
             "persona": persona.name,
+            "person_id": person_id,
+            "person_display_name": person_display_name,
             "role_type": persona.role_type,
             "protocol": protocol,
             "provider": provider_name or model_family,

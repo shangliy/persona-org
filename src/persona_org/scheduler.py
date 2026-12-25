@@ -10,8 +10,9 @@ from typing import Any
 from .blackboard import BlackboardStore, SlotVerifierRegistry
 from .context import ContextAssembler
 from .memory import MemoryManager, T3CommitHook
-from .project import ProjectRuntime
-from .protocols import ProtocolEngine
+from .people import PeopleRegistry, PersonRuntime
+from .project import BudgetExceededError, ProjectRuntime
+from .protocols import ProseOnlyRebuttalError, ProtocolEngine, ValidatorViolationError
 from .spec import (
     PersonaSpec,
     TeamSpec,
@@ -114,6 +115,26 @@ class TaskScheduler:
             t3_sink_path=t3_sink_path,
             t3_commit_hook=t3_commit_hook,
         )
+        self.people = PeopleRegistry(self.workspace_root)
+
+    def resolve_person_for_role(self, persona_name: str) -> PersonRuntime | None:
+        """Resolve an assigned concrete Person instance for `persona_name` from PROJECT.yaml (if configured)."""
+        if self.project is None:
+            return None
+        pid = (self.project.spec.assignments or {}).get(persona_name)
+        if not pid:
+            return None
+        person = self.people.require(pid)
+        if person.spec.status != "active":
+            raise ValueError(
+                f"Assigned person {pid!r} for role {persona_name!r} is not active (status={person.spec.status!r})"
+            )
+        if person.spec.persona != persona_name:
+            raise ValueError(
+                f"Assigned person {pid!r} instantiates persona {person.spec.persona!r}, "
+                f"cannot be assigned to role {persona_name!r}"
+            )
+        return person
 
     def load_state(self) -> dict[str, Any]:
         if not self.bb.state_path.exists():
@@ -231,6 +252,7 @@ class TaskScheduler:
         eff_domain = domain if domain != "general" else (self.project.spec.domain if self.project is not None else domain)
 
         disallowed = self._disallowed_families(spec, state)
+        person = self.resolve_person_for_role(spec.name)
         bundle = self.assembler.compile(
             spec,
             task_route=task_route,
@@ -239,6 +261,8 @@ class TaskScheduler:
             context_tags=merged_tags,
             requested_slots=requested_slots,
             disallowed_families=disallowed,
+            person=person,
+            project_id=(self.project.spec.project_id if self.project else None),
         )
         bundle_path = self.bb.bundles_dir / bundle["run_id"] / "context_bundle.json"
         bundle_with_proto = {**bundle, "protocol": chosen_protocol}
@@ -300,17 +324,55 @@ class TaskScheduler:
                 )
 
         chosen_protocol = protocol or raw.get("protocol") or "HANDOFF"
-        decision = self.protocols.record_decision(
-            raw,
-            persona,
-            chosen_protocol,
-            response,
-            model_family=norm_fam,
-            provider_name=provider_name or model_family,
-            model_id=model_id,
-            isolation_mode=isolation_mode,
-            heterogeneity_waiver_reason=heterogeneity_waiver_reason,
-        )
+        person: PersonRuntime | None = None
+        if raw.get("person_id"):
+            person = self.people.get(str(raw["person_id"]))
+        elif self.project is not None:
+            person = self.resolve_person_for_role(persona.name)
+
+        max_step_usd = persona.budget_policy.get("max_cost_per_step_usd")
+        if max_step_usd is not None and float(cost_usd or 0.0) > float(max_step_usd):
+            raise BudgetExceededError(
+                f"Persona {persona.name!r} step cost ${float(cost_usd):.4f} exceeds "
+                f"budget_policy.max_cost_per_step_usd=${float(max_step_usd):.4f}"
+            )
+
+        proj_id = self.project.spec.project_id if self.project is not None else self.work_dir.name
+        try:
+            decision = self.protocols.record_decision(
+                raw,
+                persona,
+                chosen_protocol,
+                response,
+                model_family=norm_fam,
+                provider_name=provider_name or model_family,
+                model_id=model_id,
+                isolation_mode=isolation_mode,
+                heterogeneity_waiver_reason=heterogeneity_waiver_reason,
+                person_id=person.spec.person_id if person is not None else None,
+                person_display_name=person.spec.display_name if person is not None else None,
+            )
+        except ProseOnlyRebuttalError:
+            if person is not None:
+                person.record_step_outcome(
+                    project_id=proj_id,
+                    verdict="PROSE_ONLY_REJECTED",
+                    cost_usd=float(cost_usd or 0.0),
+                    tokens=int((usage or {}).get("input_tokens") or raw.get("estimated_tokens") or 0),
+                    validator_ok=False,
+                    prose_only_rebuttal=True,
+                )
+            raise
+        except ValidatorViolationError:
+            if person is not None:
+                person.record_step_outcome(
+                    project_id=proj_id,
+                    verdict="VALIDATOR_FAILED",
+                    cost_usd=float(cost_usd or 0.0),
+                    tokens=int((usage or {}).get("input_tokens") or raw.get("estimated_tokens") or 0),
+                    validator_ok=False,
+                )
+            raise
 
         state = self.load_state()
         state.setdefault("last_model_by_persona", {})[persona.name] = norm_fam
@@ -344,13 +406,22 @@ class TaskScheduler:
             state["pending_decision_id"] = None
 
         self._save_state(state)
-        if self.project is not None:
-            u = usage or {}
-            est_in = int(u.get("input_tokens") or raw.get("estimated_tokens") or 0)
-            est_out = int(
-                u.get("output_tokens")
-                or max(1, (len(json.dumps(response, ensure_ascii=False)) + 3) // 4)
+        u = usage or {}
+        est_in = int(u.get("input_tokens") or raw.get("estimated_tokens") or 0)
+        est_out = int(
+            u.get("output_tokens")
+            or max(1, (len(json.dumps(response, ensure_ascii=False)) + 3) // 4)
+        )
+        if person is not None:
+            person.record_step_outcome(
+                project_id=proj_id,
+                verdict=verdict,
+                cost_usd=float(cost_usd or 0.0),
+                tokens=est_in + est_out + int(u.get("reasoning_tokens") or 0),
+                decision_id=decision["decision_id"],
+                validator_ok=True,
             )
+        if self.project is not None:
             self.project.record_spend(
                 run_id=run_id,
                 persona=persona.name,
@@ -389,6 +460,18 @@ class TaskScheduler:
         res = self.protocols.record_human_resolution(
             decision_id, action=action, reason=reason, actor=actor
         )
+        target_dec = next(
+            (
+                r
+                for r in self.bb.read_decisions()
+                if r.get("record_type") == "DECISION" and r.get("decision_id") == decision_id
+            ),
+            None,
+        )
+        if target_dec and target_dec.get("person_id"):
+            p_rt = self.people.get(str(target_dec["person_id"]))
+            if p_rt is not None:
+                p_rt.record_human_outcome(action=action, decision_id=decision_id)
         state = self.load_state()
         if state.get("pending_decision_id") == decision_id:
             state["pending_decision_id"] = None
