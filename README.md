@@ -50,11 +50,13 @@ persona-org --workspace ./my-rsi-project project activate
 ## Installation
 
 ```bash
-pip install -e packages/persona-org
-# Or from built wheel:
-pip install packages/persona-org/dist/persona_org-0.1.0-py3-none-any.whl
+git clone https://github.com/shangliy/persona-org.git
+cd persona-org
+pip install -e .
+porg setup-agent   # installs bundled Agent Skill + prints MCP config
+
 # Optional 100+ provider LiteLLM extra:
-pip install -e "packages/persona-org[litellm]"
+pip install -e ".[litellm]"
 ```
 
 Installs two identical CLI entrypoints: `persona-org` and `porg`.
@@ -76,10 +78,117 @@ porg go --rounds 2
 porg inbox
 porg approve --all
 
-# 5. Generate a ready-to-paste /goal prompt or install the global Agent Skill
+# 5. Generate a 1-line /goal trigger or install the global Agent Skill
 porg goal-prompt
 porg setup-agent
 ```
+
+## Concrete End-to-End Walkthroughs
+
+### Example 1: Developing & Shipping a Web App Feature (`software-dev`)
+
+Suppose you are building a **JWT authentication & rate-limiter feature** for a FastAPI web app and want adversarial security review before merging.
+
+#### 1. Scaffold the project (1 command)
+```bash
+porg new "Build JWT auth and per-user rate limiting for our FastAPI app" \
+  --template software-dev --budget 15
+cd build-jwt-auth-and-per-user-rate-lim
+```
+
+Place your working spec, current git diff, and test output in the folder:
+```text
+build-jwt-auth-and-per-user-rate-lim/
+├── PROJECT.yaml          # Goal, acceptance criteria, $15 hard budget cap, scoped env vars
+├── SPEC.md               # Feature spec: JWT expiry, 429 rate-limit rules, zero silent fallbacks
+├── changes.diff          # `git diff main > changes.diff`
+├── test_report.txt       # `pytest -q > test_report.txt`
+├── personas/             # blind_reviewer, architect, engineer, qa_scout
+└── teams/software-dev/TEAM.yaml
+```
+
+#### 2. Run the heterogeneous multi-persona loop
+```bash
+export ANTHROPIC_API_KEY=...
+export OPENAI_API_KEY=...
+
+# Blind reviewer uses Anthropic (cold, zero author notes),
+# Architect uses OpenAI (with Python stack memory activated via --tags stack=python),
+# Engineer uses local claude-cli to edit code and re-run pytest:
+porg go --rounds 3 \
+  --tags stack=python \
+  --provider-map blind_reviewer=anthropic,architect=openai,engineer=claude-cli
+```
+*(Or with zero external API keys inside Claude Code / Antigravity / Cursor: just type `/goal porg go .`)*
+
+#### 3. What actually happens round by round
+- **Round 1 — `blind_reviewer` (stateless, anonymized, reads ONLY `SPEC.md` + `changes.diff`):**
+  - Cannot see author excuses or prior `.team/decisions.jsonl`.
+  - Flags two P0 bugs: `jwt.decode(..., options={"verify_exp": False})` skips expiry, and the Redis rate-limiter silently swallows connection timeouts (`except Exception: return True`).
+  - Emits `verdict: "REQUEST_CHANGES"`.
+- **Round 1 — `architect` (reads `SPEC.md` + `changes.diff` + `test_report.txt` + `decisions` + T2 memory `arc-002` for `stack=python`):**
+  - Verifies both P0 bugs, dismisses a minor variable-naming nitpick, and issues a surgical `FIX_PLAN` requiring explicit timeouts + regression tests across all auth endpoints.
+- **Round 1 — `engineer` (`EVIDENCE_REBUTTAL`):**
+  - **Anti-sycophancy guard:** If `engineer` tries to argue in prose without modifying `changes.diff` or `test_report.txt`, `persona-org` throws `ProseOnlyRebuttalError` and rejects the turn.
+  - Fixes both bugs, adds `test_expired_jwt_rejected` and `test_redis_timeout_fails_closed`, refreshes `changes.diff` & `test_report.txt`, and emits `PATCH_READY`.
+- **Round 2 — Fresh cold `blind_reviewer` → `APPROVE` → `architect` → `APPROVE_MERGE`:**
+  - `APPROVE_MERGE` automatically **pauses at the HITL gate** (`AWAITING_HUMAN_DECISION`) so nothing merges without your sign-off.
+
+#### 4. Approve in one step
+```bash
+porg inbox          # Shows [DECISION] dec-... | architect -> APPROVE_MERGE
+porg approve --all  # Approves merge decision and records signed HUMAN_RESOLUTION
+```
+
+---
+
+### Example 2: Writing & Polishing a Research Paper to Accept (`paper-iteration`)
+
+Suppose you have a conference manuscript draft (`paper/main.tex`) and raw experiment logs (`out/eval_report.txt`) targeting SIGIR / ICML / NeurIPS.
+
+#### 1. Scaffold the project
+```bash
+porg new "Polish our SIGIR 2027 paper draft to clean Accept with zero overclaims" \
+  --template paper-iteration --budget 20
+cd polish-our-sigir-2027-paper-draft-to
+```
+
+Drop your existing paper artifacts into the workspace:
+```text
+polish-our-sigir-2027-paper-draft-to/
+├── PROJECT.yaml
+├── paper/main.tex            # Current LaTeX draft
+├── out/eval_report.txt       # Raw verified experiment logs
+├── HANDOFF.md                # Known hardware/deadline constraints (hidden from blind reviewer!)
+├── personas/                 # reviewer (blind), professor (advisor), phd_student (builder)
+└── teams/paper-iteration/TEAM.yaml
+```
+
+#### 2. Run the alternating 3-persona loop
+```bash
+# Terminal (with API keys / local CLI):
+porg go --rounds 3 \
+  --provider-map reviewer=anthropic,professor=openai,phd_student=claude-cli
+
+# Or inside an interactive AI coding agent (Antigravity / Claude Code / Cursor):
+# /goal porg go .
+```
+
+#### 3. What actually happens round by round
+- **Round 1 — Blind `reviewer` (`anonymize_sources: true`, `stateless`, reads ONLY `paper/main.tex`):**
+  - Automatically strips repo paths, folder names, and `Authors:` lines into `redaction_map.json`; never sees `HANDOFF.md` or `out/eval_report.txt`.
+  - Catches an inconsistent bold/underline mark in Table 2, an overstated `"beats baseline on 10/11 metrics"` claim (2 metrics are statistical ties), and asks for an expensive new 12-layer GPU re-run.
+  - Emits `verdict: "Borderline Reject" (overall: 5.5)`.
+- **Round 1 — `professor` (reads `paper/main.tex` + `out/eval_report.txt` + `HANDOFF.md` + `decisions` + T2 memory `prof-001`):**
+  - Cross-checks every reviewer claim against `out/eval_report.txt`.
+  - **Upholds** the real table/claim defects, **catches a reviewer overstatement** (only 3/8 wins have 95% CIs; 5 are point estimates), and **rejects infeasible scope creep** (no multi-day GPU re-run before deadline).
+  - Issues a prioritized zero-GPU `REVISION_PLAN`.
+- **Round 1 — `phd_student` (`EVIDENCE_REBUTTAL`):**
+  - Edits `paper/main.tex` and regenerates figures; `EVIDENCE_REBUTTAL` verifies the SHA-256 digest of `paper/main.tex` actually changed before recording `REVISION_READY`.
+- **Round 2 — Fresh stateless `reviewer`:**
+  - Reviews the updated anonymized `paper/main.tex` cold with zero memory of Round 1 → `Borderline Accept (overall: 7.0, fatal_flaw_severity: minor)`.
+- **Round 2 — `professor` → `READY_TO_SUBMIT` (HITL pause):**
+  - Pauses cleanly for your final sign-off via `porg inbox` → `porg approve --all`.
 
 ## Quickstart Across All 4 Domains (Explicit Plumbing)
 
