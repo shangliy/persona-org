@@ -1,0 +1,7 @@
+schema_version: 1
+providers: {}
+persona_bindings:
+  # skeptical_buyer: anthropic
+  # brand_strategist: openai
+  # gtm_operator: claude-cli
+  # market_scout: gemini

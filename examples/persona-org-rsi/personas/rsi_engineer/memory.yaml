@@ -1,0 +1,25 @@
+schema_version: 1
+persona: rsi_engineer
+entries:
+  - id: rsi-001
+    rule: "Inspect raw failure traces before mutating prompts or routing; scalar scores alone hide root-cause tool and context bugs (Meta-Harness lesson)."
+    valid_when:
+      domains: [any]
+    invalidated_if: "Execution traces are unavailable."
+    evidence_refs:
+      - "teams/rsi-library-dev/TEAM.yaml"
+    status: active
+    created_at: "2026-01-01T00:00:00Z"
+    last_verified_at: "2026-01-01T00:00:00Z"
+
+  - id: rsi-002
+    rule: "Keep an archive of Pareto-optimal harness variants (accuracy vs. cost) rather than greedily overwriting with only the latest iteration (DGM stepping-stone lesson)."
+    valid_when:
+      domains: [any]
+      focus: [harness_rsi]
+    invalidated_if: "Single-shot benchmark evaluation with no iterative search."
+    evidence_refs:
+      - "teams/rsi-library-dev/TEAM.yaml"
+    status: active
+    created_at: "2026-01-01T00:00:00Z"
+    last_verified_at: "2026-01-01T00:00:00Z"

@@ -1,0 +1,26 @@
+schema_version: 1
+persona: brand_strategist
+entries:
+  - id: gtm-001
+    rule: "Every quantitative or customer-outcome claim in public content must link to a concrete artifact, benchmark, or lived case in proof_bank.md."
+    valid_when:
+      domains: [any]
+      channels: [any]
+    invalidated_if: "Post is explicitly framed as a personal hypothesis or open question."
+    evidence_refs:
+      - "teams/gtm-brand/TEAM.yaml"
+    status: active
+    created_at: "2026-01-01T00:00:00Z"
+    last_verified_at: "2026-01-01T00:00:00Z"
+
+  - id: gtm-002
+    rule: "On LinkedIn and X, lead with a specific real-world lesson, failure, or concrete number in line 1 rather than throat-clearing intros or corporate announcements."
+    valid_when:
+      domains: [any]
+      channels: [linkedin, x]
+    invalidated_if: "Formal press release or legal disclosure."
+    evidence_refs:
+      - "teams/gtm-brand/TEAM.yaml"
+    status: active
+    created_at: "2026-01-01T00:00:00Z"
+    last_verified_at: "2026-01-01T00:00:00Z"

@@ -1,0 +1,111 @@
+schema_version: 1
+name: gtm-brand
+description: 4-persona GTM personal/brand content & reputation engine (skeptical_buyer -> brand_strategist -> gtm_operator + market_scout) preventing AI slop and gating public reputation risks.
+
+roster:
+  - brand_strategist
+  - gtm_operator
+  - skeptical_buyer
+  - market_scout
+
+blackboard:
+  state_dirname: .team
+  public_memory_file: .persona_org/public_memory.jsonl
+  public_slots:
+    brand_kit:
+      scope: workspace
+      path: brand_kit.md
+      fallback_paths: [BRAND.md]
+      format: markdown
+    proof_bank:
+      scope: workspace
+      path: proof_bank.md
+      fallback_paths: [CASE_STUDIES.md]
+      format: markdown
+    audience_profile:
+      scope: workspace
+      path: audience_profile.md
+      fallback_paths: [ICP.md]
+      format: markdown
+    public_memory:
+      scope: workspace
+      path: .persona_org/public_memory.jsonl
+      format: jsonl
+    campaign_brief:
+      path: campaign_brief.md
+      fallback_paths: [brief.md]
+      format: markdown
+    draft:
+      path: draft.md
+      fallback_paths: [post.md, article.md, thread.md]
+      format: markdown
+    metrics_report:
+      path: metrics_report.md
+      fallback_paths: [metrics.json, analytics.md]
+      format: text
+    decisions:
+      builtin: decisions
+
+protocols:
+  free_form_debate: false
+  allowed:
+    - HANDOFF
+    - VERDICT
+    - BLIND_REVIEW
+    - EVIDENCE_REBUTTAL
+  rebuttal_requires_changed_slots:
+    - draft
+  handoff_max_tokens: 2000
+
+human_gates:
+  advisor_verdicts_requiring_confirm:
+    - READY_TO_PUBLISH
+    - KILL_ANGLE
+  memory_tiers_requiring_confirm:
+    - T2
+    - T3
+
+circuit_breakers:
+  max_rejected_rounds: 3
+  max_stagnant_rounds: 2
+  on_trip_persona: brand_strategist
+
+loop_policy:
+  stop_verdicts:
+    - READY_TO_PUBLISH
+    - KILL_ANGLE
+
+task_routes:
+  gtm_cycle:
+    description: Alternating cycle of cold skeptical_buyer audit -> brand_strategist triage -> gtm_operator draft revision.
+    steps:
+      - persona: skeptical_buyer
+        protocol: BLIND_REVIEW
+      - persona: brand_strategist
+        protocol: VERDICT
+      - persona: gtm_operator
+        protocol: EVIDENCE_REBUTTAL
+
+  cold_buyer_audit:
+    description: Stateless anonymized ICP trust and anti-slop audit.
+    steps:
+      - persona: skeptical_buyer
+        protocol: BLIND_REVIEW
+
+  strategist_triage:
+    description: Brand strategist triages critic feedback against brand_kit and proof_bank.
+    steps:
+      - persona: brand_strategist
+        protocol: VERDICT
+
+  revise_draft:
+    description: GTM operator revises draft.md with verified proof points.
+    steps:
+      - persona: gtm_operator
+        protocol: EVIDENCE_REBUTTAL
+
+  market_brief:
+    description: Market scout compresses audience objections and channel metrics.
+    steps:
+      - persona: market_scout
+        protocol: HANDOFF

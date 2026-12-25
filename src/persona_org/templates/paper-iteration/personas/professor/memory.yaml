@@ -1,0 +1,14 @@
+schema_version: 1
+persona: professor
+entries:
+  - id: prof-001
+    rule: "Cross-check every quantitative reviewer claim against raw experiment logs; explicitly list confirmed reviewer false positives so the student does not introduce regressions."
+    valid_when:
+      domains: [any]
+      compute_tier: [any]
+    invalidated_if: "Raw experiment logs are unavailable."
+    evidence_refs:
+      - "teams/paper-iteration/TEAM.yaml"
+    status: active
+    created_at: "2026-01-01T00:00:00Z"
+    last_verified_at: "2026-01-01T00:00:00Z"

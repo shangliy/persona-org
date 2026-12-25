@@ -1,0 +1,517 @@
+"""Fail-closed declarative spec loader for PERSONA.md, memory.yaml, TEAM.yaml, providers.yaml, and portfolio.json."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import json
+from pathlib import Path
+import re
+from typing import Any
+
+import yaml
+
+
+VALID_ROLE_TYPES = frozenset({"builder", "advisor", "referee", "scout", "reviewer", "worker"})
+VALID_TOOL_MODES = frozenset({"read_only", "workspace_write", "sandbox_exec"})
+VALID_MEMORY_MODES = frozenset({"stateless", "private_persistent"})
+VALID_UPDATE_GATES = frozenset({"none", "human_confirm", "kernel_receipt"})
+VALID_OUTPUT_FORMATS = frozenset({"json", "markdown_bundle"})
+VALID_PROTOCOLS = frozenset({"HANDOFF", "VERDICT", "BLIND_REVIEW", "EVIDENCE_REBUTTAL"})
+
+_PERSONA_TOP_KEYS = frozenset(
+    {
+        "schema_version",
+        "name",
+        "description",
+        "role_type",
+        "model_policy",
+        "skills",
+        "tools",
+        "context_contract",
+        "memory_policy",
+        "decision_contract",
+    }
+)
+
+_TEAM_REQUIRED_KEYS = frozenset(
+    {
+        "schema_version",
+        "name",
+        "description",
+        "roster",
+        "blackboard",
+        "protocols",
+        "human_gates",
+        "circuit_breakers",
+        "task_routes",
+    }
+)
+_TEAM_OPTIONAL_KEYS = frozenset({"kernel", "loop_policy", "providers"})
+_TEAM_ALL_KEYS = _TEAM_REQUIRED_KEYS | _TEAM_OPTIONAL_KEYS
+
+_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
+
+FAMILY_ALIASES: dict[str, str] = {
+    "claude": "anthropic",
+    "claude-cli": "anthropic",
+    "anthropic": "anthropic",
+    "codex": "openai",
+    "codex-cli": "openai",
+    "openai": "openai",
+    "gpt": "openai",
+    "gemini": "google",
+    "gemini-cli": "google",
+    "google": "google",
+    "deepseek": "deepseek",
+    "openrouter": "openrouter",
+    "groq": "groq",
+    "together": "together",
+    "siliconflow": "siliconflow",
+    "ollama": "ollama",
+    "vllm": "vllm",
+    "litellm": "litellm",
+    "subagent": "subagent",
+    "dry-run": "dry-run",
+    "any": "any",
+}
+
+
+def normalize_family(name: str, *, model: str | None = None) -> str:
+    """Normalize provider/model family names so heterogeneity checks catch aliases (e.g. claude == anthropic)."""
+    raw = str(name or "").strip().lower()
+    if not raw:
+        return "unknown"
+    if raw in ("openrouter", "litellm", "ollama", "vllm") and model:
+        m = model.strip().lower()
+        for prefix, fam in (
+            ("anthropic/", "anthropic"),
+            ("claude", "anthropic"),
+            ("openai/", "openai"),
+            ("gpt-", "openai"),
+            ("o1", "openai"),
+            ("o3", "openai"),
+            ("o4", "openai"),
+            ("google/", "google"),
+            ("gemini", "google"),
+            ("deepseek", "deepseek"),
+            ("qwen", "qwen"),
+            ("llama", "meta"),
+            ("meta-llama/", "meta"),
+            ("mistral", "mistral"),
+        ):
+            if m.startswith(prefix) or f"/{prefix}" in m:
+                return fam
+    return FAMILY_ALIASES.get(raw, raw)
+
+
+def canonical_sha256(obj: Any) -> str:
+    raw = json.dumps(
+        obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+@dataclass(frozen=True)
+class PersonaSpec:
+    name: str
+    description: str
+    role_type: str
+    model_policy: dict[str, Any]
+    skills: tuple[str, ...]
+    tools: dict[str, Any]
+    context_contract: dict[str, Any]
+    memory_policy: dict[str, Any]
+    decision_contract: dict[str, Any]
+    body_markdown: str
+    source_path: Path
+    sha256: str
+
+
+@dataclass(frozen=True)
+class TeamSpec:
+    name: str
+    description: str
+    kernel: str
+    roster: tuple[str, ...]
+    blackboard: dict[str, Any]
+    protocols: dict[str, Any]
+    human_gates: dict[str, Any]
+    circuit_breakers: dict[str, Any]
+    task_routes: dict[str, dict[str, Any]]
+    loop_policy: dict[str, Any]
+    providers: dict[str, Any]
+    source_path: Path
+    sha256: str
+
+
+def _parse_frontmatter(path: Path) -> tuple[dict[str, Any], str]:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Missing or indirect persona file: {path}")
+    raw = path.read_text(encoding="utf-8")
+    m = re.match(r"^---\n(.*?)\n---\n(.*)$", raw, re.S)
+    if not m:
+        raise ValueError(f"Missing YAML frontmatter delimited by --- in {path}")
+    data = yaml.safe_load(m.group(1))
+    if not isinstance(data, dict):
+        raise ValueError(f"Frontmatter must be a YAML mapping in {path}")
+    return data, m.group(2).strip()
+
+
+def load_memory_file(
+    path: Path, *, expected_persona: str | None = None, max_entries: int | None = None
+) -> dict[str, Any]:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Missing or indirect memory file: {path}")
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("schema_version") != 1:
+        raise ValueError(f"Invalid memory.yaml schema in {path}")
+    persona = str(data.get("persona") or "").strip()
+    if not persona or (expected_persona and persona != expected_persona):
+        raise ValueError(f"Memory persona mismatch in {path}: {persona!r} != {expected_persona!r}")
+    entries = data.get("entries")
+    if not isinstance(entries, list):
+        raise ValueError(f"Memory entries must be a list in {path}")
+    if max_entries is not None and len(entries) > max_entries:
+        raise ValueError(f"Memory file {path} exceeds max_entries ({len(entries)} > {max_entries})")
+    seen_ids: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError(f"Each memory entry must be a mapping in {path}")
+        eid = str(entry.get("id") or "").strip()
+        if not eid or eid in seen_ids:
+            raise ValueError(f"Missing or duplicate memory entry id in {path}: {eid!r}")
+        seen_ids.add(eid)
+        if not str(entry.get("rule") or "").strip():
+            raise ValueError(f"Memory entry {eid} missing rule in {path}")
+        vw = entry.get("valid_when")
+        if not isinstance(vw, dict) or not vw:
+            raise ValueError(f"Memory entry {eid} missing non-empty valid_when in {path}")
+        if not str(entry.get("invalidated_if") or "").strip():
+            raise ValueError(f"Memory entry {eid} missing invalidated_if anti-rot trigger in {path}")
+        if entry.get("status") not in ("active", "superseded", "expired"):
+            raise ValueError(f"Memory entry {eid} has invalid status: {entry.get('status')!r}")
+    return data
+
+
+def load_persona(
+    path: Path,
+    *,
+    workspace_root: Path | None = None,
+    strict_skills: bool = False,
+) -> PersonaSpec:
+    root = (workspace_root or path.parent.parent.parent).resolve()
+    fm, body = _parse_frontmatter(path)
+    unknown = set(fm) - _PERSONA_TOP_KEYS
+    missing = _PERSONA_TOP_KEYS - set(fm)
+    if unknown:
+        raise ValueError(f"Unknown keys in {path}: {sorted(unknown)}")
+    if missing:
+        raise ValueError(f"Missing required keys in {path}: {sorted(missing)}")
+    if fm["schema_version"] != 1:
+        raise ValueError(f"Unsupported persona schema_version in {path}: {fm['schema_version']!r}")
+
+    name = str(fm["name"]).strip()
+    if not _NAME_RE.fullmatch(name):
+        raise ValueError(f"Invalid persona name in {path}: {name!r}")
+    role_type = str(fm["role_type"]).strip()
+    if role_type not in VALID_ROLE_TYPES:
+        raise ValueError(f"Invalid role_type in {path}: {role_type!r}")
+    if not str(fm["description"] or "").strip():
+        raise ValueError(f"Empty description in {path}")
+    if not body:
+        raise ValueError(f"Empty Markdown lens body in {path}")
+
+    mp = fm["model_policy"]
+    if not isinstance(mp, dict):
+        raise ValueError(f"model_policy must be a mapping in {path}")
+    families = mp.get("allowed_families")
+    if (
+        not isinstance(families, list)
+        or not families
+        or any(not isinstance(f, str) or not _NAME_RE.fullmatch(f.strip().lower()) for f in families)
+    ):
+        raise ValueError(f"Invalid allowed_families in {path}: {families!r}")
+    distinct = mp.get("distinct_family_from")
+    if distinct is None:
+        distinct = []
+    if not isinstance(distinct, list) or any(not isinstance(x, str) for x in distinct):
+        raise ValueError(f"distinct_family_from must be a list of persona names in {path}")
+    mp_norm = {
+        **mp,
+        "allowed_families": [str(f).strip().lower() for f in families],
+        "distinct_family_from": list(distinct),
+    }
+
+    skills = fm["skills"]
+    if not isinstance(skills, list) or any(not isinstance(s, str) or not s.strip() for s in skills):
+        raise ValueError(f"skills must be a list of skill names in {path}")
+    if strict_skills:
+        for sk in skills:
+            if not (root / "skills" / sk / "SKILL.md").is_file():
+                raise ValueError(f"Referenced skill not found for {name}: skills/{sk}/SKILL.md")
+
+    tools = fm["tools"]
+    if not isinstance(tools, dict) or tools.get("mode") not in VALID_TOOL_MODES:
+        raise ValueError(f"Invalid tools.mode in {path}")
+    allow_t = tools.get("allow")
+    deny_t = tools.get("deny")
+    if not isinstance(allow_t, list) or not isinstance(deny_t, list):
+        raise ValueError(f"tools.allow and tools.deny must be lists in {path}")
+    if set(allow_t) & set(deny_t):
+        raise ValueError(f"Overlapping tools.allow and tools.deny in {path}")
+    if tools["mode"] == "read_only" and ({"write_file", "edit_file"} & set(allow_t)):
+        raise ValueError(f"read_only persona {name} cannot allow write/edit tools")
+
+    cc = fm["context_contract"]
+    if not isinstance(cc, dict):
+        raise ValueError(f"context_contract must be a mapping in {path}")
+    reads = cc.get("reads_public")
+    forbids = cc.get("forbids")
+    if not isinstance(reads, list) or not isinstance(forbids, list):
+        raise ValueError(f"reads_public and forbids must be lists in {path}")
+    overlap = set(reads) & set(forbids)
+    if overlap:
+        raise ValueError(f"reads_public and forbids overlap in {path}: {sorted(overlap)}")
+    if type(cc.get("anonymize_sources")) is not bool:
+        raise ValueError(f"anonymize_sources must be boolean in {path}")
+    max_tok = cc.get("max_input_tokens")
+    if type(max_tok) is not int or max_tok < 1000:
+        raise ValueError(f"max_input_tokens must be int >= 1000 in {path}")
+
+    mem = fm["memory_policy"]
+    if not isinstance(mem, dict) or mem.get("mode") not in VALID_MEMORY_MODES:
+        raise ValueError(f"Invalid memory_policy.mode in {path}")
+    if mem.get("update_gate") not in VALID_UPDATE_GATES:
+        raise ValueError(f"Invalid memory_policy.update_gate in {path}")
+    if type(mem.get("max_entries")) is not int or mem["max_entries"] < 0:
+        raise ValueError(f"Invalid memory_policy.max_entries in {path}")
+    if not isinstance(mem.get("can_write_public"), list):
+        raise ValueError(f"memory_policy.can_write_public must be a list in {path}")
+    if mem["mode"] == "private_persistent":
+        pf = mem.get("private_file")
+        if not isinstance(pf, str) or not pf.strip():
+            raise ValueError(f"private_persistent persona {name} requires memory_policy.private_file")
+        load_memory_file(root / pf, expected_persona=name, max_entries=mem["max_entries"])
+    elif mem.get("private_file") is not None:
+        raise ValueError(f"stateless persona {name} must set memory_policy.private_file: null")
+
+    dc = fm["decision_contract"]
+    if not isinstance(dc, dict) or dc.get("output_format") not in VALID_OUTPUT_FORMATS:
+        raise ValueError(f"Invalid decision_contract.output_format in {path}")
+    if not isinstance(dc.get("verdicts"), list) or not dc["verdicts"]:
+        raise ValueError(f"decision_contract.verdicts must be a non-empty list in {path}")
+    if not isinstance(dc.get("required_fields"), list) or not dc["required_fields"]:
+        raise ValueError(f"decision_contract.required_fields must be a non-empty list in {path}")
+    if type(dc.get("veto_power")) is not bool:
+        raise ValueError(f"decision_contract.veto_power must be boolean in {path}")
+
+    return PersonaSpec(
+        name=name,
+        description=str(fm["description"]).strip(),
+        role_type=role_type,
+        model_policy=mp_norm,
+        skills=tuple(skills),
+        tools=tools,
+        context_contract=cc,
+        memory_policy=mem,
+        decision_contract=dc,
+        body_markdown=body,
+        source_path=path.resolve(),
+        sha256=file_sha256(path),
+    )
+
+
+def _extract_declared_slot_names(public_slots: Any) -> set[str]:
+    if isinstance(public_slots, list):
+        if any(not isinstance(x, str) or not x.strip() for x in public_slots):
+            raise ValueError("blackboard.public_slots list must contain non-empty slot names")
+        return set(public_slots)
+    if isinstance(public_slots, dict):
+        if not public_slots:
+            raise ValueError("blackboard.public_slots mapping cannot be empty")
+        return set(public_slots.keys())
+    raise ValueError("blackboard.public_slots must be a list of slot names or a mapping of slot definitions")
+
+
+def load_team(
+    path: Path, *, personas: dict[str, PersonaSpec] | None = None
+) -> TeamSpec:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Missing or indirect TEAM.yaml: {path}")
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"TEAM.yaml must be a YAML mapping: {path}")
+    unknown = set(data) - _TEAM_ALL_KEYS
+    missing = _TEAM_REQUIRED_KEYS - set(data)
+    if unknown:
+        raise ValueError(f"Unknown keys in {path}: {sorted(unknown)}")
+    if missing:
+        raise ValueError(f"Missing required keys in {path}: {sorted(missing)}")
+    if data["schema_version"] != 1:
+        raise ValueError(f"Unsupported TEAM.yaml schema_version: {data['schema_version']!r}")
+
+    roster = data["roster"]
+    if not isinstance(roster, list) or not roster or len(set(roster)) != len(roster):
+        raise ValueError(f"TEAM.yaml roster must be a non-empty unique list in {path}")
+
+    protos = data["protocols"]
+    if not isinstance(protos, dict) or protos.get("free_form_debate") is not False:
+        raise ValueError("TEAM.yaml must set protocols.free_form_debate: false")
+    allowed = protos.get("allowed")
+    if not isinstance(allowed, list) or not set(allowed).issubset(VALID_PROTOCOLS):
+        raise ValueError(f"Invalid protocols.allowed in {path}: {allowed!r}")
+
+    bb = data["blackboard"]
+    if not isinstance(bb, dict):
+        raise ValueError(f"Invalid blackboard section in {path}")
+    slots = _extract_declared_slot_names(bb.get("public_slots"))
+
+    routes = data["task_routes"]
+    if not isinstance(routes, dict) or not routes:
+        raise ValueError(f"TEAM.yaml task_routes must be non-empty in {path}")
+    for rname, rspec in routes.items():
+        if not isinstance(rspec, dict) or not isinstance(rspec.get("steps"), list) or not rspec["steps"]:
+            raise ValueError(f"Invalid task route {rname!r} in {path}")
+        for step in rspec["steps"]:
+            if not isinstance(step, dict):
+                raise ValueError(f"Invalid step in route {rname!r}")
+            if step.get("persona") not in roster:
+                raise ValueError(f"Route {rname!r} references unknown persona {step.get('persona')!r}")
+            if step.get("protocol") not in allowed:
+                raise ValueError(f"Route {rname!r} uses disallowed protocol {step.get('protocol')!r}")
+
+    cb = data["circuit_breakers"]
+    if not isinstance(cb, dict) or cb.get("on_trip_persona") not in roster:
+        raise ValueError(f"Invalid circuit_breakers in {path}")
+    if type(cb.get("max_rejected_rounds")) is not int or cb["max_rejected_rounds"] < 1:
+        raise ValueError("circuit_breakers.max_rejected_rounds must be >= 1")
+
+    if personas is not None:
+        for pname in roster:
+            if pname not in personas:
+                raise ValueError(f"Roster persona {pname!r} missing from personas/")
+            p = personas[pname]
+            bad_slots = set(p.context_contract["reads_public"]) - slots
+            if bad_slots:
+                raise ValueError(f"Persona {pname!r} reads undeclared public slots: {sorted(bad_slots)}")
+            for dep in p.model_policy["distinct_family_from"]:
+                if dep not in roster:
+                    raise ValueError(f"Persona {pname!r} distinct_family_from unknown persona {dep!r}")
+            fams = p.model_policy["allowed_families"]
+            norm_fams = {normalize_family(f) for f in fams}
+            if p.model_policy["distinct_family_from"] and "any" not in norm_fams and len(norm_fams) < 2:
+                raise ValueError(
+                    f"Persona {pname!r} requires distinct_family_from but allows <2 distinct model families"
+                )
+
+    return TeamSpec(
+        name=str(data["name"]).strip(),
+        description=str(data["description"]).strip(),
+        kernel=str(data.get("kernel") or "default").strip(),
+        roster=tuple(roster),
+        blackboard=bb,
+        protocols=protos,
+        human_gates=data["human_gates"],
+        circuit_breakers=cb,
+        task_routes=routes,
+        loop_policy=dict(data.get("loop_policy") or {}),
+        providers=dict(data.get("providers") or {}),
+        source_path=path.resolve(),
+        sha256=file_sha256(path),
+    )
+
+
+def load_portfolio(path: Path) -> dict[str, Any]:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Missing or indirect portfolio.json: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("schema_version") != 1:
+        raise ValueError(f"Invalid portfolio.json schema: {path}")
+    return data
+
+
+def load_providers_config(path: Path) -> dict[str, Any]:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Missing or indirect providers config: {path}")
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if raw is None:
+        return {"schema_version": 1, "providers": {}, "persona_bindings": {}}
+    if not isinstance(raw, dict):
+        raise ValueError(f"providers.yaml must be a YAML mapping: {path}")
+    return raw
+
+
+def discover_teams(workspace_root: Path) -> list[str]:
+    tdir = workspace_root / "teams"
+    if not tdir.is_dir():
+        return []
+    return sorted(p.parent.name for p in tdir.glob("*/TEAM.yaml"))
+
+
+def validate_organization(
+    workspace_root: Path,
+    *,
+    team_name: str | None = None,
+    strict_skills: bool = False,
+    require_portfolio: bool = False,
+) -> dict[str, Any]:
+    """Fail-closed validation of personas/*/PERSONA.md, memory.yaml, TEAM.yaml, and optional portfolio.json."""
+    root = Path(workspace_root).resolve()
+    portfolio_path = root / "portfolio.json"
+    portfolio: dict[str, Any] | None = None
+    if portfolio_path.exists() or portfolio_path.is_symlink():
+        portfolio = load_portfolio(portfolio_path)
+    elif require_portfolio:
+        raise ValueError(f"Missing required portfolio.json in {root}")
+
+    personas_dir = root / "personas"
+    if not personas_dir.is_dir():
+        raise ValueError(f"Missing personas directory: {personas_dir}")
+    personas: dict[str, PersonaSpec] = {}
+    for pfile in sorted(personas_dir.glob("*/PERSONA.md")):
+        spec = load_persona(pfile, workspace_root=root, strict_skills=strict_skills)
+        if spec.name in personas:
+            raise ValueError(f"Duplicate persona name: {spec.name}")
+        personas[spec.name] = spec
+
+    chosen_team = team_name
+    if not chosen_team:
+        teams = discover_teams(root)
+        if not teams:
+            raise ValueError(f"No teams/*/TEAM.yaml found under {root}")
+        chosen_team = teams[0]
+
+    team_path = root / "teams" / chosen_team / "TEAM.yaml"
+    team = load_team(team_path, personas=personas)
+
+    out: dict[str, Any] = {
+        "status": "valid",
+        "workspace_root": str(root),
+        "team": team.name,
+        "team_sha256": team.sha256,
+        "portfolio_sha256": file_sha256(portfolio_path) if portfolio is not None else None,
+        "personas": {
+            name: {
+                "role_type": p.role_type,
+                "memory_mode": p.memory_policy["mode"],
+                "anonymize_sources": p.context_contract["anonymize_sources"],
+                "veto_power": p.decision_contract["veto_power"],
+                "sha256": p.sha256,
+            }
+            for name, p in sorted(personas.items())
+            if name in team.roster
+        },
+        "routes": sorted(team.task_routes.keys()),
+    }
+    if portfolio is not None and isinstance(portfolio.get("active_studies"), list):
+        out["active_studies"] = len(portfolio["active_studies"])
+    return out

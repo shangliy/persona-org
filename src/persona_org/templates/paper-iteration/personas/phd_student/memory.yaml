@@ -1,0 +1,14 @@
+schema_version: 1
+persona: phd_student
+entries:
+  - id: stu-001
+    rule: "Whenever a reviewer flags one table-marking or claim-sync defect, sweep every table, figure caption, and headline claim across the entire manuscript in one pass."
+    valid_when:
+      domains: [any]
+      compute_tier: [any]
+    invalidated_if: "Automated end-to-end table and claim audits cover 100% of assertions."
+    evidence_refs:
+      - "teams/paper-iteration/TEAM.yaml"
+    status: active
+    created_at: "2026-01-01T00:00:00Z"
+    last_verified_at: "2026-01-01T00:00:00Z"

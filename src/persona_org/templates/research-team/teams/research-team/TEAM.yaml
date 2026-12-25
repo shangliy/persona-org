@@ -1,0 +1,92 @@
+schema_version: 1
+name: research-team
+description: 4-persona research ideation & verification team (scout -> advisor -> referee -> builder) with anti-sycophancy isolation and HITL stop-loss gates.
+
+roster:
+  - advisor
+  - builder
+  - referee
+  - scout
+
+blackboard:
+  state_dirname: .team
+  public_memory_file: .persona_org/public_memory.jsonl
+  public_slots:
+    portfolio:
+      scope: workspace
+      path: portfolio.json
+      format: json
+      builtin: portfolio
+    public_memory:
+      scope: workspace
+      path: .persona_org/public_memory.jsonl
+      format: jsonl
+    frontier_papers:
+      path: frontier_papers.json
+      format: json
+    frontier_brief:
+      path: frontier_brief.md
+      format: markdown
+    scoop_scan:
+      path: scoop_scan.json
+      format: json
+    probe_receipt:
+      path: probe_receipt.json
+      format: json
+    pitch:
+      glob: pitch*.md
+      format: markdown
+    claims:
+      path: claims.json
+      format: json
+    decisions:
+      builtin: decisions
+
+protocols:
+  free_form_debate: false
+  allowed:
+    - HANDOFF
+    - VERDICT
+    - BLIND_REVIEW
+    - EVIDENCE_REBUTTAL
+  rebuttal_requires_changed_slots:
+    - probe_receipt
+    - claims
+    - frontier_papers
+    - scoop_scan
+  handoff_max_tokens: 2000
+
+human_gates:
+  advisor_verdicts_requiring_confirm:
+    - KILL
+    - GO
+  memory_tiers_requiring_confirm:
+    - T2
+    - T3
+
+circuit_breakers:
+  max_rejected_rounds: 2
+  max_stagnant_rounds: 2
+  on_trip_persona: advisor
+
+task_routes:
+  idea_triage:
+    description: Optional scout compression followed by advisor stop-loss gate.
+    steps:
+      - persona: scout
+        protocol: HANDOFF
+        optional_if_present: frontier_brief
+      - persona: advisor
+        protocol: VERDICT
+
+  blind_audit:
+    description: Stateless anonymized referee audit.
+    steps:
+      - persona: referee
+        protocol: BLIND_REVIEW
+
+  rebuttal:
+    description: Evidence-gated builder rebuttal requiring changed artifact digests.
+    steps:
+      - persona: builder
+        protocol: EVIDENCE_REBUTTAL

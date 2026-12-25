@@ -1,0 +1,14 @@
+schema_version: 1
+persona: builder
+entries:
+  - id: bld-001
+    rule: "Run the cheapest falsifying probe before writing full training pipelines."
+    valid_when:
+      domains: [any]
+      compute_tier: [any]
+    invalidated_if: "A sealed probe_receipt.json already confirms the premise."
+    evidence_refs:
+      - "teams/research-team/TEAM.yaml"
+    status: active
+    created_at: "2026-01-01T00:00:00Z"
+    last_verified_at: "2026-01-01T00:00:00Z"

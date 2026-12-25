@@ -1,0 +1,14 @@
+schema_version: 1
+persona: creator_writer
+entries:
+  - id: crt-001
+    rule: "Show concrete moments, sensory details, or real artifacts instead of summarizing abstractions ('this changed everything')."
+    valid_when:
+      domains: [any]
+      formats: [any]
+    invalidated_if: "Explicitly writing a compact executive TL;DR."
+    evidence_refs:
+      - "teams/content-creator/TEAM.yaml"
+    status: active
+    created_at: "2026-01-01T00:00:00Z"
+    last_verified_at: "2026-01-01T00:00:00Z"

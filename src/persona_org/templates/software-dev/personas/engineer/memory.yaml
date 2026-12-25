@@ -1,0 +1,13 @@
+schema_version: 1
+persona: engineer
+entries:
+  - id: eng-001
+    rule: "When a bug is flagged at one call site, grep the whole codebase for the same pattern and add a regression test covering the full class."
+    valid_when:
+      domains: [any]
+    invalidated_if: "A linter rule enforces the invariant at compile/CI time."
+    evidence_refs:
+      - "teams/software-dev/TEAM.yaml"
+    status: active
+    created_at: "2026-01-01T00:00:00Z"
+    last_verified_at: "2026-01-01T00:00:00Z"

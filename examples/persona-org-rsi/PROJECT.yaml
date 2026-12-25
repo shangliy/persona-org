@@ -1,0 +1,173 @@
+schema_version: 1
+project_id: persona-org-rsi
+name: 'persona-org: General Multi-Agent & Trace-Driven RSI Harness Library'
+domain: rsi-benchmark
+team: rsi-library-dev
+description: Phased self-hosting project for persona-org (Phase 1 offline engine +
+  segregated local TB-format sandbox validation; Phase 2 user-provisioned Docker +
+  live API official Terminal-Bench 2.0 iso-model evaluation).
+goal:
+  statement: 'Build persona-org into a practical, zero-bloat, provider-agnostic Project+Persona+RSI
+    library reusable across Research, Coding, GTM, and Content Creation in two strictly
+    segregated phases: Phase 1 delivers and verifies the declarative RSI engine (all-in
+    token/USD billing ledger, resumable daemon + overnight HITL queue, SHA-256 split_manifest
+    + held-out read-firewall + immutable grader hashing + diff anti-hack guard, raw-trace
+    Pareto eval_archive, and an isolated local Python-sandboxed Terminal-Bench-format
+    adapter plugin that is mechanically prevented from writing official eval_report.json);
+    Phase 2 (gated on user-provisioned Docker and live cloud API keys) runs canonical
+    unmodified iso-model v0 and trace-driven dev-only RSI on a single version-pinned
+    Terminal-Bench 2.0 open-harness suite within <=1.5x all-in inference token and
+    USD tax.'
+  status: active
+  required_confirmers:
+  - principal_architect
+  - benchmark_critic
+  confirmed_by:
+  - persona: benchmark_critic
+    decision_id: dec-dacd3b91ee
+    confirmed_at: '2026-12-25T20:04:35.530950+00:00'
+  - persona: principal_architect
+    decision_id: dec-2a0c963ff9
+    confirmed_at: '2026-12-25T20:05:46.079359+00:00'
+  target_benchmark: 'Phase 1: Segregated local Python-sandboxed Terminal-Bench-format
+    validation suite (official_leaderboard_eligible: false, writes local_sandbox_eval_report.json
+    only). Phase 2 (Primary): Terminal-Bench 2.0 open-harness track (exact release/commit,
+    container digest, and SHA-256 locked dev/held-out split_manifest.json pinned at
+    Phase 2 Entry Gate). Secondary/Future (explicitly out-of-scope for current $50
+    cap): SWE-bench Pro, PaperBench.'
+  target_metric: 'Phase 1: Verified >=2 dev-only rsi_cycle rounds on segregated local
+    TB-format sandbox with immutable grader hashes, strict denominator (timeouts/errors=0),
+    zero reward-hack/leakage flags, 4-template declarative DX pass, and 2-iteration
+    ROLLBACK_AND_PIVOT stop-loss test pass. Phase 2: Sealed held-out pass@1 improvement
+    over pinned canonical iso-model single-agent v0 within <=1.5x all-in per-task
+    inference tokens (input+output+reasoning+orchestrator/critic+retries, cached reported
+    transparently) AND <=1.5x USD spend, with zero official Top-3 claims unless evaluated
+    on the complete official suite against a dated snapshot.'
+  acceptance_criteria:
+  - 'AC1 (Aligned & Phased PROJECT.yaml): Cold-start principal_architect and benchmark_critic
+    approve this revised PROJECT.yaml pinning one primary Phase 2 benchmark (Terminal-Bench
+    2.0), demoting SWE-bench Pro/PaperBench out of the $50 cap, removing unanchored
+    Top-3 claims, enforcing least-privilege credentials (no ''*''), and separating
+    Phase 1 (offline engine + segregated local TB-format sandbox) from Phase 2 (user-provisioned
+    Docker + live API official runs).'
+  - 'AC2 (Phase 1 — Declarative Core RSI Engine & 4-Domain DX): Implement and unit-test
+    real API usage/USD billing ledger (input, cached, output, reasoning, orchestrator/critic,
+    retry tokens + fail-closed hard budget stop), persona-org daemon (checkpoint/resume,
+    exponential backoff retry, overnight HITL approval queue / ''porg inbox''), and
+    raw-trace Pareto eval_archive. Keep all core RSI primitives declarative and verified
+    reusable across Research, Coding, GTM, and Content Creation with benchmark adapters
+    isolated in an optional plugin.'
+  - 'AC3 (Phase 1 — Split-Lock, Grader-Hash & Anti-Hack Firewalls): Implement and
+    unit-test SHA-256 locked split_manifest.json (disjoint dev vs. sealed held-out
+    splits + immutable grader/fixture hashes), a hard read-firewall blocking held-out
+    prompts/traces/graders from RSI proposer context and dev archives, strict denominator
+    accounting (timeouts/crashes/budget-stops = 0), and an automated harness_diff
+    check banning task-ID branching or fixture leakage.'
+  - 'AC4 (Phase 1 — Segregated Local Sandboxed TB-Format Verification): Implement
+    the optional local Python-sandboxed TB-format adapter writing strictly segregated
+    local_sandbox_eval_report.json stamped with execution_mode=''phase1_local_sandbox'',
+    official_leaderboard_eligible=false, grader SHA-256s, all-in tokens/USD/latency,
+    mechanically prevented from writing official eval_report.json. Complete >=2 dev-only
+    rsi_cycle rounds on this local sandbox, passing full pytest, wheel rebuild, blind
+    benchmark_critic and dx_product_critic audits, and verified 2-iteration ROLLBACK_AND_PIVOT
+    stop-loss tests.'
+  - 'AC5 (Phase 2 Entry Gate — Live Docker, API Keys & Iso-Model Pin): Before Phase
+    2 live runs, fail closed unless host Docker and live LLM API keys are provisioned;
+    pin exact base model ID/snapshot, decoding params, per-task timeout/turn limits,
+    container digest, canonical unmodified single-agent v0 baseline, and SHA-256 locked
+    official Terminal-Bench 2.0 split_manifest.json reconciled against the $50 total
+    cap.'
+  - 'AC6 (Phase 2 — Official Live Iso-Model v0 & Trace-Driven RSI Promotion): Execute
+    canonical v0 and >=2 dev-only rsi_cycle rounds on the official Dockerized Terminal-Bench
+    2.0 adapter with strict denominator pass@1, paired task wins/losses, variance
+    notes, grader hashes, latency, and all-in inference tokens + USD reconciled separately
+    from offline RSI search spend inside $50. Promote ONLY on sealed held-out Pareto
+    gain within <=1.5x all-in token AND USD tax, zero blind-critic hack/DX flags,
+    and 2-iteration ROLLBACK_AND_PIVOT enforcement.'
+  - 'AC7 (Transparent Reporting & HITL Governance): OVERNIGHT_REPORT.md and ''porg
+    inbox'' strictly separate Phase 1 local sandbox verification from Phase 2 official
+    live deltas, separate per-task inference cost vs. offline RSI spend against the
+    $50 cap, attach verbatim blind critic JSON verdicts, list pending human decisions
+    (including Phase 2 Docker + API key provisioning), and make zero official Top-3
+    claims unless evaluated on the complete official suite.'
+  non_goals:
+  - Never modify existing VeriLoop kernel files or touch unrelated git dirty files.
+  - Never present Phase 1 local sandbox runs as official Terminal-Bench leaderboard
+    results or write them to official eval_report.json.
+  - Never weaken tests, modify graders, add task-ID branching, or submit unverified
+    claims.
+  - Never bypass hard budget caps, held-out trace firewalls, or least-privilege credential
+    scoping.
+context:
+  sources:
+  - id: workspace_readme
+    type: file
+    path: README.md
+    access: read_only
+  - id: frontier_landscape
+    type: file
+    path: frontier_landscape.md
+    access: read_only
+  databases:
+  - id: eval_ledger
+    engine: jsonl
+    path: .team/decisions.jsonl
+    access: read_only
+    allowed_personas:
+    - principal_architect
+    - benchmark_critic
+  - id: pareto_archive
+    engine: sqlite
+    path: .team/eval_archive.db
+    access: read_write
+    allowed_personas:
+    - rsi_engineer
+    - principal_architect
+credentials:
+- name: anthropic_api
+  env_var: ANTHROPIC_API_KEY
+  scope: llm_api_critic_and_architect
+  required: false
+  allowed_personas:
+  - benchmark_critic
+  - principal_architect
+  - dx_product_critic
+- name: openai_api
+  env_var: OPENAI_API_KEY
+  scope: llm_api_architect_and_eval
+  required: false
+  allowed_personas:
+  - principal_architect
+  - rsi_engineer
+- name: gemini_api
+  env_var: GEMINI_API_KEY
+  scope: llm_api_scout_and_eval
+  required: false
+  allowed_personas:
+  - frontier_scout
+  - rsi_engineer
+budget:
+  currency: USD
+  max_total_usd: 50.0
+  max_per_run_usd: 3.0
+  max_total_tokens: 2000000
+  max_iterations: 30
+  enforce_hard_stop: true
+tags:
+  focus: harness_rsi
+  stack: python
+metadata:
+  phase1_host_constraints:
+    docker_installed: false
+    cloud_api_keys_exported: false
+    local_cli_detected: gemini-cli
+    official_eval_allowed_in_phase1: false
+  phase2_iso_model_pin_required:
+    primary_benchmark: terminal-bench-2.0
+    requires_docker: true
+    requires_live_api_key: true
+    decoding_pin_required: true
+    canonical_v0_unmodified_required: true
+    max_inference_token_tax_ratio: 1.5
+    max_inference_usd_tax_ratio: 1.5
+    rollback_after_consecutive_non_improving: 2

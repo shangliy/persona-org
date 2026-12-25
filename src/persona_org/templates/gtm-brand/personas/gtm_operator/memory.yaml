@@ -1,0 +1,14 @@
+schema_version: 1
+persona: gtm_operator
+entries:
+  - id: ops-001
+    rule: "Replace adjectives ('revolutionary', 'seamless', 'powerful') with concrete verbs, before/after screenshots/numbers, and specific trade-offs."
+    valid_when:
+      domains: [any]
+      channels: [any]
+    invalidated_if: "Brand kit explicitly specifies an emotional/poetic tagline."
+    evidence_refs:
+      - "teams/gtm-brand/TEAM.yaml"
+    status: active
+    created_at: "2026-01-01T00:00:00Z"
+    last_verified_at: "2026-01-01T00:00:00Z"

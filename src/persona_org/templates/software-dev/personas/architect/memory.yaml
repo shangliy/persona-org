@@ -1,0 +1,25 @@
+schema_version: 1
+persona: architect
+entries:
+  - id: arc-001
+    rule: "Never approve a patch containing silent fallbacks, swallowed exceptions, or untested auth/ACL boundaries."
+    valid_when:
+      domains: [any]
+    invalidated_if: "Explicitly waived with risk sign-off in SPEC.md."
+    evidence_refs:
+      - "teams/software-dev/TEAM.yaml"
+    status: active
+    created_at: "2026-01-01T00:00:00Z"
+    last_verified_at: "2026-01-01T00:00:00Z"
+
+  - id: arc-002
+    rule: "For Python backend services, enforce explicit timeouts and structured error types on all external I/O."
+    valid_when:
+      domains: [any]
+      stacks: [python]
+    invalidated_if: "All I/O is handled by a centrally enforced client wrapper."
+    evidence_refs:
+      - "teams/software-dev/TEAM.yaml"
+    status: active
+    created_at: "2026-01-01T00:00:00Z"
+    last_verified_at: "2026-01-01T00:00:00Z"

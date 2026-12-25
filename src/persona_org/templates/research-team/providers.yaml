@@ -1,0 +1,7 @@
+schema_version: 1
+providers: {}
+persona_bindings:
+  # scout: gemini
+  # advisor: anthropic
+  # referee: openai
+  # builder: claude-cli

@@ -1,0 +1,19 @@
+# Optional provider configuration for `persona-org`.
+# Edit or remove entries as needed; environment variables (OPENAI_API_KEY, ANTHROPIC_API_KEY,
+# GEMINI_API_KEY, DEEPSEEK_API_KEY, OPENROUTER_API_KEY, etc.) are also auto-detected.
+schema_version: 1
+
+providers:
+  # Example custom OpenAI-compatible endpoint (e.g. Ollama / vLLM / SiliconFlow / corporate gateway):
+  # local_qwen:
+  #   kind: openai_compat
+  #   base_url: http://127.0.0.1:11434/v1
+  #   model: qwen2.5:14b
+  #   family: qwen
+  #   require_api_key: false
+
+persona_bindings:
+  # Bind distinct model families to enforce anti-sycophancy heterogeneity:
+  # reviewer: anthropic
+  # professor: openai
+  # phd_student: claude-cli

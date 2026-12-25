@@ -1,0 +1,7 @@
+schema_version: 1
+providers: {}
+persona_bindings:
+  # cold_audience: anthropic
+  # creative_director: openai
+  # creator_writer: claude-cli
+  # trend_scout: gemini

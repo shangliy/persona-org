@@ -1,0 +1,86 @@
+schema_version: 1
+name: code-review
+description: Adversarial 3-persona code review loop (blind_reviewer -> architect -> author) with evidence-gated rebuttals and HITL merge approval.
+
+roster:
+  - author
+  - architect
+  - blind_reviewer
+
+blackboard:
+  state_dirname: .team
+  public_memory_file: .persona_org/public_memory.jsonl
+  public_slots:
+    spec:
+      path: SPEC.md
+      fallback_paths: [DESIGN.md, README.md]
+      format: markdown
+    diff:
+      path: changes.diff
+      fallback_paths: [patch.diff]
+      format: text
+    test_report:
+      path: test_report.txt
+      fallback_paths: [test_report.json]
+      format: text
+    decisions:
+      builtin: decisions
+
+protocols:
+  free_form_debate: false
+  allowed:
+    - HANDOFF
+    - VERDICT
+    - BLIND_REVIEW
+    - EVIDENCE_REBUTTAL
+  rebuttal_requires_changed_slots:
+    - diff
+    - test_report
+  handoff_max_tokens: 2000
+
+human_gates:
+  advisor_verdicts_requiring_confirm:
+    - APPROVE_MERGE
+    - REJECT_DESIGN
+  memory_tiers_requiring_confirm:
+    - T2
+    - T3
+
+circuit_breakers:
+  max_rejected_rounds: 3
+  max_stagnant_rounds: 2
+  on_trip_persona: architect
+
+loop_policy:
+  stop_verdicts:
+    - APPROVE_MERGE
+    - REJECT_DESIGN
+
+task_routes:
+  review_cycle:
+    description: Blind review -> architect triage -> author patch update.
+    steps:
+      - persona: blind_reviewer
+        protocol: BLIND_REVIEW
+      - persona: architect
+        protocol: VERDICT
+      - persona: author
+        protocol: EVIDENCE_REBUTTAL
+
+  blind_review:
+    description: Stateless anonymized diff audit.
+    steps:
+      - persona: blind_reviewer
+        protocol: BLIND_REVIEW
+
+  triage:
+    description: Architect triage of review findings.
+    steps:
+      - persona: architect
+        protocol: VERDICT
+
+  patch:
+    description: Author applies fixes and updates diff/test_report.
+    steps:
+      - persona: author
+        protocol: EVIDENCE_REBUTTAL

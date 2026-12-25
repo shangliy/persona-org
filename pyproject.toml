@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "persona-org"
+version = "0.1.0"
+description = "Declarative multi-agent persona organization with isolated blackboards, anti-sycophancy protocols, HITL gates, and multi-provider adapters."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [
+    {name = "VeriLoop Contributors"}
+]
+keywords = ["multi-agent", "persona", "llm", "mcp", "blackboard", "orchestration", "ai-agents"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+litellm = ["litellm>=1.40"]
+dev = ["pytest>=7.4"]
+
+[project.scripts]
+persona-org = "persona_org.cli:main"
+porg = "persona_org.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+persona_org = [
+    "skills/*",
+    "templates/**/*",
+    "templates/**/**/*",
+    "templates/**/**/**/*",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,551 @@
+"""Task-driven state machine, automated multi-round loop, heterogeneity tracker, HITL gates, and circuit breaker."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+from typing import Any
+
+from .blackboard import BlackboardStore, SlotVerifierRegistry
+from .context import ContextAssembler
+from .memory import MemoryManager, T3CommitHook
+from .project import ProjectRuntime
+from .protocols import ProtocolEngine
+from .spec import (
+    PersonaSpec,
+    TeamSpec,
+    canonical_sha256,
+    discover_teams,
+    load_persona,
+    load_team,
+    normalize_family,
+)
+
+
+DEFAULT_NEGATIVE_VERDICTS = frozenset(
+    {
+        "KILL",
+        "Clear Reject",
+        "Borderline Reject",
+        "REJECT",
+        "REQUEST_CHANGES",
+        "REJECT_DESIGN",
+        "KILL_ANGLE",
+        "SCRAP_CONCEPT",
+        "PASS_NO_TRUST",
+        "DROP_OFF_HIGH",
+        "NEEDS_REWRITE",
+    }
+)
+DEFAULT_POSITIVE_VERDICTS = frozenset(
+    {
+        "GO",
+        "Clear Accept",
+        "Borderline Accept",
+        "READY_TO_SUBMIT",
+        "APPROVE",
+        "APPROVE_MERGE",
+        "LGTM",
+        "READY_TO_PUBLISH",
+        "HIGH_TRUST_SHARE",
+        "HIGH_RETENTION_SHIP",
+        "READY_TO_PRODUCE",
+    }
+)
+
+
+class TaskScheduler:
+    """State-machine orchestrator enforcing task routing, HITL pauses, heterogeneity, and circuit breakers."""
+
+    def __init__(
+        self,
+        work_dir: Path,
+        *,
+        workspace_root: Path | None = None,
+        team_name: str | None = None,
+        project_path: Path | None = None,
+        verifiers: SlotVerifierRegistry | None = None,
+        t3_sink_path: Path | None = None,
+        t3_commit_hook: T3CommitHook | None = None,
+        strict_skills: bool = False,
+    ) -> None:
+        self.work_dir = Path(work_dir).resolve()
+        self.workspace_root = (workspace_root or self.work_dir).resolve()
+        self.project: ProjectRuntime | None = None
+        cand_proj = Path(project_path) if project_path else (self.work_dir / "PROJECT.yaml")
+        if cand_proj.is_file():
+            self.project = ProjectRuntime(cand_proj)
+            if not team_name:
+                team_name = self.project.spec.team
+        self.personas: dict[str, PersonaSpec] = {}
+        for pfile in sorted((self.workspace_root / "personas").glob("*/PERSONA.md")):
+            spec = load_persona(
+                pfile,
+                workspace_root=self.workspace_root,
+                strict_skills=strict_skills,
+            )
+            self.personas[spec.name] = spec
+
+        chosen_team = team_name
+        if not chosen_team:
+            teams = discover_teams(self.workspace_root)
+            if not teams:
+                raise ValueError(f"No teams/*/TEAM.yaml found under {self.workspace_root}")
+            chosen_team = teams[0]
+
+        self.team: TeamSpec = load_team(
+            self.workspace_root / "teams" / chosen_team / "TEAM.yaml",
+            personas=self.personas,
+        )
+        self.bb = BlackboardStore(
+            self.work_dir,
+            workspace_root=self.workspace_root,
+            state_dirname=str(self.team.blackboard.get("state_dirname") or ".team"),
+            public_slots=self.team.blackboard.get("public_slots"),
+            verifiers=verifiers,
+        )
+        self.assembler = ContextAssembler(self.team, self.bb)
+        self.protocols = ProtocolEngine(self.team, self.bb)
+        self.memory = MemoryManager(
+            self.team,
+            self.personas,
+            self.bb,
+            t3_sink_path=t3_sink_path,
+            t3_commit_hook=t3_commit_hook,
+        )
+
+    def load_state(self) -> dict[str, Any]:
+        if not self.bb.state_path.exists():
+            return {
+                "schema_version": 1,
+                "team": self.team.name,
+                "work_dir": str(self.work_dir),
+                "workspace_root": str(self.workspace_root),
+                "status": "IDLE",
+                "active_route": None,
+                "rejected_rounds": 0,
+                "stagnant_rounds": 0,
+                "pending_decision_id": None,
+                "pending_run_id": None,
+                "last_model_by_persona": {},
+                "updated_at": None,
+            }
+        return json.loads(self.bb.state_path.read_text(encoding="utf-8"))
+
+    def _save_state(self, state: dict[str, Any]) -> dict[str, Any]:
+        self.bb.ensure_dirs(self.team.roster)
+        state["updated_at"] = datetime.now(timezone.utc).isoformat()
+        self.bb.state_path.write_text(
+            json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        return state
+
+    def _resolve_persona_and_protocol(
+        self,
+        task_route: str,
+        persona_name: str | None,
+        protocol: str | None,
+    ) -> tuple[PersonaSpec, str]:
+        if task_route not in self.team.task_routes:
+            raise ValueError(
+                f"Unknown task_route {task_route!r} (valid: {sorted(self.team.task_routes)})"
+            )
+        steps = self.team.task_routes[task_route]["steps"]
+        chosen_step = None
+        if persona_name is None:
+            for st in steps:
+                opt_slot = st.get("optional_if_present")
+                if opt_slot and self.bb.resolve_public_slot(opt_slot) is not None:
+                    continue
+                chosen_step = st
+                break
+            chosen_step = chosen_step or steps[-1]
+            persona_name = chosen_step["persona"]
+        else:
+            chosen_step = next((s for s in steps if s["persona"] == persona_name), steps[0])
+
+        if persona_name not in self.personas:
+            raise ValueError(f"Unknown persona: {persona_name!r}")
+        spec = self.personas[persona_name]
+        chosen_protocol = protocol or chosen_step["protocol"]
+        return spec, chosen_protocol
+
+    def _disallowed_families(self, persona: PersonaSpec, state: dict[str, Any]) -> list[str]:
+        last_models = state.get("last_model_by_persona") or {}
+        excluded: list[str] = []
+        for other in persona.model_policy.get("distinct_family_from") or []:
+            fam = last_models.get(other)
+            if fam:
+                nf = normalize_family(fam)
+                if nf not in excluded:
+                    excluded.append(nf)
+        return excluded
+
+    def prepare_step(
+        self,
+        task_route: str,
+        *,
+        task_prompt: str,
+        persona_name: str | None = None,
+        protocol: str | None = None,
+        domain: str = "general",
+        context_tags: dict[str, str] | None = None,
+        requested_slots: list[str] | None = None,
+        require_confirmed_goal: bool = False,
+    ) -> dict[str, Any]:
+        """Validate state guards, project budget/goal gates, heterogeneity, and seal context_bundle."""
+        state = self.load_state()
+        spec, chosen_protocol = self._resolve_persona_and_protocol(
+            task_route, persona_name, protocol
+        )
+
+        if self.project is not None:
+            self.project.reload()
+            self.project.check_budget()
+            if require_confirmed_goal:
+                self.project.require_confirmed_goal()
+
+        if state["status"] == "AWAITING_HUMAN_DECISION":
+            raise RuntimeError(
+                f"Workdir is paused at AWAITING_HUMAN_DECISION ({state['pending_decision_id']}). "
+                "Resolve via `persona-org decide` before continuing."
+            )
+        trip_persona = self.team.circuit_breakers["on_trip_persona"]
+        if (
+            state["status"] == "CIRCUIT_BROKEN_PIVOT_REQUIRED"
+            and spec.name != trip_persona
+        ):
+            raise RuntimeError(
+                f"Circuit breaker tripped ({state['rejected_rounds']} rejected rounds). "
+                f"Only `{trip_persona}` may run to authorize a pivot."
+            )
+
+        # Note: EVIDENCE_REBUTTAL digest change is strictly enforced at ingest_response()
+        # (via protocols.validate_response -> check_rebuttal_evidence) so write-capable
+        # builder/student agents (e.g. CLIAgentProvider or SubagentBridge) can actually
+        # modify workspace artifacts during their turn before rebuttal ingestion is gated.
+
+        merged_tags = dict(self.project.spec.tags) if self.project is not None else {}
+        merged_tags.update(context_tags or {})
+        eff_domain = domain if domain != "general" else (self.project.spec.domain if self.project is not None else domain)
+
+        disallowed = self._disallowed_families(spec, state)
+        bundle = self.assembler.compile(
+            spec,
+            task_route=task_route,
+            task_prompt=task_prompt,
+            domain=eff_domain,
+            context_tags=merged_tags,
+            requested_slots=requested_slots,
+            disallowed_families=disallowed,
+        )
+        bundle_path = self.bb.bundles_dir / bundle["run_id"] / "context_bundle.json"
+        bundle_with_proto = {**bundle, "protocol": chosen_protocol}
+        bundle_path.write_text(
+            json.dumps(bundle_with_proto, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        state["active_route"] = task_route
+        state["pending_run_id"] = bundle["run_id"]
+        state["status"] = "RUNNING"
+        self._save_state(state)
+        return bundle_with_proto
+
+    def ingest_response(
+        self,
+        run_id: str,
+        response: dict[str, Any],
+        *,
+        model_family: str,
+        protocol: str | None = None,
+        provider_name: str | None = None,
+        model_id: str | None = None,
+        isolation_mode: str | None = None,
+        usage: dict[str, Any] | None = None,
+        cost_usd: float | None = None,
+        heterogeneity_waiver_reason: str | None = None,
+    ) -> dict[str, Any]:
+        """Verify bundle integrity, enforce model heterogeneity, record decision, and transition state."""
+        bpath = self.bb.bundles_dir / run_id / "context_bundle.json"
+        if not bpath.is_file():
+            raise ValueError(f"Unknown run_id bundle: {run_id!r}")
+        raw = json.loads(bpath.read_text(encoding="utf-8"))
+        recorded_sha = raw.get("bundle_sha256")
+        core = {
+            k: v
+            for k, v in raw.items()
+            if k not in ("bundle_sha256", "created_at", "protocol")
+        }
+        if canonical_sha256(core) != recorded_sha:
+            raise ValueError(f"Tampered context_bundle.json for {run_id}")
+
+        persona = self.personas[raw["persona"]]
+        eligible = raw["model_policy"]["eligible_families"]
+        disallowed = set(raw["model_policy"].get("disallowed_families") or ())
+        norm_fam = normalize_family(model_family, model=model_id)
+
+        if norm_fam in disallowed and not str(heterogeneity_waiver_reason or "").strip():
+            raise ValueError(
+                f"Model family {norm_fam!r} (from {model_family!r}) violates distinct_family_from "
+                f"for {persona.name!r} (disallowed: {sorted(disallowed)})"
+            )
+        if "any" not in eligible:
+            eligible_norm = {normalize_family(f) for f in eligible}
+            if norm_fam not in eligible_norm:
+                raise ValueError(
+                    f"Model family {norm_fam!r} (from {model_family!r}) not in allowed_families "
+                    f"for {persona.name!r} (eligible: {eligible})"
+                )
+
+        chosen_protocol = protocol or raw.get("protocol") or "HANDOFF"
+        decision = self.protocols.record_decision(
+            raw,
+            persona,
+            chosen_protocol,
+            response,
+            model_family=norm_fam,
+            provider_name=provider_name or model_family,
+            model_id=model_id,
+            isolation_mode=isolation_mode,
+            heterogeneity_waiver_reason=heterogeneity_waiver_reason,
+        )
+
+        state = self.load_state()
+        state.setdefault("last_model_by_persona", {})[persona.name] = norm_fam
+        state["pending_run_id"] = None
+
+        neg_verdicts = set(
+            self.team.circuit_breakers.get("negative_verdicts") or DEFAULT_NEGATIVE_VERDICTS
+        )
+        pos_verdicts = set(
+            self.team.circuit_breakers.get("positive_verdicts") or DEFAULT_POSITIVE_VERDICTS
+        )
+
+        verdict = decision["verdict"]
+        if verdict in neg_verdicts:
+            state["rejected_rounds"] = int(state.get("rejected_rounds") or 0) + 1
+        elif verdict in pos_verdicts:
+            state["rejected_rounds"] = 0
+
+        if verdict == "ESCALATE_ADVISOR":
+            state["stagnant_rounds"] = int(state.get("stagnant_rounds") or 0) + 1
+
+        max_rej = int(self.team.circuit_breakers["max_rejected_rounds"])
+        if decision["requires_human_confirm"]:
+            state["status"] = "AWAITING_HUMAN_DECISION"
+            state["pending_decision_id"] = decision["decision_id"]
+        elif state["rejected_rounds"] >= max_rej:
+            state["status"] = "CIRCUIT_BROKEN_PIVOT_REQUIRED"
+            state["pending_decision_id"] = None
+        else:
+            state["status"] = "IDLE"
+            state["pending_decision_id"] = None
+
+        self._save_state(state)
+        if self.project is not None:
+            u = usage or {}
+            est_in = int(u.get("input_tokens") or raw.get("estimated_tokens") or 0)
+            est_out = int(
+                u.get("output_tokens")
+                or max(1, (len(json.dumps(response, ensure_ascii=False)) + 3) // 4)
+            )
+            self.project.record_spend(
+                run_id=run_id,
+                persona=persona.name,
+                provider=provider_name or norm_fam,
+                cost_usd=float(cost_usd or 0.0),
+                input_tokens=est_in,
+                cached_tokens=int(u.get("cached_tokens") or 0),
+                output_tokens=est_out,
+                reasoning_tokens=int(u.get("reasoning_tokens") or 0),
+                orchestrator_tokens=int(u.get("orchestrator_tokens") or 0),
+                critic_tokens=int(u.get("critic_tokens") or 0),
+                retry_tokens=int(u.get("retry_tokens") or 0),
+                wall_clock_sec=float(u.get("wall_clock_sec") or 0.0),
+                category=str(u.get("category") or "offline_rsi_search"),
+            )
+            # If the persona emitted a goal confirmation verdict, record it automatically
+            if verdict in ("GOAL_CONFIRMED", "GOAL_REVISE", "GOAL_REJECTED"):
+                self.project.record_goal_confirmation(
+                    persona=persona.name,
+                    verdict=verdict,
+                    decision_id=decision["decision_id"],
+                    revised_criteria=response.get("revised_acceptance_criteria"),
+                    notes=str(response.get("rationale") or response.get("notes") or ""),
+                )
+        return {"bundle": raw, "decision": decision, "state": state}
+
+    def resolve_human_decision(
+        self,
+        decision_id: str,
+        *,
+        action: str,
+        reason: str = "",
+        actor: str = "human",
+    ) -> dict[str, Any]:
+        res = self.protocols.record_human_resolution(
+            decision_id, action=action, reason=reason, actor=actor
+        )
+        state = self.load_state()
+        if state.get("pending_decision_id") == decision_id:
+            state["pending_decision_id"] = None
+            state["status"] = "IDLE"
+            if action == "override":
+                state["rejected_rounds"] = 0
+            self._save_state(state)
+        return {"resolution": res, "state": state}
+
+    def run_step(
+        self,
+        task_route: str,
+        *,
+        provider: Any,
+        task_prompt: str,
+        persona_name: str | None = None,
+        protocol: str | None = None,
+        domain: str = "general",
+        context_tags: dict[str, str] | None = None,
+        requested_slots: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Compile isolated bundle, execute via provider adapter, and ingest if completed."""
+        bundle = self.prepare_step(
+            task_route,
+            task_prompt=task_prompt,
+            persona_name=persona_name,
+            protocol=protocol,
+            domain=domain,
+            context_tags=context_tags,
+            requested_slots=requested_slots,
+        )
+        prompt_path = Path(bundle["prompt_path"])
+        run_out = provider.run(bundle, prompt_path)
+        if run_out.get("status") == "COMPLETED":
+            ingested = self.ingest_response(
+                bundle["run_id"],
+                run_out["response"],
+                model_family=run_out["model_family"],
+                protocol=bundle["protocol"],
+                provider_name=run_out.get("provider"),
+                model_id=run_out.get("model_id"),
+                isolation_mode=run_out.get("isolation_mode"),
+                usage=run_out.get("usage"),
+                cost_usd=run_out.get("cost_usd"),
+            )
+            return {"status": "COMPLETED", **ingested}
+        return {"status": run_out.get("status", "PENDING"), "bundle": bundle, "dispatch": run_out}
+
+    def run_loop(
+        self,
+        task_route: str,
+        *,
+        provider_resolver: Any,
+        task_prompt: str,
+        max_rounds: int = 3,
+        domain: str = "general",
+        context_tags: dict[str, str] | None = None,
+        stop_verdicts: set[str] | None = None,
+    ) -> dict[str, Any]:
+        """Execute a multi-step task_route cyclically across personas until stop verdict, HITL pause, or max_rounds."""
+        if task_route not in self.team.task_routes:
+            raise ValueError(
+                f"Unknown task_route {task_route!r} (valid: {sorted(self.team.task_routes)})"
+            )
+        steps = self.team.task_routes[task_route]["steps"]
+        terminal = (
+            set(stop_verdicts)
+            if stop_verdicts is not None
+            else set(
+                self.team.loop_policy.get("stop_verdicts")
+                or ("READY_TO_SUBMIT", "Clear Accept", "APPROVE", "GO", "KILL")
+            )
+        )
+        history: list[dict[str, Any]] = []
+        stop_reason = "MAX_ROUNDS_REACHED"
+
+        for rnd in range(1, max_rounds + 1):
+            for st in steps:
+                opt_slot = st.get("optional_if_present")
+                if opt_slot and self.bb.resolve_public_slot(opt_slot) is not None:
+                    continue
+                pname = st["persona"]
+                proto = st["protocol"]
+                state = self.load_state()
+                if state["status"] in ("AWAITING_HUMAN_DECISION", "CIRCUIT_BROKEN_PIVOT_REQUIRED"):
+                    stop_reason = state["status"]
+                    return {
+                        "status": stop_reason,
+                        "rounds_executed": rnd,
+                        "steps_executed": len(history),
+                        "history": history,
+                        "state": state,
+                    }
+
+                spec = self.personas[pname]
+                disallowed = self._disallowed_families(spec, state)
+                provider = (
+                    provider_resolver(spec, disallowed)
+                    if callable(provider_resolver)
+                    else provider_resolver
+                )
+                step_prompt = (
+                    f"[Round {rnd}/{max_rounds} | Step: {pname} ({proto})]\n"
+                    f"{task_prompt}"
+                )
+                out = self.run_step(
+                    task_route,
+                    provider=provider,
+                    task_prompt=step_prompt,
+                    persona_name=pname,
+                    protocol=proto,
+                    domain=domain,
+                    context_tags=context_tags,
+                )
+                history.append(
+                    {
+                        "round": rnd,
+                        "persona": pname,
+                        "protocol": proto,
+                        "status": out["status"],
+                        "verdict": (out.get("decision") or {}).get("verdict"),
+                        "decision_id": (out.get("decision") or {}).get("decision_id"),
+                        "run_id": out["bundle"]["run_id"],
+                    }
+                )
+                if out["status"] != "COMPLETED":
+                    stop_reason = out["status"]
+                    return {
+                        "status": stop_reason,
+                        "rounds_executed": rnd,
+                        "steps_executed": len(history),
+                        "history": history,
+                        "state": self.load_state(),
+                    }
+                verdict = out["decision"]["verdict"]
+                new_state = out["state"]
+                if new_state["status"] in ("AWAITING_HUMAN_DECISION", "CIRCUIT_BROKEN_PIVOT_REQUIRED"):
+                    stop_reason = new_state["status"]
+                    return {
+                        "status": stop_reason,
+                        "rounds_executed": rnd,
+                        "steps_executed": len(history),
+                        "history": history,
+                        "state": new_state,
+                    }
+                if verdict in terminal:
+                    stop_reason = f"STOP_VERDICT:{verdict}"
+                    return {
+                        "status": stop_reason,
+                        "rounds_executed": rnd,
+                        "steps_executed": len(history),
+                        "history": history,
+                        "state": new_state,
+                    }
+
+        return {
+            "status": stop_reason,
+            "rounds_executed": max_rounds,
+            "steps_executed": len(history),
+            "history": history,
+            "state": self.load_state(),
+        }

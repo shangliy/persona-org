@@ -1,0 +1,7 @@
+schema_version: 1
+providers: {}
+persona_bindings:
+  # blind_reviewer: anthropic
+  # architect: openai
+  # engineer: claude-cli
+  # qa_scout: gemini

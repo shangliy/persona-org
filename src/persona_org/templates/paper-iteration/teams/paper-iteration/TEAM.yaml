@@ -1,0 +1,87 @@
+schema_version: 1
+name: paper-iteration
+description: Alternating 3-persona paper refinement loop (reviewer -> professor -> phd_student) with blind anonymization, evidence-gated rebuttals, and HITL submission sign-off.
+
+roster:
+  - phd_student
+  - professor
+  - reviewer
+
+blackboard:
+  state_dirname: .team
+  public_memory_file: .persona_org/public_memory.jsonl
+  public_slots:
+    manuscript:
+      path: paper/main.tex
+      fallback_paths: [main.tex, manuscript.md, paper.md]
+      format: markdown
+    experiment_report:
+      glob: out/*report*.txt
+      fallback_paths: [results.md, experiment_report.txt]
+      format: text
+    handoff:
+      glob: HANDOFF*.md
+      format: markdown
+    decisions:
+      builtin: decisions
+
+protocols:
+  free_form_debate: false
+  allowed:
+    - HANDOFF
+    - VERDICT
+    - BLIND_REVIEW
+    - EVIDENCE_REBUTTAL
+  rebuttal_requires_changed_slots:
+    - manuscript
+    - experiment_report
+  handoff_max_tokens: 2500
+
+human_gates:
+  advisor_verdicts_requiring_confirm:
+    - READY_TO_SUBMIT
+    - KILL
+    - RUN_EXPERIMENT
+  memory_tiers_requiring_confirm:
+    - T2
+    - T3
+
+circuit_breakers:
+  max_rejected_rounds: 4
+  max_stagnant_rounds: 2
+  on_trip_persona: professor
+
+loop_policy:
+  stop_verdicts:
+    - READY_TO_SUBMIT
+    - KILL
+
+task_routes:
+  paper_iteration:
+    description: Alternating cycle of blind reviewer -> professor triage -> phd_student revision.
+    topology: alternating_3_persona
+    steps:
+      - persona: reviewer
+        protocol: BLIND_REVIEW
+      - persona: professor
+        protocol: VERDICT
+      - persona: phd_student
+        protocol: EVIDENCE_REBUTTAL
+
+  blind_review:
+    description: Stateless anonymized peer review of the current manuscript.
+    steps:
+      - persona: reviewer
+        protocol: BLIND_REVIEW
+
+  professor_triage:
+    description: Professor reviews reviewer critique against raw logs and issues REVISION_PLAN.
+    steps:
+      - persona: professor
+        protocol: VERDICT
+
+  student_revise:
+    description: PhD student applies professor's REVISION_PLAN and updates the manuscript.
+    steps:
+      - persona: phd_student
+        protocol: EVIDENCE_REBUTTAL

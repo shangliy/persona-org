@@ -1,0 +1,101 @@
+schema_version: 1
+name: content-creator
+description: 4-persona content creation studio (cold_audience -> creative_director -> creator_writer + trend_scout) optimizing hooks, retention, originality, and creator voice.
+
+roster:
+  - creative_director
+  - creator_writer
+  - cold_audience
+  - trend_scout
+
+blackboard:
+  state_dirname: .team
+  public_memory_file: .persona_org/public_memory.jsonl
+  public_slots:
+    brand_kit:
+      scope: workspace
+      path: brand_kit.md
+      fallback_paths: [VOICE.md, STYLE_GUIDE.md]
+      format: markdown
+    public_memory:
+      scope: workspace
+      path: .persona_org/public_memory.jsonl
+      format: jsonl
+    creative_brief:
+      path: creative_brief.md
+      fallback_paths: [brief.md, concept.md]
+      format: markdown
+    script:
+      path: script.md
+      fallback_paths: [draft.md, episode.md, newsletter.md]
+      format: markdown
+    analytics:
+      path: analytics.md
+      fallback_paths: [retention.json, metrics.json]
+      format: text
+    decisions:
+      builtin: decisions
+
+protocols:
+  free_form_debate: false
+  allowed:
+    - HANDOFF
+    - VERDICT
+    - BLIND_REVIEW
+    - EVIDENCE_REBUTTAL
+  rebuttal_requires_changed_slots:
+    - script
+  handoff_max_tokens: 2000
+
+human_gates:
+  advisor_verdicts_requiring_confirm:
+    - READY_TO_PRODUCE
+    - SCRAP_CONCEPT
+  memory_tiers_requiring_confirm:
+    - T2
+    - T3
+
+circuit_breakers:
+  max_rejected_rounds: 3
+  max_stagnant_rounds: 2
+  on_trip_persona: creative_director
+
+loop_policy:
+  stop_verdicts:
+    - READY_TO_PRODUCE
+    - SCRAP_CONCEPT
+
+task_routes:
+  creator_cycle:
+    description: Alternating cycle of cold_audience test -> creative_director triage -> creator_writer script revision.
+    steps:
+      - persona: cold_audience
+        protocol: BLIND_REVIEW
+      - persona: creative_director
+        protocol: VERDICT
+      - persona: creator_writer
+        protocol: EVIDENCE_REBUTTAL
+
+  cold_audience_test:
+    description: Stateless anonymized first-time viewer/reader hook & retention test.
+    steps:
+      - persona: cold_audience
+        protocol: BLIND_REVIEW
+
+  director_triage:
+    description: Creative director triages cold audience critique against voice and brief.
+    steps:
+      - persona: creative_director
+        protocol: VERDICT
+
+  revise_script:
+    description: Creator/writer revises script.md to address pacing/hook issues.
+    steps:
+      - persona: creator_writer
+        protocol: EVIDENCE_REBUTTAL
+
+  trend_brief:
+    description: Trend scout compresses retention analytics and hook patterns.
+    steps:
+      - persona: trend_scout
+        protocol: HANDOFF

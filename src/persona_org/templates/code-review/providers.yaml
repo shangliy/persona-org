@@ -1,0 +1,6 @@
+schema_version: 1
+providers: {}
+persona_bindings:
+  # blind_reviewer: anthropic
+  # architect: openai
+  # author: claude-cli
