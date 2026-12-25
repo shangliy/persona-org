@@ -42,7 +42,15 @@ porg board                 # snapshot in terminal
 porg board --watch         # live auto-refresh in terminal
 porg board --web           # local Looseleaf Paper-and-Ink Kanban at http://127.0.0.1:8765
 
-# 3. Concrete People (`person = new Persona()`) + Cross-Host Skills (`equip` / `graduate`)
+# 3. Org-as-Code (`org.py`): Freedom + Standards + Pareto Optimization
+porg synth "Write a SIGIR paper on verifiable retrieval" --compile-dir ./my-paper
+porg compile ./org.py --dest ./my-paper            # safe AST compiler (zero exec(), fail-closed isolation/heterogeneity checks)
+porg decompile                                     # export any project as a clean 25-line org.py
+porg orgs diagnose                                 # trace-driven fault attribution suggesting surgical org.py mutations
+porg orgs record --org-id sigir-v1 --score 0.92    # archive into ~/.persona-org/orgs Pareto frontier
+porg orgs frontier                                 # inspect Pareto-optimal org.py blueprints
+
+# 4. Concrete People (`person = new Persona()`) + Cross-Host Skills (`equip` / `graduate`)
 porg skills                                     # discover skills across project, ~/.persona-org, ~/.agents, ~/.claude, ~/.codex
 porg people create prof_zhang --persona professor --name "Prof. Zhang" --skill paper-craft --mount ~/Documents/SecondBrain/kb/cards
 porg people equip prof_zhang de-ai-polish       # equip extra skill (auto Progressive Disclosure at runtime!)

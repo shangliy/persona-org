@@ -41,6 +41,40 @@ porg board           # Instant terminal snapshot
 
 ---
 
+## Org-as-Code (`org.py`): Freedom + Standards + Trace-Driven Optimization
+
+Instead of locking teams into static YAML files or letting agents chat without guardrails, `persona-org` lets any LLM or engineer express a custom organization in **~25 lines of clean, safely AST-compiled Python (`org.py`)** (zero `exec()`/`eval()`):
+
+```python
+project = Project("Write a SIGIR paper on verifiable retrieval", budget_usd=20.0)
+
+builder = Person.use("student_alex", Persona.phd_student, write=True, skills=["paper-craft", "pub-figures"])
+critic  = Person.use("rev_strict",   Persona.reviewer,    blind=True, distinct_from=[builder], validators=["evidence_anchor_required"])
+advisor = Person.use("prof_zhang",   Persona.professor,   distinct_from=[builder])
+
+manuscript = Slot("manuscript", "paper/main.tex",      write=[builder], read=[advisor, critic])
+eval_logs  = Slot("eval_logs",  "out/eval_report.txt", write=[builder], read=[advisor], blind_hidden=True)
+
+workflow = Loop(name="main_cycle", max_rounds=3, human_gate=["READY_TO_SUBMIT"], steps=[
+    critic.blind_review(reads=[manuscript]),
+    advisor.verdict(reads=[manuscript, eval_logs, "decisions"]),
+    builder.evidence_rebuttal(reads=[manuscript, eval_logs, "decisions"], must_modify=[manuscript]),
+])
+```
+
+```bash
+# 1. Auto-synthesize a statically-verified minimal org.py recruiting your top calibrated global People + Skills:
+porg synth "Write a SIGIR paper on verifiable retrieval" --compile-dir ./sigir-rag
+
+# 2. Or edit org.py freely and compile with fail-closed isolation/heterogeneity/rebuttal checks:
+porg compile ./sigir-rag/org.py --dest ./sigir-rag --force
+
+# 3. Diagnose trace bottlenecks and archive Pareto-optimal blueprints into ~/.persona-org/orgs:
+porg --workspace ./sigir-rag orgs diagnose
+porg --workspace ./sigir-rag orgs record --org-id sigir-rag-v1 --score 0.91
+porg orgs frontier
+```
+
 ## Four-Layer Organization Architecture (`Person = new Persona()`)
 
 ```text

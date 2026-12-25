@@ -32,6 +32,8 @@ from .dx import (
     start_project,
 )
 from .mcp_server import PersonaMCPServer
+from .org_dsl import compile_org_source, decompile_project_to_org_py
+from .org_synth import OrgArchive, diagnose_project_org, synthesize_org
 from .people import PeopleRegistry, VALID_CARD_KINDS
 from .project import ProjectRuntime, load_project
 from .providers import DryRunProvider, ProviderRegistry
@@ -111,6 +113,39 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_next = sub.add_parser("next", help="Deterministic state-machine guide telling coding agents/users the exact next step")
     p_next.add_argument("--work-dir", type=Path, default=None)
+
+    # --- Org-as-Code DSL (`org.py`) compiler, synthesizer, and Pareto Org Archive ---
+    p_syn = sub.add_parser("synth", help='Synthesize a statically verified minimal `org.py` from an idea (recruiting top global People + Skills)')
+    p_syn.add_argument("idea", help="Plain-language project idea")
+    p_syn.add_argument("--domain", default=None)
+    p_syn.add_argument("--budget", type=float, default=25.0)
+    p_syn.add_argument("--out", type=Path, default=None, help="Optional path to write synthesized org.py")
+    p_syn.add_argument("--compile-dir", type=Path, default=None, help="Immediately compile synthesized org.py into target project directory")
+    p_syn.add_argument("--people-scope", choices=("global", "local"), default="global")
+    p_syn.add_argument("--force", action="store_true")
+
+    p_cmp = sub.add_parser("compile", help="Safely AST-compile an `org.py` program into PROJECT.yaml + TEAM.yaml + PERSONA.md + BOARD.md")
+    p_cmp.add_argument("org_file", type=Path, help="Path to org.py OrgDSL file")
+    p_cmp.add_argument("--dest", type=Path, default=None, help="Target project directory (defaults to org_file parent)")
+    p_cmp.add_argument("--people-scope", choices=("global", "local"), default="global")
+    p_cmp.add_argument("--force", action="store_true")
+
+    p_dec_org = sub.add_parser("decompile", help="Decompile an existing project into a clean 25-line `org.py` OrgDSL program")
+    p_dec_org.add_argument("--out", type=Path, default=None, help="Optional file path to write decompiled org.py")
+
+    p_orgs = sub.add_parser("orgs", help="Manage the Global Org Pareto Archive (~/.persona-org/orgs) & trace-driven diagnosis")
+    orgs_sub = p_orgs.add_subparsers(dest="orgs_action", required=True)
+    orgs_ls = orgs_sub.add_parser("list", help="List archived org.py blueprints")
+    orgs_ls.add_argument("--domain", default=None)
+    orgs_fr = orgs_sub.add_parser("frontier", help="Show non-dominated Pareto-optimal org.py blueprints (score vs cost vs roles)")
+    orgs_fr.add_argument("--domain", default=None)
+    orgs_rec = orgs_sub.add_parser("record", help="Archive the current project's org.py with its empirical score and spend")
+    orgs_rec.add_argument("--org-id", required=True)
+    orgs_rec.add_argument("--score", type=float, required=True)
+    orgs_rec.add_argument("--org-file", type=Path, default=None, help="Path to org.py (auto-decompiles current workspace if omitted)")
+    orgs_rec.add_argument("--cost-usd", type=float, default=None)
+    orgs_rec.add_argument("--notes", default="")
+    orgs_sub.add_parser("diagnose", help="Trace-driven fault attribution recommending surgical mutations to current org.py")
 
     p_board = sub.add_parser("board", help="Live project status board (terminal summary, --watch live refresh, --web Kanban UI, or --write-md)")
     p_board.add_argument("--work-dir", type=Path, default=None)
@@ -429,6 +464,90 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.action == "templates":
             return _emit({"templates": describe_templates()})
+
+        if args.action == "synth":
+            ws_syn, _ = resolve_workspace_and_workdir(args.workspace, None)
+            has_ws = (ws_syn / "PROJECT.yaml").is_file() or (ws_syn / "teams").is_dir() or (ws_syn / "skills").is_dir()
+            res = synthesize_org(
+                args.idea,
+                workspace_root=(ws_syn if has_ws else None),
+                domain=args.domain,
+                budget_usd=args.budget,
+            )
+            if args.out:
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                args.out.write_text(res["org_py"], encoding="utf-8")
+                res["written_to"] = str(args.out.resolve())
+            if args.compile_dir:
+                res["compiled"] = compile_org_source(
+                    res["org_py"],
+                    args.compile_dir,
+                    people_scope=args.people_scope,
+                    force=args.force,
+                )
+            if args.as_json:
+                return _emit(res)
+            print(res["org_py"], end="")
+            if res.get("compiled"):
+                print(f"\nCompiled to: {res['compiled']['project_dir']} (BOARD.md ready)")
+            return 0
+
+        if args.action == "compile":
+            src = args.org_file.read_text(encoding="utf-8")
+            dest = args.dest or args.org_file.resolve().parent
+            res = compile_org_source(
+                src,
+                dest,
+                people_scope=args.people_scope,
+                force=args.force,
+            )
+            return _emit(res, pretty_kind="compile", as_json=args.as_json)
+
+        if args.action == "decompile":
+            ws_d, _ = resolve_workspace_and_workdir(args.workspace, None)
+            src = decompile_project_to_org_py(ws_d, team_name=args.team)
+            if args.out:
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                args.out.write_text(src, encoding="utf-8")
+            if args.as_json:
+                return _emit({"workspace": str(ws_d), "org_py": src, "out": str(args.out) if args.out else None})
+            print(src, end="")
+            return 0
+
+        if args.action == "orgs":
+            arc = OrgArchive()
+            if args.orgs_action == "list":
+                rows = arc.list_all(domain=args.domain)
+                return _emit({"blueprints": rows, "count": len(rows)})
+            if args.orgs_action == "frontier":
+                rows = arc.pareto_frontier(domain=args.domain)
+                return _emit({"frontier": rows, "count": len(rows)})
+            ws_o, wd_o = resolve_workspace_and_workdir(args.workspace, None)
+            sched_o = TaskScheduler(wd_o, workspace_root=ws_o, team_name=args.team)
+            if args.orgs_action == "diagnose":
+                return _emit(diagnose_project_org(sched_o))
+            if args.orgs_action == "record":
+                org_src = (
+                    args.org_file.read_text(encoding="utf-8")
+                    if args.org_file
+                    else (
+                        (ws_o / "org.py").read_text(encoding="utf-8")
+                        if (ws_o / "org.py").is_file()
+                        else decompile_project_to_org_py(ws_o, team_name=args.team)
+                    )
+                )
+                bsum = sched_o.project.budget_summary() if sched_o.project else {"spent_usd": 0.0, "spent_tokens": 0}
+                cost = float(args.cost_usd) if args.cost_usd is not None else float(bsum["spent_usd"])
+                return _emit(
+                    arc.record(
+                        org_id=args.org_id,
+                        org_py_source=org_src,
+                        score=args.score,
+                        cost_usd=cost,
+                        tokens=int(bsum["spent_tokens"]),
+                        notes=args.notes,
+                    )
+                )
 
         if args.action == "skills":
             ws_sk, _ = resolve_workspace_and_workdir(args.workspace, None)

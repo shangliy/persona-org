@@ -882,6 +882,17 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
             f"  Active assignments: {json.dumps(payload['assignments'], ensure_ascii=False)}"
         )
 
+    if kind == "compile":
+        lines = [
+            f"Compiled org.py -> `{payload['project_id']}` ({payload['team']})",
+            f"  Location:      {payload['project_dir']}",
+            f"  Reused People: {', '.join(payload.get('reused_people') or []) or '(none)'}",
+            f"  New People:    {', '.join(payload.get('created_people') or []) or '(none)'}",
+            f"  Slots:         {', '.join(payload.get('slots') or []) or '(none)'}",
+            f"  Live Board:    {payload['board_path']}",
+        ]
+        return "\n".join(lines)
+
     if kind == "next":
         lines = [f"Next Action -> {payload['action']}"]
         if payload.get("persona"):

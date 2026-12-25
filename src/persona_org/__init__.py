@@ -41,6 +41,19 @@ from .dx import (
 )
 from .mcp_server import PersonaMCPServer
 from .memory import MemoryManager
+from .org_dsl import (
+    CompiledOrgIR,
+    OrgDSLCompileError,
+    compile_org_source,
+    decompile_project_to_org_py,
+    parse_org_dsl,
+)
+from .org_synth import (
+    OrgArchive,
+    default_org_archive_dir,
+    diagnose_project_org,
+    synthesize_org,
+)
 from .people import (
     PeopleRegistry,
     PersonCard,
@@ -117,6 +130,7 @@ __all__ = [
     "BudgetExceededError",
     "CLIAgentProvider",
     "CallableProvider",
+    "CompiledOrgIR",
     "ContextAssembler",
     "ContextBudgetExceeded",
     "DEFAULT_PRICING_PER_1M",
@@ -131,6 +145,8 @@ __all__ = [
     "MAX_PERSONA_BODY_BYTES",
     "MemoryManager",
     "OpenAICompatibleProvider",
+    "OrgArchive",
+    "OrgDSLCompileError",
     "OvernightDaemon",
     "ParetoArchive",
     "PeopleRegistry",
@@ -162,13 +178,17 @@ __all__ = [
     "check_answer_guard",
     "collect_board_data",
     "collect_inbox",
+    "compile_org_source",
     "compute_cost_usd",
     "compute_cost_usd_with_provenance",
     "compute_next_action",
     "create_split_manifest",
+    "decompile_project_to_org_py",
     "default_global_people_dir",
+    "default_org_archive_dir",
     "default_org_skills_dir",
     "describe_templates",
+    "diagnose_project_org",
     "discover_skills",
     "discover_teams",
     "estimate_tokens",
@@ -190,6 +210,7 @@ __all__ = [
     "parse_anthropic_usage",
     "parse_gemini_usage",
     "parse_openai_usage",
+    "parse_org_dsl",
     "quick_new_project",
     "render_board_html",
     "render_board_markdown",
@@ -204,6 +225,7 @@ __all__ = [
     "select_skills_progressive",
     "serve_board_web",
     "start_project",
+    "synthesize_org",
     "validate_organization",
     "verify_split_manifest",
     "watch_board_terminal",

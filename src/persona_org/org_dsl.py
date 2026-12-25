@@ -1,0 +1,941 @@
+"""Safe AST-based Org-as-Code DSL compiler (`org.py` -> validated PROJECT.yaml + TEAM.yaml + PERSONA.md + zero-copy People).
+
+Zero `exec()` / `eval()`: parses a strict declarative Python AST subset supporting 5 core primitives:
+  - `Project(goal, ...)`
+  - `Person(id, role, ...)` / `Person.use(id, role, ...)`
+  - `Slot(name, path, ...)`
+  - `Step(...)` / `person.blind_review(...)` / `person.verdict(...)` / `person.evidence_rebuttal(...)` / `person.handoff(...)`
+  - `Loop(...)` / `Parallel(...)`
+"""
+
+from __future__ import annotations
+
+import ast
+from dataclasses import dataclass, field
+from pathlib import Path
+import re
+from typing import Any
+
+import yaml
+
+from .people import PeopleRegistry
+from .project import generate_project_yaml, infer_template_for_goal
+from .spec import (
+    VALID_PROTOCOLS,
+    VALID_ROLE_TYPES,
+    VALID_VALIDATORS,
+    canonical_sha256,
+    check_answer_guard,
+    normalize_family,
+    validate_organization,
+)
+
+_ID_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
+
+_METHOD_TO_PROTOCOL: dict[str, str] = {
+    "blind_review": "BLIND_REVIEW",
+    "verdict": "VERDICT",
+    "evidence_rebuttal": "EVIDENCE_REBUTTAL",
+    "handoff": "HANDOFF",
+}
+
+_DEFAULT_VERDICTS_BY_ROLE: dict[str, list[str]] = {
+    "referee": ["APPROVE", "REQUEST_CHANGES", "REJECT"],
+    "advisor": ["REVISION_PLAN", "READY_TO_SUBMIT", "APPROVE_MERGE", "KILL"],
+    "builder": ["REVISION_READY", "PATCH_READY", "ESCALATE_ADVISOR"],
+    "scout": ["BRIEF_READY"],
+    "reviewer": ["APPROVE", "REQUEST_CHANGES", "REJECT"],
+    "worker": ["TASK_DONE", "ESCALATE_ADVISOR"],
+}
+
+_DEFAULT_REQUIRED_FIELDS_BY_ROLE: dict[str, list[str]] = {
+    "referee": ["verdict", "severity", "findings", "required_fixes"],
+    "advisor": ["verdict", "verified_defects", "action_plan", "rationale"],
+    "builder": ["verdict", "changes_made", "verification_summary"],
+    "scout": ["verdict", "compressed_brief", "key_sources"],
+    "reviewer": ["verdict", "severity", "findings", "required_fixes"],
+    "worker": ["verdict", "summary"],
+}
+
+
+class OrgDSLCompileError(ValueError):
+    """Raised when an org.py DSL program violates syntax, safety, isolation, heterogeneity, or gate invariants."""
+
+
+@dataclass
+class OrgProjectDef:
+    goal: str
+    project_id: str = ""
+    name: str = ""
+    domain: str = ""
+    team: str = "custom-org"
+    budget_usd: float = 25.0
+    max_per_run_usd: float = 2.5
+    max_iterations: int = 20
+    acceptance_criteria: list[str] = field(default_factory=list)
+    tags: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class OrgPersonDef:
+    var_name: str
+    person_id: str
+    role: str
+    role_type: str
+    display_name: str
+    blind: bool = False
+    write: bool = False
+    provider: str | None = None
+    model: str | None = None
+    skills: list[str] = field(default_factory=list)
+    denied_skills: list[str] = field(default_factory=list)
+    mounts: list[str] = field(default_factory=list)
+    traits: list[str] = field(default_factory=list)
+    validators: list[str] = field(default_factory=list)
+    verdicts: list[str] = field(default_factory=list)
+    required_fields: list[str] = field(default_factory=list)
+    distinct_from: list[str] = field(default_factory=list)
+    max_cost_per_step_usd: float | None = None
+    max_output_tokens: int | None = None
+    timeout_sec: int | None = None
+    objective: str = ""
+    error_aversion: str = ""
+    mission: str = ""
+
+
+@dataclass
+class OrgSlotDef:
+    var_name: str
+    name: str
+    path: str
+    read: list[str] = field(default_factory=list)
+    write: list[str] = field(default_factory=list)
+    blind_hidden: bool = False
+    format: str = "text"
+
+
+@dataclass
+class OrgStepDef:
+    role: str
+    protocol: str
+    reads: list[str] = field(default_factory=list)
+    must_modify: list[str] = field(default_factory=list)
+    skills: list[str] = field(default_factory=list)
+    validators: list[str] = field(default_factory=list)
+    parallel_group: str | None = None
+
+
+@dataclass
+class OrgLoopDef:
+    name: str = "main_cycle"
+    max_rounds: int = 3
+    human_gate: list[str] = field(default_factory=list)
+    stop_on: list[str] = field(default_factory=list)
+    steps: list[OrgStepDef] = field(default_factory=list)
+
+
+@dataclass
+class CompiledOrgIR:
+    project: OrgProjectDef
+    people: list[OrgPersonDef]
+    slots: list[OrgSlotDef]
+    loop: OrgLoopDef
+    source_sha256: str
+
+
+def _slugify_id(text: str, fallback: str = "org-project") -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
+    if not s or not s[0].isalpha():
+        s = f"org-{s}" if s else fallback
+    return s[:36].rstrip("-") or fallback
+
+
+def _infer_role_type(role: str, *, blind: bool, write: bool) -> str:
+    rl = role.lower()
+    if blind or any(k in rl for k in ("review", "critic", "referee", "audit", "buyer", "audience")):
+        return "referee"
+    if any(k in rl for k in ("prof", "advisor", "arch", "director", "strategist")):
+        return "advisor"
+    if any(k in rl for k in ("scout", "researcher", "trend")):
+        return "scout"
+    if write or any(k in rl for k in ("eng", "student", "writer", "builder", "operator", "author")):
+        return "builder"
+    return "worker"
+
+
+def _split_provider_model(raw_model: str | None, raw_provider: str | None) -> tuple[str | None, str | None]:
+    prov = str(raw_provider).strip() if raw_provider else None
+    mod = str(raw_model).strip() if raw_model else None
+    if mod and "/" in mod and not prov:
+        p_part, m_part = mod.split("/", 1)
+        if p_part.lower() in ("openai", "anthropic", "gemini", "google", "deepseek", "openrouter", "ollama", "vllm", "claude-cli", "codex-cli", "gemini-cli"):
+            prov = "gemini" if p_part.lower() == "google" else p_part.lower()
+            mod = m_part.strip() or None
+    return prov, mod
+
+
+class _SafeOrgASTEvaluator:
+    """Strictly whitelisted AST interpreter (zero exec/eval, zero imports, zero dunder access)."""
+
+    def __init__(self) -> None:
+        self.env: dict[str, Any] = {}
+        self.project: OrgProjectDef | None = None
+        self.people: list[OrgPersonDef] = []
+        self.slots: list[OrgSlotDef] = []
+        self.loop: OrgLoopDef | None = None
+        self._parallel_idx = 0
+
+    def parse(self, source: str) -> CompiledOrgIR:
+        try:
+            tree = ast.parse(source, filename="org.py", mode="exec")
+        except SyntaxError as exc:
+            raise OrgDSLCompileError(f"org.py syntax error at line {exc.lineno}: {exc.msg}") from exc
+
+        for node in tree.body:
+            if isinstance(node, ast.Expr):
+                if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                    continue  # module docstring
+                self._eval_expr(node.value)
+            elif isinstance(node, ast.Assign):
+                if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
+                    raise OrgDSLCompileError(
+                        f"Line {node.lineno}: only simple `var = ...` assignments are allowed in org.py"
+                    )
+                var_name = node.targets[0].id
+                if var_name.startswith("_"):
+                    raise OrgDSLCompileError(f"Line {node.lineno}: private/dunder variable {var_name!r} disallowed")
+                val = self._eval_expr(node.value, assigned_var=var_name)
+                self.env[var_name] = val
+            else:
+                raise OrgDSLCompileError(
+                    f"Line {getattr(node, 'lineno', '?')}: disallowed statement `{type(node).__name__}` in org.py "
+                    "(only declarative assignments and Project/Person/Slot/Step/Loop/Parallel calls are permitted)"
+                )
+
+        if self.project is None:
+            raise OrgDSLCompileError("org.py must declare a `Project(...)`")
+        if not self.people:
+            raise OrgDSLCompileError("org.py must declare at least one `Person(...)`")
+        if self.loop is None or not self.loop.steps:
+            raise OrgDSLCompileError("org.py must declare a `Loop(..., steps=[...])` with at least one step")
+
+        ir = CompiledOrgIR(
+            project=self.project,
+            people=self.people,
+            slots=self.slots,
+            loop=self.loop,
+            source_sha256=canonical_sha256(source),
+        )
+        _static_check_ir(ir)
+        return ir
+
+    def _eval_literal(self, node: ast.AST) -> Any:
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, (str, int, float, bool)) or node.value is None:
+                return node.value
+            raise OrgDSLCompileError(f"Unsupported constant type: {type(node.value).__name__}")
+        if isinstance(node, (ast.List, ast.Tuple)):
+            return [self._eval_expr(el) for el in node.elts]
+        if isinstance(node, ast.Dict):
+            out: dict[str, Any] = {}
+            for k, v in zip(node.keys, node.values):
+                if k is None:
+                    raise OrgDSLCompileError("Dict unpacking (**d) is not allowed in org.py")
+                out[str(self._eval_literal(k))] = self._eval_expr(v)
+            return out
+        if isinstance(node, ast.Name):
+            if node.id not in self.env:
+                raise OrgDSLCompileError(f"Line {node.lineno}: unknown identifier {node.id!r}")
+            return self.env[node.id]
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant):
+            return -node.operand.value
+        raise OrgDSLCompileError(f"Line {getattr(node, 'lineno', '?')}: unsupported expression `{type(node).__name__}`")
+
+    def _eval_expr(self, node: ast.AST, *, assigned_var: str = "") -> Any:
+        if isinstance(node, ast.Call):
+            return self._eval_call(node, assigned_var=assigned_var)
+        if isinstance(node, ast.Attribute):
+            # Support `Persona.reviewer` -> "reviewer" shorthand (no dunder attributes!)
+            if isinstance(node.value, ast.Name) and node.value.id == "Persona":
+                if node.attr.startswith("_"):
+                    raise OrgDSLCompileError(f"Dunder attribute access disallowed: Persona.{node.attr}")
+                return node.attr
+            raise OrgDSLCompileError(
+                f"Line {node.lineno}: arbitrary attribute access `{ast.unparse(node)}` is disallowed in org.py"
+            )
+        return self._eval_literal(node)
+
+    def _eval_kwargs(self, call: ast.Call) -> tuple[list[Any], dict[str, Any]]:
+        args = [self._eval_expr(a) for a in call.args]
+        kwargs: dict[str, Any] = {}
+        for kw in call.keywords:
+            if kw.arg is None:
+                raise OrgDSLCompileError(f"Line {call.lineno}: **kwargs unpacking is disallowed in org.py")
+            kwargs[kw.arg] = self._eval_expr(kw.value)
+        return args, kwargs
+
+    def _resolve_role_ref(self, item: Any) -> str:
+        if isinstance(item, OrgPersonDef):
+            return item.role
+        if isinstance(item, str):
+            return item.strip()
+        raise OrgDSLCompileError(f"Expected Person or role string, got {type(item).__name__}")
+
+    def _resolve_slot_ref(self, item: Any) -> str:
+        if isinstance(item, OrgSlotDef):
+            return item.name
+        if isinstance(item, str):
+            return item.strip()
+        raise OrgDSLCompileError(f"Expected Slot or slot name string, got {type(item).__name__}")
+
+    def _eval_call(self, call: ast.Call, *, assigned_var: str = "") -> Any:
+        func = call.func
+        # 1. Top-level constructor calls: Project, Person, Slot, Step, Loop, Parallel
+        if isinstance(func, ast.Name):
+            fname = func.id
+            args, kw = self._eval_kwargs(call)
+            if fname == "Project":
+                return self._build_project(args, kw)
+            if fname == "Person":
+                return self._build_person(args, kw, var_name=assigned_var)
+            if fname == "Slot":
+                return self._build_slot(args, kw, var_name=assigned_var)
+            if fname == "Step":
+                return self._build_step(args, kw)
+            if fname == "Parallel":
+                return self._build_parallel(args, kw)
+            if fname == "Loop":
+                return self._build_loop(args, kw)
+            raise OrgDSLCompileError(
+                f"Line {call.lineno}: unknown/disallowed function `{fname}` "
+                "(allowed: Project, Person, Slot, Step, Parallel, Loop)"
+            )
+
+        # 2. Method calls: Person.use(...) or <person_var>.blind_review(...) / .verdict(...) / .evidence_rebuttal(...) / .handoff(...)
+        if isinstance(func, ast.Attribute):
+            if func.attr.startswith("_"):
+                raise OrgDSLCompileError(f"Line {call.lineno}: dunder method `{func.attr}` is disallowed")
+            if isinstance(func.value, ast.Name) and func.value.id == "Person" and func.attr in ("use", "create", "recruit"):
+                args, kw = self._eval_kwargs(call)
+                return self._build_person(args, kw, var_name=assigned_var)
+            if isinstance(func.value, ast.Name) and func.value.id in self.env:
+                target = self.env[func.value.id]
+                if isinstance(target, OrgPersonDef) and func.attr in _METHOD_TO_PROTOCOL:
+                    args, kw = self._eval_kwargs(call)
+                    return self._build_step([target, _METHOD_TO_PROTOCOL[func.attr], *args], kw)
+            raise OrgDSLCompileError(
+                f"Line {call.lineno}: disallowed method call `{ast.unparse(func)}(...)`"
+            )
+
+        raise OrgDSLCompileError(f"Line {call.lineno}: disallowed call expression in org.py")
+
+    def _build_project(self, args: list[Any], kw: dict[str, Any]) -> OrgProjectDef:
+        if self.project is not None:
+            raise OrgDSLCompileError("Duplicate Project(...) declaration in org.py")
+        goal = str(args[0] if args else kw.get("goal") or "").strip()
+        if not goal:
+            raise OrgDSLCompileError("Project(...) requires a non-empty goal string")
+        _, inferred_dom = infer_template_for_goal(goal, domain_hint=kw.get("domain"))
+        pid = str(kw.get("project_id") or _slugify_id(goal)).strip()
+        name = str(kw.get("name") or goal[:72].rstrip(".")).strip()
+        pdef = OrgProjectDef(
+            goal=goal,
+            project_id=pid,
+            name=name,
+            domain=str(kw.get("domain") or inferred_dom).strip(),
+            team=str(kw.get("team") or f"{pid}-team").strip(),
+            budget_usd=float(kw.get("budget_usd", 25.0)),
+            max_per_run_usd=float(kw.get("max_per_run_usd", min(2.5, float(kw.get("budget_usd", 25.0))))),
+            max_iterations=int(kw.get("max_iterations", 20)),
+            acceptance_criteria=[str(x).strip() for x in (kw.get("acceptance_criteria") or []) if str(x).strip()],
+            tags={str(k): str(v) for k, v in (kw.get("tags") or {}).items()},
+        )
+        self.project = pdef
+        return pdef
+
+    def _build_person(self, args: list[Any], kw: dict[str, Any], *, var_name: str) -> OrgPersonDef:
+        person_id = str(args[0] if len(args) >= 1 else kw.get("id") or kw.get("person_id") or "").strip()
+        role = str(args[1] if len(args) >= 2 else kw.get("role") or kw.get("persona") or person_id).strip()
+        if not person_id or not _ID_RE.fullmatch(person_id):
+            raise OrgDSLCompileError(f"Invalid Person id {person_id!r} (expected lowercase slug)")
+        if not role or not _ID_RE.fullmatch(role):
+            raise OrgDSLCompileError(f"Invalid Person role {role!r} (expected lowercase slug)")
+
+        blind = bool(kw.get("blind", False))
+        write = bool(kw.get("write", False))
+        role_type = str(kw.get("role_type") or _infer_role_type(role, blind=blind, write=write)).strip()
+        if role_type not in VALID_ROLE_TYPES:
+            raise OrgDSLCompileError(f"Invalid role_type {role_type!r} for {person_id!r}")
+        if role_type in ("builder", "worker") and "write" not in kw and not blind:
+            write = True
+
+        prov, mod = _split_provider_model(kw.get("model"), kw.get("provider"))
+        verdicts = [str(v).strip() for v in (kw.get("verdicts") or _DEFAULT_VERDICTS_BY_ROLE[role_type])]
+        req_fields = [str(f).strip() for f in (kw.get("required_fields") or _DEFAULT_REQUIRED_FIELDS_BY_ROLE[role_type])]
+        validators = [str(v).strip() for v in (kw.get("validators") or [])]
+        distinct_raw = kw.get("distinct_from") or []
+        distinct_from = [self._resolve_role_ref(x) for x in distinct_raw]
+
+        pdef = OrgPersonDef(
+            var_name=var_name or person_id,
+            person_id=person_id,
+            role=role,
+            role_type=role_type,
+            display_name=str(kw.get("name") or kw.get("display_name") or person_id).strip(),
+            blind=blind,
+            write=write,
+            provider=prov,
+            model=mod,
+            skills=[str(s).strip() for s in (kw.get("skills") or []) if str(s).strip()],
+            denied_skills=[str(s).strip() for s in (kw.get("denied_skills") or []) if str(s).strip()],
+            mounts=[str(m).strip() for m in (kw.get("mounts") or []) if str(m).strip()],
+            traits=[str(t).strip() for t in (kw.get("traits") or []) if str(t).strip()],
+            validators=validators,
+            verdicts=verdicts,
+            required_fields=req_fields,
+            distinct_from=distinct_from,
+            max_cost_per_step_usd=(
+                float(kw["max_cost_per_step_usd"]) if kw.get("max_cost_per_step_usd") is not None else None
+            ),
+            max_output_tokens=(
+                int(kw["max_output_tokens"]) if kw.get("max_output_tokens") is not None else None
+            ),
+            timeout_sec=(int(kw["timeout_sec"]) if kw.get("timeout_sec") is not None else None),
+            objective=str(kw.get("objective") or "").strip(),
+            error_aversion=str(kw.get("error_aversion") or "").strip(),
+            mission=str(kw.get("mission") or "").strip(),
+        )
+        self.people.append(pdef)
+        return pdef
+
+    def _build_slot(self, args: list[Any], kw: dict[str, Any], *, var_name: str) -> OrgSlotDef:
+        if len(args) >= 2:
+            name, path = str(args[0]).strip(), str(args[1]).strip()
+        elif len(args) == 1:
+            path = str(args[0]).strip()
+            name = str(kw.get("name") or var_name or Path(path).stem).strip().lower()
+        else:
+            name = str(kw.get("name") or var_name).strip().lower()
+            path = str(kw.get("path") or "").strip()
+        if not name or not _ID_RE.fullmatch(name):
+            raise OrgDSLCompileError(f"Invalid Slot name {name!r}")
+        if not path:
+            raise OrgDSLCompileError(f"Slot {name!r} requires a non-empty file path")
+        sdef = OrgSlotDef(
+            var_name=var_name or name,
+            name=name,
+            path=path,
+            read=[self._resolve_role_ref(x) for x in (kw.get("read") or [])],
+            write=[self._resolve_role_ref(x) for x in (kw.get("write") or [])],
+            blind_hidden=bool(kw.get("blind_hidden", False)),
+            format=str(kw.get("format") or "text").strip(),
+        )
+        self.slots.append(sdef)
+        return sdef
+
+    def _build_step(self, args: list[Any], kw: dict[str, Any]) -> OrgStepDef:
+        if len(args) < 2:
+            raise OrgDSLCompileError("Step requires (person, protocol)")
+        role = self._resolve_role_ref(args[0])
+        protocol = str(args[1]).strip().upper()
+        if protocol not in VALID_PROTOCOLS:
+            raise OrgDSLCompileError(f"Invalid protocol {protocol!r} (allowed: {sorted(VALID_PROTOCOLS)})")
+        return OrgStepDef(
+            role=role,
+            protocol=protocol,
+            reads=[self._resolve_slot_ref(x) for x in (kw.get("reads") or [])],
+            must_modify=[self._resolve_slot_ref(x) for x in (kw.get("must_modify") or [])],
+            skills=[str(s).strip() for s in (kw.get("skills") or []) if str(s).strip()],
+            validators=[str(v).strip() for v in (kw.get("validators") or []) if str(v).strip()],
+        )
+
+    def _build_parallel(self, args: list[Any], kw: dict[str, Any]) -> list[OrgStepDef]:
+        self._parallel_idx += 1
+        gid = f"par-{self._parallel_idx}"
+        out: list[OrgStepDef] = []
+        items = args if args else list(kw.get("steps") or [])
+        if len(items) < 2:
+            raise OrgDSLCompileError("Parallel(...) requires at least 2 steps")
+        for it in items:
+            if not isinstance(it, OrgStepDef):
+                raise OrgDSLCompileError(f"Parallel(...) expects Step objects, got {type(it).__name__}")
+            it.parallel_group = gid
+            out.append(it)
+        return out
+
+    def _build_loop(self, args: list[Any], kw: dict[str, Any]) -> OrgLoopDef:
+        raw_steps = kw.get("steps") if "steps" in kw else (args[0] if args else [])
+        flat_steps: list[OrgStepDef] = []
+        for item in raw_steps:
+            if isinstance(item, list):
+                flat_steps.extend(item)
+            elif isinstance(item, OrgStepDef):
+                flat_steps.append(item)
+            else:
+                raise OrgDSLCompileError(f"Loop steps must be Step or Parallel(...), got {type(item).__name__}")
+        ldef = OrgLoopDef(
+            name=str(kw.get("name") or "main_cycle").strip(),
+            max_rounds=int(kw.get("max_rounds", 3)),
+            human_gate=[str(v).strip() for v in (kw.get("human_gate") or []) if str(v).strip()],
+            stop_on=[str(v).strip() for v in (kw.get("stop_on") or []) if str(v).strip()],
+            steps=flat_steps,
+        )
+        self.loop = ldef
+        return ldef
+
+
+def _static_check_ir(ir: CompiledOrgIR) -> None:
+    """Fail-closed static compiler checks BEFORE spending a single LLM token."""
+    by_role: dict[str, OrgPersonDef] = {}
+    for p in ir.people:
+        if p.role in by_role:
+            raise OrgDSLCompileError(
+                f"Duplicate role {p.role!r} in org.py (use distinct role names like `rev_theory` and `rev_empiric` for parallel peers)"
+            )
+        by_role[p.role] = p
+        if p.blind and p.write:
+            raise OrgDSLCompileError(f"Blind isolation violation: blind person {p.person_id!r} cannot have write=True")
+        bad_vals = set(p.validators) - VALID_VALIDATORS
+        if bad_vals:
+            raise OrgDSLCompileError(f"Unknown validators on {p.person_id!r}: {sorted(bad_vals)}")
+        overlap_sk = set(p.skills) & set(p.denied_skills)
+        if overlap_sk:
+            raise OrgDSLCompileError(f"Overlapping skills and denied_skills on {p.person_id!r}: {sorted(overlap_sk)}")
+        if p.mission:
+            ag = check_answer_guard(p.mission)
+            if ag:
+                raise OrgDSLCompileError(f"Answer-Guard violation in mission of {p.person_id!r}: {ag}")
+
+    # Static heterogeneity check across bound providers
+    for p in ir.people:
+        if not p.distinct_from:
+            continue
+        p_fam = normalize_family(p.provider, model=p.model) if p.provider else None
+        for other_role in p.distinct_from:
+            if other_role not in by_role:
+                raise OrgDSLCompileError(f"Person {p.person_id!r} distinct_from unknown role {other_role!r}")
+            other = by_role[other_role]
+            o_fam = normalize_family(other.provider, model=other.model) if other.provider else None
+            if p_fam and o_fam and p_fam == o_fam:
+                raise OrgDSLCompileError(
+                    f"Heterogeneity violation: `{p.person_id}` ({p_fam}) and `{other.person_id}` ({o_fam}) "
+                    f"bind the same model family despite distinct_from=[{other_role!r}]"
+                )
+
+    slots_by_name = {s.name: s for s in ir.slots}
+    for s in ir.slots:
+        for w_role in s.write:
+            if w_role not in by_role:
+                raise OrgDSLCompileError(f"Slot {s.name!r} references unknown writer {w_role!r}")
+            if by_role[w_role].blind:
+                raise OrgDSLCompileError(
+                    f"Blind isolation violation: blind role {w_role!r} cannot write to slot {s.name!r}"
+                )
+        for r_role in s.read:
+            if r_role not in by_role:
+                raise OrgDSLCompileError(f"Slot {s.name!r} references unknown reader {r_role!r}")
+            if s.blind_hidden and by_role[r_role].blind:
+                raise OrgDSLCompileError(
+                    f"Blind isolation violation: blind_hidden slot {s.name!r} cannot be read by blind role {r_role!r}"
+                )
+
+    # Validate loop steps, rebuttal evidence enforcement, and step-level reads
+    for st in ir.loop.steps:
+        if st.role not in by_role:
+            raise OrgDSLCompileError(f"Loop step references unknown role {st.role!r}")
+        p = by_role[st.role]
+        for rs in st.reads:
+            if rs == "decisions":
+                if p.blind:
+                    raise OrgDSLCompileError(
+                        f"Blind isolation violation: blind role {p.role!r} cannot read `decisions` history"
+                    )
+                continue
+            if rs not in slots_by_name:
+                raise OrgDSLCompileError(f"Loop step for {p.role!r} reads undeclared slot {rs!r}")
+            if slots_by_name[rs].blind_hidden and p.blind:
+                raise OrgDSLCompileError(
+                    f"Blind isolation violation: blind role {p.role!r} reads blind_hidden slot {rs!r}"
+                )
+        if st.protocol == "EVIDENCE_REBUTTAL" and not st.must_modify:
+            raise OrgDSLCompileError(
+                f"Anti-sycophancy violation: EVIDENCE_REBUTTAL step for {p.role!r} must declare `must_modify=[...]`"
+            )
+        for ms in st.must_modify:
+            if ms not in slots_by_name:
+                raise OrgDSLCompileError(f"must_modify references undeclared slot {ms!r}")
+
+    if ir.project.budget_usd < 0:
+        raise OrgDSLCompileError("Project budget_usd must be >= 0")
+
+
+def parse_org_dsl(source: str) -> CompiledOrgIR:
+    """Parse and statically validate an `org.py` program without executing arbitrary code."""
+    return _SafeOrgASTEvaluator().parse(source)
+
+
+def compile_org_source(
+    source: str,
+    dest_dir: Path,
+    *,
+    people_scope: str = "global",
+    force: bool = False,
+) -> dict[str, Any]:
+    """Compile an `org.py` program into a complete, schema-verified persona-org workspace + zero-copy People bindings."""
+    ir = parse_org_dsl(source)
+    dest = Path(dest_dir).resolve()
+    proj_yaml_path = dest / "PROJECT.yaml"
+    if proj_yaml_path.exists() and not force:
+        raise FileExistsError(f"PROJECT.yaml already exists at {dest}; pass --force to overwrite")
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "org.py").write_text(source.strip() + "\n", encoding="utf-8")
+
+    # Collect per-role reads/validators from Slots + Loop Steps
+    reads_by_role: dict[str, list[str]] = {p.role: [] for p in ir.people}
+    step_validators: dict[str, list[str]] = {p.role: list(p.validators) for p in ir.people}
+    watched_rebuttal_slots: list[str] = []
+
+    for s in ir.slots:
+        for r in s.read:
+            if s.name not in reads_by_role[r]:
+                reads_by_role[r].append(s.name)
+        for w in s.write:
+            if s.name not in reads_by_role[w]:
+                reads_by_role[w].append(s.name)
+    for st in ir.loop.steps:
+        for rs in st.reads:
+            if rs not in reads_by_role[st.role]:
+                reads_by_role[st.role].append(rs)
+        for v in st.validators:
+            if v not in step_validators[st.role]:
+                step_validators[st.role].append(v)
+        for ms in st.must_modify:
+            if ms not in watched_rebuttal_slots:
+                watched_rebuttal_slots.append(ms)
+
+    # Non-blind advisors get `decisions` by default so they can triage blind reviews
+    for p in ir.people:
+        if not p.blind and p.role_type == "advisor" and "decisions" not in reads_by_role[p.role]:
+            reads_by_role[p.role].append("decisions")
+
+    all_slot_names = {s.name for s in ir.slots} | {"decisions"}
+    # Write Persona v2 files + starter memory.yaml
+    for p in ir.people:
+        pdir = dest / "personas" / p.role
+        pdir.mkdir(parents=True, exist_ok=True)
+        forbids: list[str] = []
+        if p.blind:
+            forbids.append("decisions")
+            for s in ir.slots:
+                if s.blind_hidden and s.name not in forbids:
+                    forbids.append(s.name)
+        for other in ir.people:
+            if other.role != p.role:
+                forbids.append(f"{other.role}_private")
+        forbids = [f for f in forbids if f not in reads_by_role[p.role]]
+
+        mem_mode = "stateless" if p.blind else "private_persistent"
+        mem_file = None if p.blind else f"personas/{p.role}/memory.yaml"
+        if mem_file:
+            (dest / mem_file).write_text(
+                yaml.safe_dump(
+                    {"schema_version": 1, "persona": p.role, "entries": []},
+                    sort_keys=False,
+                    allow_unicode=True,
+                ),
+                encoding="utf-8",
+            )
+
+        fm: dict[str, Any] = {
+            "schema_version": 2,
+            "name": p.role,
+            "description": f"Compiled org.py role `{p.role}` ({p.role_type}) instantiated by `{p.display_name}`.",
+            "role_type": p.role_type,
+            "model_policy": {
+                "preferred": "fast" if p.role_type == "scout" else "pro",
+                "allowed_families": ["any"],
+                "distinct_family_from": list(p.distinct_from),
+            },
+            "skills": [],
+            "denied_skills": list(p.denied_skills),
+            "tools": {
+                "mode": "workspace_write" if p.write else "read_only",
+                "allow": ["read_file", "write_file", "edit_file"] if p.write else ["read_file"],
+                "deny": [] if p.write else ["write_file", "edit_file", "run_command"],
+            },
+            "context_contract": {
+                "reads_public": list(reads_by_role[p.role]),
+                "forbids": forbids,
+                "anonymize_sources": bool(p.blind),
+                "max_input_tokens": 64000,
+            },
+            "memory_policy": {
+                "mode": mem_mode,
+                "private_file": mem_file,
+                "max_entries": 0 if p.blind else 40,
+                "can_write_public": [] if p.blind else ["decisions"],
+                "update_gate": "none" if p.blind else "human_confirm",
+            },
+            "decision_contract": {
+                "output_format": "json",
+                "verdicts": list(p.verdicts),
+                "required_fields": list(p.required_fields),
+                "validators": list(step_validators[p.role]),
+                "veto_power": p.role_type in ("referee", "advisor"),
+            },
+        }
+        if p.objective or p.error_aversion:
+            fm["cognitive_profile"] = {
+                "objective": p.objective or f"fulfill_{p.role_type}_contract",
+                "error_aversion": p.error_aversion or ("prefer_false_positive_over_missed_flaw" if p.blind else "balanced"),
+                "forbidden_behaviors": ["Do not bypass isolation or emit ungrounded claims."],
+            }
+        bp: dict[str, Any] = {}
+        if p.max_cost_per_step_usd is not None:
+            bp["max_cost_per_step_usd"] = p.max_cost_per_step_usd
+        if p.max_output_tokens is not None:
+            bp["max_output_tokens"] = p.max_output_tokens
+        if p.timeout_sec is not None:
+            bp["timeout_sec"] = p.timeout_sec
+        if bp:
+            fm["budget_policy"] = bp
+
+        mission_body = p.mission or (
+            f"# Persona: `{p.role}` ({p.role_type})\n\n"
+            f"Execute assigned protocol steps rigorously and return a single valid JSON object "
+            f"matching `decision_contract.required_fields`."
+        )
+        (pdir / "PERSONA.md").write_text(
+            "---\n" + yaml.safe_dump(fm, sort_keys=False, allow_unicode=True).strip() + "\n---\n\n" + mission_body.strip() + "\n",
+            encoding="utf-8",
+        )
+
+    # Write TEAM.yaml
+    public_slots: dict[str, Any] = {
+        s.name: {"path": s.path, "format": s.format} for s in ir.slots
+    }
+    public_slots["decisions"] = {"builtin": "decisions"}
+    used_protocols = sorted({st.protocol for st in ir.loop.steps} | {"HANDOFF", "VERDICT"})
+    trip_persona = next((p.role for p in ir.people if p.role_type == "advisor"), ir.people[0].role)
+
+    route_steps: list[dict[str, Any]] = []
+    for st in ir.loop.steps:
+        step_dict: dict[str, Any] = {"persona": st.role, "protocol": st.protocol}
+        if st.skills:
+            step_dict["skills"] = list(st.skills)
+        if st.parallel_group:
+            step_dict["parallel_group"] = st.parallel_group
+        route_steps.append(step_dict)
+
+    team_doc: dict[str, Any] = {
+        "schema_version": 1,
+        "name": ir.project.team,
+        "description": f"Compiled from org.py for project `{ir.project.project_id}`.",
+        "roster": [p.role for p in ir.people],
+        "blackboard": {
+            "state_dirname": ".team",
+            "public_slots": public_slots,
+        },
+        "protocols": {
+            "free_form_debate": False,
+            "allowed": used_protocols,
+            "rebuttal_requires_changed_slots": watched_rebuttal_slots or [s.name for s in ir.slots],
+            "handoff_max_tokens": 2000,
+        },
+        "human_gates": {
+            "advisor_verdicts_requiring_confirm": list(ir.loop.human_gate),
+            "verdicts_requiring_confirm": list(ir.loop.human_gate),
+            "memory_tiers_requiring_confirm": ["T2", "T3"],
+        },
+        "circuit_breakers": {
+            "max_rejected_rounds": max(2, ir.loop.max_rounds),
+            "max_stagnant_rounds": 2,
+            "on_trip_persona": trip_persona,
+        },
+        "loop_policy": {
+            "stop_verdicts": list(ir.loop.stop_on or ir.loop.human_gate or ["READY_TO_SUBMIT", "APPROVE_MERGE"]),
+        },
+        "task_routes": {
+            ir.loop.name: {
+                "description": f"Compiled OrgDSL loop `{ir.loop.name}` (max_rounds={ir.loop.max_rounds}).",
+                "steps": route_steps,
+            }
+        },
+    }
+    tdir = dest / "teams" / ir.project.team
+    tdir.mkdir(parents=True, exist_ok=True)
+    (tdir / "TEAM.yaml").write_text(
+        yaml.safe_dump(team_doc, sort_keys=False, allow_unicode=True), encoding="utf-8"
+    )
+
+    # Zero-copy People resolution: reuse existing global/local Person if present, else instantiate
+    ppl_reg = PeopleRegistry(dest)
+    assignments: dict[str, str] = {}
+    reused_people: list[str] = []
+    created_people: list[str] = []
+    for p in ir.people:
+        existing = ppl_reg.get(p.person_id)
+        if existing is not None and existing.spec.persona == p.role:
+            reused_people.append(p.person_id)
+            for sk in p.skills:
+                if sk not in existing.spec.skills:
+                    existing.equip_skill(sk)
+        else:
+            mounts = [{"path": m, "tags": [], "read_only": True, "max_cards": 4} for m in p.mounts]
+            ppl_reg.create(
+                p.person_id,
+                persona=p.role,
+                display_name=p.display_name,
+                provider=p.provider,
+                model=p.model,
+                traits=p.traits,
+                skills=p.skills,
+                knowledge_mounts=mounts,
+                scope=people_scope,
+                force=(existing is not None and force),
+            )
+            created_people.append(p.person_id)
+        assignments[p.role] = p.person_id
+
+    # Write PROJECT.yaml with zero-copy assignments
+    confirmers = [p.role for p in ir.people if p.role_type in ("advisor", "referee")]
+    proj_doc = generate_project_yaml(
+        project_id=ir.project.project_id,
+        name=ir.project.name,
+        goal_statement=ir.project.goal,
+        template=ir.project.team,
+        domain=ir.project.domain,
+        required_confirmers=confirmers,
+        acceptance_criteria=ir.project.acceptance_criteria or None,
+        max_total_usd=ir.project.budget_usd,
+        max_per_run_usd=ir.project.max_per_run_usd,
+        max_iterations=ir.project.max_iterations,
+        tags=ir.project.tags,
+    )
+    proj_doc["assignments"] = assignments
+    proj_yaml_path.write_text(
+        yaml.safe_dump(proj_doc, sort_keys=False, allow_unicode=True), encoding="utf-8"
+    )
+
+    # Touch starter files for declared slots if missing
+    created_slots: list[str] = []
+    for s in ir.slots:
+        spath = dest / s.path
+        if not spath.exists():
+            spath.parent.mkdir(parents=True, exist_ok=True)
+            spath.write_text(f"# Slot: {s.name}\n\nTODO: Populate `{s.path}` for: {ir.project.goal}\n", encoding="utf-8")
+            created_slots.append(str(spath))
+
+    # Fail-closed validation of compiled org + live BOARD.md generation
+    val = validate_organization(dest, team_name=ir.project.team)
+    from .board import write_board_markdown
+    from .scheduler import TaskScheduler
+    sched = TaskScheduler(dest, workspace_root=dest)
+    board_path = write_board_markdown(sched)
+
+    return {
+        "status": "compiled",
+        "project_id": ir.project.project_id,
+        "project_dir": str(dest),
+        "team": ir.project.team,
+        "org_py_path": str(dest / "org.py"),
+        "org_sha256": ir.source_sha256,
+        "assignments": assignments,
+        "reused_people": reused_people,
+        "created_people": created_people,
+        "slots": sorted(all_slot_names - {"decisions"}),
+        "created_slot_files": created_slots,
+        "board_path": str(board_path),
+        "validation": val["status"],
+    }
+
+
+def decompile_project_to_org_py(workspace_root: Path, *, team_name: str | None = None) -> str:
+    """Decompile an existing persona-org project into a clean, readable 25-line `org.py` OrgDSL source."""
+    from .scheduler import TaskScheduler
+    from .dx import pick_primary_route
+
+    sched = TaskScheduler(workspace_root, workspace_root=workspace_root, team_name=team_name)
+    goal_stmt = sched.project.spec.goal["statement"] if sched.project else sched.team.description
+    budget = sched.project.spec.budget["max_total_usd"] if sched.project else 25.0
+    domain = sched.project.spec.domain if sched.project else "general"
+    assigns = sched.project.spec.assignments if sched.project else {}
+
+    lines = [
+        '"""Decompiled persona-org OrgDSL specification."""',
+        "",
+        f"project = Project({goal_stmt!r}, domain={domain!r}, budget_usd={budget})",
+        "",
+    ]
+
+    var_by_role: dict[str, str] = {}
+    for role in sched.team.roster:
+        pspec = sched.personas[role]
+        pid = assigns.get(role) or role
+        vname = re.sub(r"[^a-z0-9_]", "_", role.lower())
+        var_by_role[role] = vname
+        p_rt = sched.people.get(pid) if assigns.get(role) else None
+        kw_parts: list[str] = []
+        if p_rt is not None and p_rt.spec.display_name != pid:
+            kw_parts.append(f"name={p_rt.spec.display_name!r}")
+        if p_rt is not None and p_rt.spec.model_binding.get("provider"):
+            prov = p_rt.spec.model_binding["provider"]
+            mod = p_rt.spec.model_binding.get("model")
+            kw_parts.append(f"model={f'{prov}/{mod}' if mod else prov!r}" if mod else f"provider={prov!r}")
+        if pspec.context_contract.get("anonymize_sources"):
+            kw_parts.append("blind=True")
+        if pspec.tools.get("mode") in ("workspace_write", "sandbox_exec"):
+            kw_parts.append("write=True")
+        skills = sorted(set(pspec.skills) | (set(p_rt.spec.skills) if p_rt else set()))
+        if skills:
+            kw_parts.append(f"skills={skills!r}")
+        if pspec.denied_skills:
+            kw_parts.append(f"denied_skills={list(pspec.denied_skills)!r}")
+        if pspec.decision_contract.get("validators"):
+            kw_parts.append(f"validators={list(pspec.decision_contract['validators'])!r}")
+        if pspec.model_policy.get("distinct_family_from"):
+            kw_parts.append(f"distinct_from={list(pspec.model_policy['distinct_family_from'])!r}")
+        kw_s = (", " + ", ".join(kw_parts)) if kw_parts else ""
+        lines.append(f"{vname} = Person.use({pid!r}, Persona.{role}{kw_s})")
+
+    lines.append("")
+    pub_slots = sched.team.blackboard.get("public_slots") or {}
+    slot_vars: dict[str, str] = {}
+    if isinstance(pub_slots, dict):
+        for sname, sdef in pub_slots.items():
+            if sname == "decisions" or not isinstance(sdef, dict) or not sdef.get("path"):
+                continue
+            sv = f"slot_{re.sub(r'[^a-z0-9_]', '_', sname)}"
+            slot_vars[sname] = sv
+            readers = [var_by_role[r] for r in sched.team.roster if sname in sched.personas[r].context_contract["reads_public"]]
+            writers = [var_by_role[r] for r in sched.team.roster if sched.personas[r].tools["mode"] != "read_only" and sname in sched.personas[r].context_contract["reads_public"]]
+            is_hidden = all(sname not in sched.personas[r].context_contract["reads_public"] for r in sched.team.roster if sched.personas[r].context_contract["anonymize_sources"])
+            extra = []
+            if writers:
+                extra.append(f"write=[{', '.join(writers)}]")
+            if readers:
+                extra.append(f"read=[{', '.join(readers)}]")
+            if is_hidden:
+                extra.append("blind_hidden=True")
+            extra_s = (", " + ", ".join(extra)) if extra else ""
+            lines.append(f"{sv} = Slot({sname!r}, {sdef['path']!r}{extra_s})")
+
+    route = pick_primary_route(sched)
+    steps = sched.team.task_routes[route]["steps"]
+    gates = list(sched.team.human_gates.get("advisor_verdicts_requiring_confirm") or [])
+    watched = list(sched.team.protocols.get("rebuttal_requires_changed_slots") or [])
+    lines.append("")
+    lines.append(f"workflow = Loop(name={route!r}, max_rounds=3, human_gate={gates!r}, steps=[")
+    for st in steps:
+        v = var_by_role[st["persona"]]
+        meth = {v2: k2 for k2, v2 in _METHOD_TO_PROTOCOL.items()}.get(st["protocol"], "handoff")
+        extra_st: list[str] = []
+        if st["protocol"] == "EVIDENCE_REBUTTAL":
+            mm = [slot_vars[w] for w in watched if w in slot_vars]
+            if mm:
+                extra_st.append(f"must_modify=[{', '.join(mm)}]")
+        if st.get("skills"):
+            extra_st.append(f"skills={st['skills']!r}")
+        lines.append(f"    {v}.{meth}({', '.join(extra_st)}),")
+    lines.append("])")
+    return "\n".join(lines) + "\n"
