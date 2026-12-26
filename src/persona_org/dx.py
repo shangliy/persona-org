@@ -387,12 +387,26 @@ def install_agent_skill(
         targets.append(("antigravity", base_home.joinpath(*HOST_SKILL_PATHS["antigravity"])))
 
     installed: list[dict[str, str]] = []
+    companion_installed: list[dict[str, str]] = []
+    skills_root = BUNDLED_SKILL_PATH.parent
+    companion_skills = sorted(
+        (p.parent.name, p)
+        for p in skills_root.glob("*/SKILL.md")
+        if p.is_file()
+    )
     for host_name, target in targets:
         if target.exists() and not force:
             raise FileExistsError(f"Skill already exists at {target}; pass --force to overwrite")
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(BUNDLED_SKILL_PATH, target)
         installed.append({"host": host_name, "path": str(target)})
+        if dest is None:
+            host_skills_dir = target.parent.parent
+            for sk_name, sk_src in companion_skills:
+                sk_dst = host_skills_dir / sk_name / "SKILL.md"
+                sk_dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(sk_src, sk_dst)
+                companion_installed.append({"host": host_name, "skill": sk_name, "path": str(sk_dst)})
 
     mcp_snippet = {
         "mcpServers": {
@@ -406,6 +420,7 @@ def install_agent_skill(
         "status": "installed",
         "skill_path": installed[0]["path"],
         "installed_hosts": installed,
+        "installed_companion_skills": companion_installed,
         "mcp_config": mcp_snippet,
     }
 

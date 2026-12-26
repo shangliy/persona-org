@@ -161,6 +161,10 @@ def test_setup_agent_all_hosts_installs_three_hosts(tmp_path: Path) -> None:
         txt = p.read_text(encoding="utf-8")
         assert "porg start" in txt
         assert "porg board --web" in txt
+    companions = {(c["host"], c["skill"]): Path(c["path"]) for c in res.get("installed_companion_skills", [])}
+    for host in ("antigravity", "claude-code", "codex"):
+        assert (host, "forge-person") in companions
+        assert companions[(host, "forge-person")].is_file()
 
 
 def test_cli_start_and_board_json(tmp_path: Path, capsys) -> None:

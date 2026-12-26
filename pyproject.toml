@@ -46,6 +46,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 persona_org = [
     "skills/*",
+    "skills/**/*",
     "templates/**/*",
     "templates/**/**/*",
     "templates/**/**/**/*",

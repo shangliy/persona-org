@@ -51,6 +51,7 @@ porg status --inbox                                 # inspect pending HITL decis
 porg status --approve --all                         # approve pending items
 
 # 4. Concrete People (`person = new Persona()`) + Cross-Host Skills (`porg people`)
+#    (To forge new strong global People from vetted external Skills + local git/bug history, use the companion `forge-person` skill!)
 porg people skills                                  # discover skills across project, ~/.persona-org, ~/.agents, ~/.claude, ~/.codex
 porg people create prof_zhang --persona professor --name "Prof. Zhang" --skill paper-craft --mount ~/Documents/SecondBrain/kb/cards
 porg people equip prof_zhang de-ai-polish           # equip extra skill (auto Progressive Disclosure at runtime!)
