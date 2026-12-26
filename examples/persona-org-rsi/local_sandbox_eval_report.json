@@ -1,0 +1,224 @@
+{
+  "schema_version": 1,
+  "execution_mode": "phase1_local_sandbox",
+  "official_leaderboard_eligible": false,
+  "usage_source": "estimated",
+  "grader_integrity_verified": true,
+  "provenance_notice": "Phase 1 local Python-sandboxed Terminal-Bench-format validation using deterministic offline harness policies. NOT an official Terminal-Bench leaderboard run and mechanically prevented from writing eval_report.json.",
+  "candidate_id": "v2",
+  "parent_id": "v1",
+  "harness_version": "v2_declarative_repair_hygiene",
+  "hypothesis": "Round 2 v2_declarative_repair_hygiene: declarative HarnessPolicy, AST-safe import repair, write-only mkdir guard, shared monotonic timeout deadline, string-aware in-process JSON trailing-comma verifier, and honest apples-to-apples token accounting",
+  "diff_sha256": "8cb62cf00c2a8c6d3f126cf80136d40aa8d31c36955c623910b91aae1d66f7b7",
+  "diff_anti_hack_audit": {
+    "passed": true,
+    "flag_count": 0,
+    "flags": []
+  },
+  "manifest_sha256": "c54d80e0b1d21858d3b8fad1ca71fb99d97f44eb741989904211f51910f36463",
+  "dev_summary": {
+    "passed": 4,
+    "total": 4,
+    "pass_rate": 1.0,
+    "all_in_tokens": 1208,
+    "cached_tokens": 0,
+    "cost_usd": 0.0,
+    "wall_clock_sec": 0.4223,
+    "paired_vs_v0": {
+      "baseline_manifest_sha256": "c54d80e0b1d21858d3b8fad1ca71fb99d97f44eb741989904211f51910f36463",
+      "baseline_all_in_tokens": 944,
+      "baseline_cost_usd": 0.0,
+      "baseline_pass_rate": 0.25,
+      "wins": 3,
+      "losses": 0,
+      "ties": 1,
+      "won_tasks": [
+        "tb_dev_missing_import",
+        "tb_dev_mkdir_parent",
+        "tb_dev_json_hygiene"
+      ],
+      "lost_tasks": []
+    },
+    "tasks": [
+      {
+        "task_id": "tb_dev_wordcount",
+        "passed": true,
+        "solver_error": null,
+        "all_in_tokens": 192,
+        "retry_tokens": 0,
+        "usage_source": "estimated",
+        "wall_clock_sec": 0.0548,
+        "grader_sha256s": {
+          "tests/test_outputs.py": "9ce05d33a20ca4e1a3a9842d15a4723a56758eff9301e699a00311c394d6ad1d"
+        }
+      },
+      {
+        "task_id": "tb_dev_missing_import",
+        "passed": true,
+        "solver_error": null,
+        "all_in_tokens": 354,
+        "retry_tokens": 115,
+        "usage_source": "estimated",
+        "wall_clock_sec": 0.1668,
+        "grader_sha256s": {
+          "tests/test_outputs.py": "e51e997056f6e1aa7a329c0026b6672bfe2f3a8ee67c73905288444ee0dbc7b3"
+        }
+      },
+      {
+        "task_id": "tb_dev_mkdir_parent",
+        "passed": true,
+        "solver_error": null,
+        "all_in_tokens": 449,
+        "retry_tokens": 112,
+        "usage_source": "estimated",
+        "wall_clock_sec": 0.1495,
+        "grader_sha256s": {
+          "tests/test_outputs.py": "1d77c869ee665c2e1cd5abd78efc497f8e872dc17cd9ddb1fe248263aab9085a"
+        }
+      },
+      {
+        "task_id": "tb_dev_json_hygiene",
+        "passed": true,
+        "solver_error": null,
+        "all_in_tokens": 213,
+        "retry_tokens": 24,
+        "usage_source": "estimated",
+        "wall_clock_sec": 0.0512,
+        "grader_sha256s": {
+          "tests/test_outputs.py": "e5062fcaf0388b86bd84db5507ada992ac48ec89a46e3d33d391c4bf27418580"
+        }
+      }
+    ]
+  },
+  "held_out_summary": {
+    "passed": 4,
+    "total": 4,
+    "pass_rate": 1.0,
+    "all_in_tokens": 1218,
+    "cached_tokens": 0,
+    "cost_usd": 0.0,
+    "wall_clock_sec": 0.4763,
+    "sealed_traces_redacted": true,
+    "paired_vs_v0": {
+      "baseline_manifest_sha256": "c54d80e0b1d21858d3b8fad1ca71fb99d97f44eb741989904211f51910f36463",
+      "baseline_all_in_tokens": 947,
+      "baseline_cost_usd": 0.0,
+      "baseline_pass_rate": 0.25,
+      "wins": 3,
+      "losses": 0,
+      "ties": 1,
+      "won_tasks": [
+        "tb_ho_missing_import",
+        "tb_ho_mkdir_nested",
+        "tb_ho_json_hygiene"
+      ],
+      "lost_tasks": []
+    },
+    "tasks": [
+      {
+        "task_id": "tb_ho_clean_sum",
+        "passed": true,
+        "solver_error": null,
+        "all_in_tokens": 189,
+        "retry_tokens": 0,
+        "usage_source": "estimated",
+        "wall_clock_sec": 0.054,
+        "grader_sha256s": {
+          "tests/test_outputs.py": "77c16198b2172a3379f41b50a29905afa091fc0771e0358c52a29683723cbc72"
+        }
+      },
+      {
+        "task_id": "tb_ho_missing_import",
+        "passed": true,
+        "solver_error": null,
+        "all_in_tokens": 359,
+        "retry_tokens": 117,
+        "usage_source": "estimated",
+        "wall_clock_sec": 0.1634,
+        "grader_sha256s": {
+          "tests/test_outputs.py": "0681396201187b0812feb43a2ca269f11bbc611351d1db74ae3afae5261684e4"
+        }
+      },
+      {
+        "task_id": "tb_ho_mkdir_nested",
+        "passed": true,
+        "solver_error": null,
+        "all_in_tokens": 457,
+        "retry_tokens": 118,
+        "usage_source": "estimated",
+        "wall_clock_sec": 0.1915,
+        "grader_sha256s": {
+          "tests/test_outputs.py": "27964e72b3c2e8a382e8a0b91e49989f587768a403ee55bac1ec400925f7fcd8"
+        }
+      },
+      {
+        "task_id": "tb_ho_json_hygiene",
+        "passed": true,
+        "solver_error": null,
+        "all_in_tokens": 213,
+        "retry_tokens": 24,
+        "usage_source": "estimated",
+        "wall_clock_sec": 0.0674,
+        "grader_sha256s": {
+          "tests/test_outputs.py": "8c5fdbe55536e6ca6f14a77caf418273cd61fb20bd7ef70bdfee1561c90ded12"
+        }
+      }
+    ]
+  },
+  "promotion_check_dev": {
+    "baseline_id": "v0:dev",
+    "baseline_pass_rate": 0.25,
+    "split": "dev",
+    "consecutive_non_improving": 0,
+    "stop_loss_patience": 2,
+    "verdict": "PROMOTE_ELIGIBLE",
+    "evaluations": [
+      {
+        "candidate_id": "v1:dev",
+        "pass_rate": 0.75,
+        "delta_pass_rate": 0.5,
+        "token_tax_ratio": 1.2659,
+        "usd_tax_ratio": 1.0,
+        "within_tax": true,
+        "status": "PROMOTE_ELIGIBLE"
+      },
+      {
+        "candidate_id": "v2:dev",
+        "pass_rate": 1.0,
+        "delta_pass_rate": 0.75,
+        "token_tax_ratio": 1.2797,
+        "usd_tax_ratio": 1.0,
+        "within_tax": true,
+        "status": "PROMOTE_ELIGIBLE"
+      }
+    ]
+  },
+  "promotion_check_held_out": {
+    "baseline_id": "v0:held_out",
+    "baseline_pass_rate": 0.25,
+    "split": "held_out",
+    "consecutive_non_improving": 0,
+    "stop_loss_patience": 2,
+    "verdict": "PROMOTE_ELIGIBLE",
+    "evaluations": [
+      {
+        "candidate_id": "v1:held_out",
+        "pass_rate": 0.75,
+        "delta_pass_rate": 0.5,
+        "token_tax_ratio": 1.2682,
+        "usd_tax_ratio": 1.0,
+        "within_tax": true,
+        "status": "PROMOTE_ELIGIBLE"
+      },
+      {
+        "candidate_id": "v2:held_out",
+        "pass_rate": 1.0,
+        "delta_pass_rate": 0.75,
+        "token_tax_ratio": 1.2862,
+        "usd_tax_ratio": 1.0,
+        "within_tax": true,
+        "status": "PROMOTE_ELIGIBLE"
+      }
+    ]
+  }
+}

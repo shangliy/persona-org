@@ -1,0 +1,122 @@
+schema_version: 1
+name: rsi-library-dev
+description: 5-persona self-improving library & benchmark-chasing org (frontier_scout -> benchmark_critic + dx_product_critic -> principal_architect -> rsi_engineer) with persona-confirmed goals, anti-reward-hack isolation, and hard budget caps.
+
+roster:
+  - principal_architect
+  - benchmark_critic
+  - dx_product_critic
+  - rsi_engineer
+  - frontier_scout
+
+blackboard:
+  state_dirname: .team
+  public_memory_file: .persona_org/public_memory.jsonl
+  public_slots:
+    project:
+      path: PROJECT.yaml
+      format: markdown
+    frontier_landscape:
+      path: frontier_landscape.md
+      fallback_paths: [FRONTIER.md]
+      format: markdown
+    eval_report:
+      path: eval_report.json
+      fallback_paths: [local_sandbox_eval_report.json, eval_report.md, benchmark_report.json]
+      format: text
+    harness_diff:
+      path: harness.diff
+      fallback_paths: [changes.diff]
+      format: text
+    public_memory:
+      scope: workspace
+      path: .persona_org/public_memory.jsonl
+      format: jsonl
+    decisions:
+      builtin: decisions
+
+protocols:
+  free_form_debate: false
+  allowed:
+    - HANDOFF
+    - VERDICT
+    - BLIND_REVIEW
+    - EVIDENCE_REBUTTAL
+  rebuttal_requires_changed_slots:
+    - harness_diff
+    - eval_report
+  handoff_max_tokens: 2000
+
+human_gates:
+  advisor_verdicts_requiring_confirm:
+    - PROMOTE_HARNESS
+    - ROLLBACK_AND_PIVOT
+    - GOAL_REJECTED
+  memory_tiers_requiring_confirm:
+    - T2
+    - T3
+
+circuit_breakers:
+  max_rejected_rounds: 3
+  max_stagnant_rounds: 2
+  on_trip_persona: principal_architect
+
+loop_policy:
+  stop_verdicts:
+    - PROMOTE_HARNESS
+    - ROLLBACK_AND_PIVOT
+    - GOAL_REJECTED
+
+task_routes:
+  confirm_goal:
+    description: Persona agents (principal_architect + benchmark_critic) audit and confirm PROJECT.yaml goal before execution.
+    steps:
+      - persona: benchmark_critic
+        protocol: BLIND_REVIEW
+      - persona: principal_architect
+        protocol: VERDICT
+
+  rsi_cycle:
+    description: Full trace-driven RSI iteration with adversarial benchmark + DX critics, architect triage, and evidence-gated engineer mutation.
+    steps:
+      - persona: frontier_scout
+        protocol: HANDOFF
+        optional_if_present: frontier_landscape
+      - persona: benchmark_critic
+        protocol: BLIND_REVIEW
+      - persona: dx_product_critic
+        protocol: BLIND_REVIEW
+      - persona: principal_architect
+        protocol: VERDICT
+      - persona: rsi_engineer
+        protocol: EVIDENCE_REBUTTAL
+
+  frontier_scan:
+    description: Compress competitive frameworks and leaderboard baselines.
+    steps:
+      - persona: frontier_scout
+        protocol: HANDOFF
+
+  benchmark_audit:
+    description: Blind adversarial anti-hack and cost-Pareto audit of eval_report and harness_diff.
+    steps:
+      - persona: benchmark_critic
+        protocol: BLIND_REVIEW
+
+  dx_audit:
+    description: Cold multi-domain developer-experience audit.
+    steps:
+      - persona: dx_product_critic
+        protocol: BLIND_REVIEW
+
+  architect_triage:
+    description: Principal architect triages critiques and emits MUTATION_PLAN or PROMOTE_HARNESS.
+    steps:
+      - persona: principal_architect
+        protocol: VERDICT
+
+  mutate_harness:
+    description: RSI engineer implements one trace-informed mutation and updates harness.diff + eval_report.json.
+    steps:
+      - persona: rsi_engineer
+        protocol: EVIDENCE_REBUTTAL
