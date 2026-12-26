@@ -197,24 +197,72 @@ class OrgArchive:
 
 
 def diagnose_project_org(sched: TaskScheduler) -> dict[str, Any]:
-    """Trace-driven fault attribution on a project's blackboard & calibration recommending surgical `org.py` mutations."""
-    decisions = [r for r in sched.bb.read_decisions() if r.get("record_type") == "DECISION"]
-    resolutions = [r for r in sched.bb.read_decisions() if r.get("record_type") == "HUMAN_RESOLUTION"]
+    """Trace-driven fault attribution on a project's blackboard, gates & calibration recommending surgical `org.py` mutations."""
+    all_records = sched.bb.read_decisions()
+    decisions = [r for r in all_records if r.get("record_type") == "DECISION"]
+    resolutions = [r for r in all_records if r.get("record_type") == "HUMAN_RESOLUTION"]
     state = sched.load_state()
     suggestions: list[dict[str, str]] = []
 
-    # 1. Check circuit breaker / high rejection rate
-    rej_rounds = int(state.get("rejected_rounds") or 0)
-    if rej_rounds >= 2:
+    req_changes = [d for d in decisions if d.get("verdict") in ("REQUEST_CHANGES", "REJECT", "REVISE_HYPOTHESIS")]
+    gate_fails = [d for d in decisions if d.get("verdict") == "GATE_FAIL"]
+    waived_het = [d for d in decisions if d.get("heterogeneity_waived")]
+    declared_gates = getattr(sched.team, "gates", None) or {}
+    has_parallel = any(
+        bool(st.get("parallel_group"))
+        for rspec in sched.team.task_routes.values()
+        for st in (rspec.get("steps") or [])
+    )
+
+    # 1. Missing deterministic Gate when real rejections/gate-less coding failures occurred
+    domain = sched.project.spec.domain if sched.project else "general"
+    if not declared_gates and (len(req_changes) >= 1 or domain in ("software-dev", "coding-software", "rsi-benchmark")):
         suggestions.append(
             {
-                "kind": "execution_bottleneck",
-                "mutation": "Equip a domain SOP skill on the builder Person or narrow non-essential public Slots to reduce context noise.",
-                "evidence": f"rejected_rounds={rej_rounds}",
+                "kind": "missing_deterministic_gate",
+                "mutation": "Add a native `Gate('verify_gate', cmd='pytest -q', require_non_empty_diff=True, output_slot=slot_gate_report)` and append `gate_verify.check()` to `Loop(steps=[...])`.",
+                "evidence": f"declared_gates=0, reject_or_request_changes={len(req_changes)}, domain={domain}",
             }
         )
 
-    # 2. Check Person calibration anomalies (validator failures, prose-only rebuttals, low human approval)
+    # 2. Gate failures trace analysis (empty diff, prose-only unchanged diff, or regressions)
+    if gate_fails:
+        failure_kinds: set[str] = set()
+        for gf in gate_fails:
+            for msg in (gf.get("payload") or {}).get("failures") or []:
+                head = str(msg).split(":", 1)[0].strip()
+                if head:
+                    failure_kinds.add(head)
+        suggestions.append(
+            {
+                "kind": "deterministic_gate_failures",
+                "mutation": "Graduate recurring gate failure patterns into a builder `SKILL.md` (`porg people graduate`) and feed `gate_report` into the builder's `reads`.",
+                "evidence": f"gate_fails={len(gate_fails)}, kinds={sorted(failure_kinds)}",
+            }
+        )
+
+    # 3. Single-draft anchoring: repeated rejections on a serial single-builder topology
+    rej_rounds = int(state.get("rejected_rounds") or 0)
+    if (rej_rounds >= 2 or len(req_changes) >= 2) and not has_parallel:
+        suggestions.append(
+            {
+                "kind": "single_draft_anchoring",
+                "mutation": "Evolve single serial builder into `Parallel(builder_a.handoff(...), builder_b.handoff(...))` independent solution tournament before blind critique.",
+                "evidence": f"reject_or_request_changes={len(req_changes)}, rejected_rounds={rej_rounds}, parallel_groups=0",
+            }
+        )
+
+    # 4. Same-family blind-spot risk when heterogeneity was waived
+    if waived_het:
+        suggestions.append(
+            {
+                "kind": "same_family_blind_spot",
+                "mutation": "Bind blind referee to a distinct model family via `distinct_from=[builder]` instead of waiving heterogeneity.",
+                "evidence": f"heterogeneity_waived_decisions={len(waived_het)}/{len(decisions)}",
+            }
+        )
+
+    # 5. Check Person calibration anomalies (validator failures, prose-only rebuttals, low human approval)
     for role in sched.team.roster:
         p_rt = sched.resolve_person_for_role(role)
         if p_rt is None:
@@ -247,7 +295,7 @@ def diagnose_project_org(sched: TaskScheduler) -> dict[str, Any]:
                 }
             )
 
-    # 3. Check blind critic validator coverage
+    # 6. Check blind critic validator coverage
     for role in sched.team.roster:
         pspec = sched.personas[role]
         if pspec.context_contract.get("anonymize_sources") and not pspec.decision_contract.get("validators"):
@@ -259,7 +307,7 @@ def diagnose_project_org(sched: TaskScheduler) -> dict[str, Any]:
                 }
             )
 
-    # 4. Check budget concentration
+    # 7. Check budget concentration
     if sched.project is not None:
         b = sched.project.budget_summary()
         if b["max_total_usd"] > 0 and (b["spent_usd"] / b["max_total_usd"]) > 0.75:
@@ -275,7 +323,7 @@ def diagnose_project_org(sched: TaskScheduler) -> dict[str, Any]:
         suggestions.append(
             {
                 "kind": "healthy_minimal_org",
-                "mutation": "Current organization topology is healthy; record it into the global Org Pareto Archive (`porg orgs record`) once accepted.",
+                "mutation": "Current organization topology is healthy; record it into the global Org Pareto Archive (`porg evolve record`) once accepted.",
                 "evidence": f"decisions={len(decisions)}, human_resolutions={len(resolutions)}, rejected_rounds={rej_rounds}",
             }
         )
@@ -284,9 +332,83 @@ def diagnose_project_org(sched: TaskScheduler) -> dict[str, Any]:
         "workspace": str(sched.workspace_root),
         "team": sched.team.name,
         "decisions_count": len(decisions),
+        "request_changes_count": len(req_changes),
+        "gate_fails_count": len(gate_fails),
         "rejected_rounds": rej_rounds,
+        "declared_gates": sorted(declared_gates.keys()),
         "suggestions": suggestions,
     }
+
+
+def evolve_org_py(
+    sched: TaskScheduler,
+    *,
+    gate_cmd: str = "pytest -q",
+    apply: bool = False,
+    out_path: Path | None = None,
+) -> dict[str, Any]:
+    """Trace-driven deterministic mutation of a project's `org.py` (statically verified via `parse_org_dsl`)."""
+    diag = diagnose_project_org(sched)
+    kinds = {s["kind"] for s in diag["suggestions"]}
+    src = decompile_project_to_org_py(sched.workspace_root, team_name=sched.team.name)
+    applied_mutations: list[str] = []
+
+    # Mutation 1: Inject `evidence_anchor_required` onto blind roles missing validators
+    if "weak_audit_gate" in kinds:
+        new_lines: list[str] = []
+        for ln in src.splitlines():
+            if "blind=True" in ln and "validators=" not in ln and ln.rstrip().endswith(")"):
+                ln = ln.rstrip()[:-1] + ", validators=['evidence_anchor_required'])"
+                applied_mutations.append("added_blind_evidence_anchor_validator")
+            new_lines.append(ln)
+        src = "\n".join(new_lines) + "\n"
+
+    # Mutation 2: Inject native deterministic `Gate(...)` + `slot_gate_report` + `gate_verify.check()`
+    if "missing_deterministic_gate" in kinds and "Gate(" not in src:
+        lines = src.splitlines()
+        loop_idx = next((i for i, ln in enumerate(lines) if "Loop(" in ln), len(lines))
+        insert_block: list[str] = []
+        if "slot_gate_report" not in src:
+            # Find reader vars (all Person vars)
+            pvars = [
+                ln.split("=", 1)[0].strip()
+                for ln in lines
+                if "= Person." in ln or "= Person(" in ln
+            ]
+            readers_s = f"[{', '.join(pvars)}]" if pvars else "[]"
+            insert_block.append(
+                f"slot_gate_report = Slot('gate_report', 'gate_report.json', read={readers_s}, format='json')"
+            )
+        insert_block.append(
+            f"gate_verify = Gate('verify_gate', cmd={gate_cmd!r}, require_non_empty_diff=True, output_slot=slot_gate_report)"
+        )
+        insert_block.append("")
+        lines = lines[:loop_idx] + insert_block + lines[loop_idx:]
+        # Append gate_verify.check() right before closing `])` of Loop
+        for i in range(len(lines) - 1, -1, -1):
+            if lines[i].strip() == "])":
+                lines.insert(i, "    gate_verify.check(),")
+                break
+        src = "\n".join(lines) + "\n"
+        applied_mutations.append("injected_native_verify_gate")
+
+    # Fail-closed static AST validation of evolved org.py
+    ir = parse_org_dsl(src)
+    target = (out_path or (sched.workspace_root / "org.evolved.py")).resolve()
+    target.write_text(src, encoding="utf-8")
+
+    result: dict[str, Any] = {
+        "status": "evolved" if applied_mutations else "unchanged",
+        "diagnosis": diag,
+        "applied_mutations": applied_mutations,
+        "evolved_path": str(target),
+        "org_sha256": ir.source_sha256,
+        "gates": [g.name for g in ir.gates],
+    }
+    if apply:
+        compiled = compile_org_source(src, sched.workspace_root, force=True)
+        result["compiled"] = compiled
+    return result
 
 
 def _pick_best_person(all_people: list[dict[str, Any]], role: str) -> dict[str, Any] | None:
@@ -434,17 +556,28 @@ def synthesize_org(
         else:
             lines.append(f"{sname} = Slot({sname!r}, {spath!r}, write=[builder], read=[advisor], blind_hidden=True)")
 
+    use_gate = dom in ("coding-software", "software-dev", "rsi-benchmark")
+    if use_gate:
+        lines.extend(
+            [
+                "gate_report = Slot('gate_report', 'gate_report.json', read=[builder, advisor, critic], format='json')",
+                "verify_gate = Gate('verify_gate', cmd='pytest -q', require_non_empty_diff=True, output_slot=gate_report)",
+            ]
+        )
+
     lines.extend(
         [
             "",
-            "# 3. Anti-sycophancy execution loop with HITL gate",
+            "# 3. Anti-sycophancy execution loop with deterministic gate & HITL sign-off",
             f"workflow = Loop(name='main_cycle', max_rounds=3, human_gate={cfg['human_gate']!r}, steps=[",
             f"    critic.blind_review(reads=[{', '.join(blind_reads)}]),",
             f"    advisor.verdict(reads=[{', '.join(all_reads)}, 'decisions']),",
             f"    builder.evidence_rebuttal(reads=[{', '.join(all_reads)}, 'decisions'], must_modify=[{primary_slot}]),",
-            "])",
         ]
     )
+    if use_gate:
+        lines.append("    verify_gate.check(),")
+    lines.append("])")
     org_source = "\n".join(lines) + "\n"
 
     # Statically verify synthesized org.py before returning (guaranteed 100% compilable!)

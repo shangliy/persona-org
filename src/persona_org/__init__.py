@@ -39,6 +39,7 @@ from .dx import (
     scaffold_starter_artifacts,
     start_project,
 )
+from .gate import GateExecutionError, GateSpec, run_gate
 from .mcp_server import PersonaMCPServer
 from .memory import MemoryManager
 from .org_dsl import (
@@ -52,6 +53,7 @@ from .org_synth import (
     OrgArchive,
     default_org_archive_dir,
     diagnose_project_org,
+    evolve_org_py,
     synthesize_org,
 )
 from .people import (
@@ -122,7 +124,7 @@ from .spec import (
 )
 from .templates import describe_templates, list_templates, scaffold_project, scaffold_workspace
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "AnthropicProvider",
@@ -138,6 +140,8 @@ __all__ = [
     "DryRunProvider",
     "GeminiProvider",
     "GoalNotConfirmedError",
+    "GateExecutionError",
+    "GateSpec",
     "GraderTamperError",
     "HeldOutFirewall",
     "HeldOutLeakageError",
@@ -192,6 +196,7 @@ __all__ = [
     "discover_skills",
     "discover_teams",
     "estimate_tokens",
+    "evolve_org_py",
     "find_workspace_root",
     "generate_project_yaml",
     "graduate_cards_to_skill",
@@ -218,6 +223,7 @@ __all__ = [
     "resolve_effective_skills",
     "resolve_pricing_with_status",
     "run_doctor",
+    "run_gate",
     "scaffold_project",
     "scaffold_starter_artifacts",
     "scaffold_workspace",

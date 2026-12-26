@@ -115,6 +115,18 @@ class OrgSlotDef:
 
 
 @dataclass
+class OrgGateDef:
+    var_name: str
+    name: str
+    cmd: str = ""
+    cwd: str = "."
+    require_non_empty_diff: bool = False
+    require_diff_changed_slot: str = ""
+    timeout_sec: int = 180
+    output_slot: str = ""
+
+
+@dataclass
 class OrgStepDef:
     role: str
     protocol: str
@@ -123,6 +135,7 @@ class OrgStepDef:
     skills: list[str] = field(default_factory=list)
     validators: list[str] = field(default_factory=list)
     parallel_group: str | None = None
+    gate: str | None = None
 
 
 @dataclass
@@ -141,6 +154,7 @@ class CompiledOrgIR:
     slots: list[OrgSlotDef]
     loop: OrgLoopDef
     source_sha256: str
+    gates: list[OrgGateDef] = field(default_factory=list)
 
 
 def _slugify_id(text: str, fallback: str = "org-project") -> str:
@@ -182,6 +196,7 @@ class _SafeOrgASTEvaluator:
         self.project: OrgProjectDef | None = None
         self.people: list[OrgPersonDef] = []
         self.slots: list[OrgSlotDef] = []
+        self.gates: list[OrgGateDef] = []
         self.loop: OrgLoopDef | None = None
         self._parallel_idx = 0
 
@@ -225,6 +240,7 @@ class _SafeOrgASTEvaluator:
             slots=self.slots,
             loop=self.loop,
             source_sha256=canonical_sha256(source),
+            gates=self.gates,
         )
         _static_check_ir(ir)
         return ir
@@ -300,6 +316,8 @@ class _SafeOrgASTEvaluator:
                 return self._build_person(args, kw, var_name=assigned_var)
             if fname == "Slot":
                 return self._build_slot(args, kw, var_name=assigned_var)
+            if fname == "Gate":
+                return self._build_gate(args, kw, var_name=assigned_var)
             if fname == "Step":
                 return self._build_step(args, kw)
             if fname == "Parallel":
@@ -308,10 +326,10 @@ class _SafeOrgASTEvaluator:
                 return self._build_loop(args, kw)
             raise OrgDSLCompileError(
                 f"Line {call.lineno}: unknown/disallowed function `{fname}` "
-                "(allowed: Project, Person, Slot, Step, Parallel, Loop)"
+                "(allowed: Project, Person, Slot, Gate, Step, Parallel, Loop)"
             )
 
-        # 2. Method calls: Person.use(...) or <person_var>.blind_review(...) / .verdict(...) / .evidence_rebuttal(...) / .handoff(...)
+        # 2. Method calls: Person.use(...) or <person_var>.<protocol>(...) or <gate_var>.check(...)
         if isinstance(func, ast.Attribute):
             if func.attr.startswith("_"):
                 raise OrgDSLCompileError(f"Line {call.lineno}: dunder method `{func.attr}` is disallowed")
@@ -323,6 +341,8 @@ class _SafeOrgASTEvaluator:
                 if isinstance(target, OrgPersonDef) and func.attr in _METHOD_TO_PROTOCOL:
                     args, kw = self._eval_kwargs(call)
                     return self._build_step([target, _METHOD_TO_PROTOCOL[func.attr], *args], kw)
+                if isinstance(target, OrgGateDef) and func.attr == "check":
+                    return OrgStepDef(role=f"gate:{target.name}", protocol="GATE", gate=target.name)
             raise OrgDSLCompileError(
                 f"Line {call.lineno}: disallowed method call `{ast.unparse(func)}(...)`"
             )
@@ -433,6 +453,42 @@ class _SafeOrgASTEvaluator:
         self.slots.append(sdef)
         return sdef
 
+    def _build_gate(self, args: list[Any], kw: dict[str, Any], *, var_name: str) -> OrgGateDef:
+        if len(args) >= 2:
+            name, cmd = str(args[0]).strip(), str(args[1]).strip()
+        elif len(args) == 1:
+            arg0 = str(args[0]).strip()
+            if (
+                "cmd" in kw
+                or "require_non_empty_diff" in kw
+                or "require_diff_changed_slot" in kw
+                or _ID_RE.fullmatch(arg0)
+            ):
+                name = arg0
+                cmd = str(kw.get("cmd") or "").strip()
+            else:
+                name = str(kw.get("name") or var_name or "verify_gate").strip().lower()
+                cmd = arg0
+        else:
+            name = str(kw.get("name") or var_name or "verify_gate").strip().lower()
+            cmd = str(kw.get("cmd") or "").strip()
+        if not name or not _ID_RE.fullmatch(name):
+            raise OrgDSLCompileError(f"Invalid Gate name {name!r} (expected lowercase slug)")
+        diff_slot = kw.get("require_diff_changed_slot")
+        out_slot = kw.get("output_slot")
+        gdef = OrgGateDef(
+            var_name=var_name or name,
+            name=name,
+            cmd=cmd,
+            cwd=str(kw.get("cwd") or ".").strip() or ".",
+            require_non_empty_diff=bool(kw.get("require_non_empty_diff", False)),
+            require_diff_changed_slot=self._resolve_slot_ref(diff_slot) if diff_slot else "",
+            timeout_sec=int(kw.get("timeout_sec", 180)),
+            output_slot=self._resolve_slot_ref(out_slot) if out_slot else "",
+        )
+        self.gates.append(gdef)
+        return gdef
+
     def _build_step(self, args: list[Any], kw: dict[str, Any]) -> OrgStepDef:
         if len(args) < 2:
             raise OrgDSLCompileError("Step requires (person, protocol)")
@@ -539,8 +595,31 @@ def _static_check_ir(ir: CompiledOrgIR) -> None:
                     f"Blind isolation violation: blind_hidden slot {s.name!r} cannot be read by blind role {r_role!r}"
                 )
 
+    gates_by_name: dict[str, OrgGateDef] = {}
+    for g in ir.gates:
+        if g.name in gates_by_name:
+            raise OrgDSLCompileError(f"Duplicate Gate name {g.name!r} in org.py")
+        if not (g.cmd or g.require_non_empty_diff or g.require_diff_changed_slot):
+            raise OrgDSLCompileError(
+                f"Gate {g.name!r} must specify at least one check (`cmd`, `require_non_empty_diff=True`, or `require_diff_changed_slot`)"
+            )
+        cwd_p = Path(g.cwd)
+        if cwd_p.is_absolute() or ".." in cwd_p.parts:
+            raise OrgDSLCompileError(f"Gate {g.name!r} cwd must be relative inside workspace (no `..`): {g.cwd!r}")
+        if g.output_slot and g.output_slot not in slots_by_name:
+            raise OrgDSLCompileError(f"Gate {g.name!r} output_slot references undeclared slot {g.output_slot!r}")
+        if g.require_diff_changed_slot and g.require_diff_changed_slot not in slots_by_name:
+            raise OrgDSLCompileError(
+                f"Gate {g.name!r} require_diff_changed_slot references undeclared slot {g.require_diff_changed_slot!r}"
+            )
+        gates_by_name[g.name] = g
+
     # Validate loop steps, rebuttal evidence enforcement, and step-level reads
     for st in ir.loop.steps:
+        if st.protocol == "GATE" or st.gate:
+            if not st.gate or st.gate not in gates_by_name:
+                raise OrgDSLCompileError(f"Loop gate step references unknown Gate {st.gate!r}")
+            continue
         if st.role not in by_role:
             raise OrgDSLCompileError(f"Loop step references unknown role {st.role!r}")
         p = by_role[st.role]
@@ -603,6 +682,8 @@ def compile_org_source(
             if s.name not in reads_by_role[w]:
                 reads_by_role[w].append(s.name)
     for st in ir.loop.steps:
+        if st.protocol == "GATE" or st.gate:
+            continue
         for rs in st.reads:
             if rs not in reads_by_role[st.role]:
                 reads_by_role[st.role].append(rs)
@@ -720,12 +801,32 @@ def compile_org_source(
 
     route_steps: list[dict[str, Any]] = []
     for st in ir.loop.steps:
+        if st.protocol == "GATE" or st.gate:
+            route_steps.append({"gate": st.gate, "protocol": "GATE"})
+            continue
         step_dict: dict[str, Any] = {"persona": st.role, "protocol": st.protocol}
         if st.skills:
             step_dict["skills"] = list(st.skills)
         if st.parallel_group:
             step_dict["parallel_group"] = st.parallel_group
         route_steps.append(step_dict)
+
+    gates_doc: dict[str, dict[str, Any]] = {}
+    for g in ir.gates:
+        g_entry: dict[str, Any] = {}
+        if g.cmd:
+            g_entry["cmd"] = g.cmd
+        if g.cwd and g.cwd != ".":
+            g_entry["cwd"] = g.cwd
+        if g.require_non_empty_diff:
+            g_entry["require_non_empty_diff"] = True
+        if g.require_diff_changed_slot:
+            g_entry["require_diff_changed_slot"] = g.require_diff_changed_slot
+        if g.timeout_sec != 180:
+            g_entry["timeout_sec"] = g.timeout_sec
+        if g.output_slot:
+            g_entry["output_slot"] = g.output_slot
+        gates_doc[g.name] = g_entry
 
     team_doc: dict[str, Any] = {
         "schema_version": 1,
@@ -762,6 +863,8 @@ def compile_org_source(
             }
         },
     }
+    if gates_doc:
+        team_doc["gates"] = gates_doc
     tdir = dest / "teams" / ir.project.team
     tdir.mkdir(parents=True, exist_ok=True)
     (tdir / "TEAM.yaml").write_text(
@@ -920,6 +1023,30 @@ def decompile_project_to_org_py(workspace_root: Path, *, team_name: str | None =
             extra_s = (", " + ", ".join(extra)) if extra else ""
             lines.append(f"{sv} = Slot({sname!r}, {sdef['path']!r}{extra_s})")
 
+    gate_vars: dict[str, str] = {}
+    if getattr(sched.team, "gates", None):
+        lines.append("")
+        for gname, gspec in sched.team.gates.items():
+            clean_g = re.sub(r"[^a-z0-9_]", "_", gname)
+            gv = clean_g if (clean_g.startswith("gate_") or clean_g.endswith("_gate")) else f"gate_{clean_g}"
+            gate_vars[gname] = gv
+            gkw: list[str] = []
+            if gspec.get("cmd"):
+                gkw.append(f"cmd={gspec['cmd']!r}")
+            if gspec.get("cwd") and gspec["cwd"] != ".":
+                gkw.append(f"cwd={gspec['cwd']!r}")
+            if gspec.get("require_non_empty_diff"):
+                gkw.append("require_non_empty_diff=True")
+            if gspec.get("require_diff_changed_slot"):
+                ds = gspec["require_diff_changed_slot"]
+                gkw.append(f"require_diff_changed_slot={slot_vars.get(ds, repr(ds))}")
+            if gspec.get("output_slot"):
+                oslot = gspec["output_slot"]
+                gkw.append(f"output_slot={slot_vars.get(oslot, repr(oslot))}")
+            if gspec.get("timeout_sec") and gspec["timeout_sec"] != 180:
+                gkw.append(f"timeout_sec={int(gspec['timeout_sec'])}")
+            lines.append(f"{gv} = Gate({gname!r}, {', '.join(gkw)})")
+
     route = pick_primary_route(sched)
     steps = sched.team.task_routes[route]["steps"]
     gates = list(sched.team.human_gates.get("advisor_verdicts_requiring_confirm") or [])
@@ -927,6 +1054,10 @@ def decompile_project_to_org_py(workspace_root: Path, *, team_name: str | None =
     lines.append("")
     lines.append(f"workflow = Loop(name={route!r}, max_rounds=3, human_gate={gates!r}, steps=[")
     for st in steps:
+        if st.get("protocol") == "GATE" or st.get("gate"):
+            gv = gate_vars.get(st["gate"], f"gate_{st['gate']}")
+            lines.append(f"    {gv}.check(),")
+            continue
         v = var_by_role[st["persona"]]
         meth = {v2: k2 for k2, v2 in _METHOD_TO_PROTOCOL.items()}.get(st["protocol"], "handoff")
         extra_st: list[str] = []

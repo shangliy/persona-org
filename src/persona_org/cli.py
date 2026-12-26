@@ -33,7 +33,7 @@ from .dx import (
 )
 from .mcp_server import PersonaMCPServer
 from .org_dsl import compile_org_source, decompile_project_to_org_py
-from .org_synth import OrgArchive, diagnose_project_org, synthesize_org
+from .org_synth import OrgArchive, diagnose_project_org, evolve_org_py, synthesize_org
 from .people import PeopleRegistry, VALID_CARD_KINDS
 from .project import ProjectRuntime, load_project
 from .providers import DryRunProvider, ProviderRegistry
@@ -78,97 +78,284 @@ def _make_registry(workspace: Path | None, providers_config: Path | None) -> Pro
     return reg
 
 
+def _build_provider_resolver(
+    sched: TaskScheduler,
+    ws: Path,
+    args: argparse.Namespace,
+) -> Any:
+    if args.provider == "dry-run":
+        if not args.dry_run_json:
+            raise ValueError("--dry-run-json is required when --provider dry-run")
+        fixtures = json.loads(args.dry_run_json.read_text(encoding="utf-8"))
+        dry = DryRunProvider(fixtures)
+        return lambda spec, disallowed: dry
+    reg = _make_registry(ws, args.providers_config)
+    pmap = _parse_provider_map(getattr(args, "provider_map", None))
+    return lambda spec, disallowed: sched.resolve_provider(
+        reg,
+        spec,
+        disallowed_families=disallowed,
+        explicit_provider=args.provider,
+        provider_map=pmap,
+        model=getattr(args, "model", None),
+        base_url=getattr(args, "base_url", None),
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
-        prog="persona-org",
-        description="Declarative multi-agent persona organization with isolated blackboards, HITL gates, and multi-provider adapters.",
+        prog="porg",
+        description=(
+            "persona-org v0.2 — Org-as-Code (`org.py`) multi-agent OS with blind isolation, "
+            "deterministic Gate(...) checks, People FTS5 memory, and trace-driven evolution."
+        ),
     )
-    ap.add_argument("--workspace", type=Path, default=None, help="Workspace root containing PROJECT.yaml or teams/ (auto-detected upward if omitted)")
+    ap.add_argument("--workspace", type=Path, default=None, help="Workspace root containing org.py / PROJECT.yaml / teams/ (auto-detected upward)")
     ap.add_argument("--team", default=None, help="Team name under teams/<team>/TEAM.yaml (auto-detected if omitted)")
     ap.add_argument("--providers-config", type=Path, default=None, help="Optional providers.yaml path")
-    ap.add_argument("--json", dest="as_json", action="store_true", help="Force raw JSON output for porcelain commands")
-    sub = ap.add_subparsers(dest="action", required=True)
-
-    # --- Everyday zero-friction porcelain commands ---
-    p_start = sub.add_parser(
-        "start",
-        help='1-command Idea -> Acceptance Criteria -> Auto-Scaffold -> Launch Agents + Live Board (`porg start "Write a paper on ..."`)',
+    ap.add_argument("--json", dest="as_json", action="store_true", help="Force raw JSON output")
+    sub = ap.add_subparsers(
+        dest="action",
+        required=True,
+        title="commands",
+        metavar="{new,run,status,people,evolve,mcp}",
     )
-    p_start.add_argument("idea", help="Plain-language idea or rough direction")
-    p_start.add_argument("--dir", dest="dest", type=Path, default=None, help="Target directory (defaults to ./<slug>)")
+
+    # =========================================================================
+    # 6 ORTHOGONAL PRIMARY VERBS (shown in `porg --help`)
+    # =========================================================================
+
+    # 1. `porg new`: Create from idea / synthesize org.py / compile org.py / decompile
+    p_new = sub.add_parser(
+        "new",
+        help='Create a project from an idea (`porg new "Build X"`), compile `--from org.py`, or `--decompile`',
+    )
+    p_new.add_argument("goal", nargs="?", default=None, help="Plain-language project idea or goal")
+    p_new.add_argument("--from", dest="from_org", type=Path, default=None, help="Compile an existing org.py OrgDSL file")
+    p_new.add_argument("--synth", action="store_true", help="Synthesize a minimal org.py (with native Gate) instead of legacy template")
+    p_new.add_argument("--decompile", action="store_true", help="Decompile current workspace into a clean org.py")
+    p_new.add_argument("--out", type=Path, default=None, help="Output path for --synth / --decompile")
+    p_new.add_argument("--dir", dest="dest", type=Path, default=None, help="Target project directory")
+    p_new.add_argument("--template", choices=list_templates(), default=None)
+    p_new.add_argument("--domain", default=None)
+    p_new.add_argument("--budget", type=float, default=25.0, help="Hard USD budget cap")
+    p_new.add_argument("--people-scope", choices=("global", "local"), default="global")
+    p_new.add_argument("--force", action="store_true")
+
+    # 2. `porg run`: Run a step, deterministic `--gate`, or multi-round `--loop`
+    p_run = sub.add_parser(
+        "run",
+        help="Run a persona step, deterministic `--gate <name>`, or multi-round `--loop`",
+    )
+    p_run.add_argument("--work-dir", type=Path, default=None)
+    p_run.add_argument("--gate", default=None, help="Execute a declared deterministic Gate from org.py / TEAM.yaml")
+    p_run.add_argument("--prior-sha", default="", help="Optional prior diff SHA-256 for MUST_MODIFY gate check")
+    p_run.add_argument("--loop", dest="run_loop_mode", action="store_true", help="Run cyclic multi-round loop")
+    p_run.add_argument("--rounds", type=int, default=3, help="Max rounds for --loop")
+    p_run.add_argument("--task", default=None, help="Task route (auto-detected if omitted)")
+    p_run.add_argument("--prompt", default=None, help="Task prompt (defaults to PROJECT.yaml goal)")
+    p_run.add_argument("--persona", default=None)
+    p_run.add_argument("--protocol", default=None)
+    p_run.add_argument("--domain", default="general")
+    p_run.add_argument("--tags", default=None, help="Comma-separated context tags")
+    p_run.add_argument("--provider", default="auto")
+    p_run.add_argument("--provider-map", default=None)
+    p_run.add_argument("--model", default=None)
+    p_run.add_argument("--base-url", default=None)
+    p_run.add_argument("--dry-run-json", type=Path, default=None)
+
+    # 3. `porg status`: Unified board / next / inbox / approve / doctor
+    p_stat = sub.add_parser(
+        "status",
+        help="Inspect state, live Kanban (`--board`/`--web`/`--watch`), `--next`, `--inbox`, `--approve`, or `--doctor`",
+    )
+    p_stat.add_argument("--work-dir", type=Path, default=None)
+    p_stat.add_argument("--board", action="store_true", help="Render terminal Kanban board")
+    p_stat.add_argument("--watch", action="store_true", help="Continuously refresh terminal board")
+    p_stat.add_argument("--interval", type=float, default=2.0)
+    p_stat.add_argument("--web", action="store_true", help="Launch local Looseleaf Web Kanban UI (127.0.0.1)")
+    p_stat.add_argument("--host", default="127.0.0.1")
+    p_stat.add_argument("--allow-non-local", action="store_true")
+    p_stat.add_argument("--port", type=int, default=8765)
+    p_stat.add_argument("--write-md", action="store_true", help="Write/refresh BOARD.md")
+    p_stat.add_argument("--next", dest="show_next", action="store_true", help="Show deterministic next-step guidance")
+    p_stat.add_argument("--inbox", dest="show_inbox", action="store_true", help="Show pending HITL approvals")
+    p_stat.add_argument("--approve", dest="approve_id", default=None, help="Approve a specific HITL item ID")
+    p_stat.add_argument("--approve-all", action="store_true", help="Approve all pending HITL items")
+    p_stat.add_argument("--note", default="Approved via porg status")
+    p_stat.add_argument("--doctor", dest="show_doctor", action="store_true", help="Run 1-second environment health check")
+
+    # 4. `porg people`: Talent pool, FTS5 utility memory & Skills graduation
+    p_ppl = sub.add_parser(
+        "people",
+        help="Manage concrete People (`person = new Persona()`), FTS5 utility memory, and graduated Skills",
+    )
+    ppl_sub = p_ppl.add_subparsers(dest="ppl_action", required=True)
+
+    ppl_cr = ppl_sub.add_parser("create", help="Instantiate a new concrete Person from a Persona class")
+    ppl_cr.add_argument("person_id")
+    ppl_cr.add_argument("--persona", required=True)
+    ppl_cr.add_argument("--name", dest="display_name", default=None)
+    ppl_cr.add_argument("--provider", default=None)
+    ppl_cr.add_argument("--model", default=None)
+    ppl_cr.add_argument("--trait", action="append", default=[])
+    ppl_cr.add_argument("--skill", action="append", default=[])
+    ppl_cr.add_argument("--mount", action="append", default=[])
+    ppl_cr.add_argument("--scope", choices=("global", "local"), default="global")
+    ppl_cr.add_argument("--force", action="store_true")
+
+    ppl_ls = ppl_sub.add_parser("list", help="List available People across local and global talent pools")
+    ppl_ls.add_argument("--persona", default=None)
+    ppl_ls.add_argument("--all", dest="include_inactive", action="store_true")
+
+    ppl_sh = ppl_sub.add_parser("show", help="Inspect a Person's profile, calibration dossier, and FTS5 memory cards")
+    ppl_sh.add_argument("person_id")
+
+    ppl_lrn = ppl_sub.add_parser("learn", help="Add a learned experience/anti-pattern card to a Person's FTS5 memory")
+    ppl_lrn.add_argument("person_id")
+    ppl_lrn.add_argument("--id", dest="card_id", required=True)
+    ppl_lrn.add_argument("--title", required=True)
+    ppl_lrn.add_argument("--body", required=True)
+    ppl_lrn.add_argument("--kind", choices=sorted(VALID_CARD_KINDS), default="lesson")
+    ppl_lrn.add_argument("--general", action="store_true")
+    ppl_lrn.add_argument("--tags", default="")
+    ppl_lrn.add_argument("--sources", default="")
+    ppl_lrn.add_argument("--project-origin", default="")
+
+    ppl_fb = ppl_sub.add_parser("feedback", help="Record helpful/unhelpful utility feedback on a Person's memory card")
+    ppl_fb.add_argument("person_id")
+    ppl_fb.add_argument("card_id")
+    fb_grp = ppl_fb.add_mutually_exclusive_group(required=True)
+    fb_grp.add_argument("--helpful", action="store_true")
+    fb_grp.add_argument("--unhelpful", action="store_true")
+
+    ppl_ev = ppl_sub.add_parser("evolve", help="Audit or apply memory eviction (negative-utility / stale cards)")
+    ppl_ev.add_argument("person_id")
+    ppl_ev.add_argument("--stale-days", type=int, default=30)
+    ppl_ev.add_argument("--apply", action="store_true")
+
+    ppl_as = ppl_sub.add_parser("assign", help="Assign a concrete Person to a Persona role in current PROJECT.yaml")
+    ppl_as.add_argument("role")
+    ppl_as.add_argument("person_id")
+    ppl_as.add_argument("--project", type=Path, default=None)
+
+    ppl_eq = ppl_sub.add_parser("equip", help="Equip a Skill onto a concrete Person")
+    ppl_eq.add_argument("person_id")
+    ppl_eq.add_argument("skill_name")
+
+    ppl_ueq = ppl_sub.add_parser("unequip", help="Remove a Skill from a concrete Person")
+    ppl_ueq.add_argument("person_id")
+    ppl_ueq.add_argument("skill_name")
+
+    ppl_grad = ppl_sub.add_parser("graduate", help="Distill a Person's verified cards into a shared SKILL.md")
+    ppl_grad.add_argument("person_id")
+    ppl_grad.add_argument("--to-skill", required=True)
+    ppl_grad.add_argument("--cards", default=None)
+    ppl_grad.add_argument("--min-helpful", type=int, default=1)
+    ppl_grad.add_argument("--description", default=None)
+    ppl_grad.add_argument("--scope", choices=("global", "local"), default="global")
+    ppl_grad.add_argument("--force", action="store_true")
+
+    ppl_sub.add_parser("skills", help="List all discoverable Skills across project, ~/.persona-org, and coding-agent hosts")
+
+    # 5. `porg evolve`: Trace-driven diagnosis, AST org.py mutation & Pareto OrgArchive
+    p_evo = sub.add_parser(
+        "evolve",
+        help="Trace-driven fault diagnosis (`diagnose`), AST `org.py` mutation (`mutate`), and Pareto `OrgArchive` (`record`/`frontier`/`list`)",
+    )
+    evo_sub = p_evo.add_subparsers(dest="evo_action", required=True)
+    evo_sub.add_parser("diagnose", help="Analyze blackboard/gate traces and recommend surgical org.py mutations")
+    evo_mut = evo_sub.add_parser("mutate", help="Synthesize an AST-verified mutated org.py from real failure traces")
+    evo_mut.add_argument("--gate-cmd", default="pytest -q", help="Deterministic verification command if injecting Gate")
+    evo_mut.add_argument("--out", type=Path, default=None, help="Output path (defaults to org.evolved.py)")
+    evo_mut.add_argument("--apply", action="store_true", help="Compile and activate the evolved org.py immediately")
+    evo_rec = evo_sub.add_parser("record", help="Record current org.py + empirical score/cost into Pareto OrgArchive")
+    evo_rec.add_argument("--org-id", required=True)
+    evo_rec.add_argument("--score", type=float, required=True)
+    evo_rec.add_argument("--org-file", type=Path, default=None)
+    evo_rec.add_argument("--cost-usd", type=float, default=None)
+    evo_rec.add_argument("--notes", default="")
+    evo_fr = evo_sub.add_parser("frontier", help="Show Pareto-optimal org.py blueprints (score vs cost vs roles)")
+    evo_fr.add_argument("--domain", default=None)
+    evo_ls = evo_sub.add_parser("list", help="List archived org.py blueprints")
+    evo_ls.add_argument("--domain", default=None)
+
+    # 6. `porg mcp`: MCP server + coding-agent host setup
+    p_mcp = sub.add_parser("mcp", help="Run zero-dep JSON-RPC 2.0 MCP stdio server (or `--setup-all-hosts` to install Agent Skills)")
+    p_mcp.add_argument("--setup-all-hosts", action="store_true", help="Install SKILL.md into Antigravity, Claude Code, and Codex")
+    p_mcp.add_argument("--setup-dest", type=Path, default=None, help="Install SKILL.md to a specific path")
+    p_mcp.add_argument("--no-overwrite", action="store_true")
+
+    # =========================================================================
+    # BACKWARD-COMPATIBLE ALIASES & PLUMBING (hidden from clean `--help`)
+    # =========================================================================
+    p_start = sub.add_parser("start")
+    p_start.add_argument("idea")
+    p_start.add_argument("--dir", dest="dest", type=Path, default=None)
     p_start.add_argument("--template", choices=list_templates(), default=None)
     p_start.add_argument("--domain", default=None)
-    p_start.add_argument("--budget", type=float, default=25.0, help="Hard USD budget cap")
-    p_start.add_argument("--yes", "-y", dest="auto_yes", action="store_true", help="Confirm criteria immediately and launch persona agents")
+    p_start.add_argument("--budget", type=float, default=25.0)
+    p_start.add_argument("--yes", "-y", dest="auto_yes", action="store_true")
     p_start.add_argument("--rounds", type=int, default=2)
     p_start.add_argument("--provider", default="auto")
     p_start.add_argument("--provider-map", default=None)
-    p_start.add_argument("--assign", default=None, help="Zero-copy global person assignments, e.g. reviewer=rev_strict,professor=prof_zhang")
-    p_start.add_argument("--auto-staff", action="store_true", help="Automatically assign the highest-calibrated People from ~/.persona-org/people/")
+    p_start.add_argument("--assign", default=None)
+    p_start.add_argument("--auto-staff", action="store_true")
     p_start.add_argument("--model", default=None)
     p_start.add_argument("--base-url", default=None)
     p_start.add_argument("--tags", default=None)
     p_start.add_argument("--dry-run-json", type=Path, default=None)
     p_start.add_argument("--force", action="store_true")
 
-    p_next = sub.add_parser("next", help="Deterministic state-machine guide telling coding agents/users the exact next step")
+    p_next = sub.add_parser("next")
     p_next.add_argument("--work-dir", type=Path, default=None)
 
-    # --- Org-as-Code DSL (`org.py`) compiler, synthesizer, and Pareto Org Archive ---
-    p_syn = sub.add_parser("synth", help='Synthesize a statically verified minimal `org.py` from an idea (recruiting top global People + Skills)')
-    p_syn.add_argument("idea", help="Plain-language project idea")
+    p_syn = sub.add_parser("synth")
+    p_syn.add_argument("idea")
     p_syn.add_argument("--domain", default=None)
     p_syn.add_argument("--budget", type=float, default=25.0)
-    p_syn.add_argument("--out", type=Path, default=None, help="Optional path to write synthesized org.py")
-    p_syn.add_argument("--compile-dir", type=Path, default=None, help="Immediately compile synthesized org.py into target project directory")
+    p_syn.add_argument("--out", type=Path, default=None)
+    p_syn.add_argument("--compile-dir", type=Path, default=None)
     p_syn.add_argument("--people-scope", choices=("global", "local"), default="global")
     p_syn.add_argument("--force", action="store_true")
 
-    p_cmp = sub.add_parser("compile", help="Safely AST-compile an `org.py` program into PROJECT.yaml + TEAM.yaml + PERSONA.md + BOARD.md")
-    p_cmp.add_argument("org_file", type=Path, help="Path to org.py OrgDSL file")
-    p_cmp.add_argument("--dest", type=Path, default=None, help="Target project directory (defaults to org_file parent)")
+    p_cmp = sub.add_parser("compile")
+    p_cmp.add_argument("org_file", type=Path)
+    p_cmp.add_argument("--dest", type=Path, default=None)
     p_cmp.add_argument("--people-scope", choices=("global", "local"), default="global")
     p_cmp.add_argument("--force", action="store_true")
 
-    p_dec_org = sub.add_parser("decompile", help="Decompile an existing project into a clean 25-line `org.py` OrgDSL program")
-    p_dec_org.add_argument("--out", type=Path, default=None, help="Optional file path to write decompiled org.py")
+    p_dec_org = sub.add_parser("decompile")
+    p_dec_org.add_argument("--out", type=Path, default=None)
 
-    p_orgs = sub.add_parser("orgs", help="Manage the Global Org Pareto Archive (~/.persona-org/orgs) & trace-driven diagnosis")
+    p_orgs = sub.add_parser("orgs")
     orgs_sub = p_orgs.add_subparsers(dest="orgs_action", required=True)
-    orgs_ls = orgs_sub.add_parser("list", help="List archived org.py blueprints")
+    orgs_ls = orgs_sub.add_parser("list")
     orgs_ls.add_argument("--domain", default=None)
-    orgs_fr = orgs_sub.add_parser("frontier", help="Show non-dominated Pareto-optimal org.py blueprints (score vs cost vs roles)")
+    orgs_fr = orgs_sub.add_parser("frontier")
     orgs_fr.add_argument("--domain", default=None)
-    orgs_rec = orgs_sub.add_parser("record", help="Archive the current project's org.py with its empirical score and spend")
+    orgs_rec = orgs_sub.add_parser("record")
     orgs_rec.add_argument("--org-id", required=True)
     orgs_rec.add_argument("--score", type=float, required=True)
-    orgs_rec.add_argument("--org-file", type=Path, default=None, help="Path to org.py (auto-decompiles current workspace if omitted)")
+    orgs_rec.add_argument("--org-file", type=Path, default=None)
     orgs_rec.add_argument("--cost-usd", type=float, default=None)
     orgs_rec.add_argument("--notes", default="")
-    orgs_sub.add_parser("diagnose", help="Trace-driven fault attribution recommending surgical mutations to current org.py")
+    orgs_sub.add_parser("diagnose")
 
-    p_board = sub.add_parser("board", help="Live project status board (terminal summary, --watch live refresh, --web Kanban UI, or --write-md)")
+    p_board = sub.add_parser("board")
     p_board.add_argument("--work-dir", type=Path, default=None)
-    p_board.add_argument("--watch", action="store_true", help="Continuously refresh terminal board")
-    p_board.add_argument("--interval", type=float, default=2.0, help="Refresh interval in seconds for --watch")
-    p_board.add_argument("--web", action="store_true", help="Launch local Looseleaf Paper-and-Ink Web Kanban UI (127.0.0.1)")
+    p_board.add_argument("--watch", action="store_true")
+    p_board.add_argument("--interval", type=float, default=2.0)
+    p_board.add_argument("--web", action="store_true")
     p_board.add_argument("--host", default="127.0.0.1")
-    p_board.add_argument("--allow-non-local", action="store_true", help="Explicit opt-in to bind Web Kanban outside loopback")
+    p_board.add_argument("--allow-non-local", action="store_true")
     p_board.add_argument("--port", type=int, default=8765)
-    p_board.add_argument("--write-md", action="store_true", help="Write/refresh BOARD.md in the project directory")
+    p_board.add_argument("--write-md", action="store_true")
 
-    p_new = sub.add_parser("new", help='Create a new project from one plain-language goal (e.g. `porg new "Polish launch post"`)')
-    p_new.add_argument("goal", help="Plain-language project goal")
-    p_new.add_argument("--dir", dest="dest", type=Path, default=None, help="Target directory (defaults to ./<slug>)")
-    p_new.add_argument("--template", choices=list_templates(), default=None)
-    p_new.add_argument("--domain", default=None)
-    p_new.add_argument("--budget", type=float, default=25.0, help="Hard USD budget cap")
-    p_new.add_argument("--force", action="store_true")
-
-    p_go = sub.add_parser("go", help="Smart autopilot: confirms proposed goal if needed, then runs the primary persona cycle")
+    p_go = sub.add_parser("go")
     p_go.add_argument("--work-dir", type=Path, default=None)
     p_go.add_argument("--rounds", type=int, default=2)
-    p_go.add_argument("--prompt", default=None, help="Optional override prompt (defaults to PROJECT.yaml goal)")
+    p_go.add_argument("--prompt", default=None)
     p_go.add_argument("--provider", default="auto")
     p_go.add_argument("--provider-map", default=None)
     p_go.add_argument("--model", default=None)
@@ -176,23 +363,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_go.add_argument("--tags", default=None)
     p_go.add_argument("--dry-run-json", type=Path, default=None)
 
-    p_inb = sub.add_parser("inbox", help="Show all pending HITL approvals (decisions, goal confirmers, and memory proposals)")
+    p_inb = sub.add_parser("inbox")
     p_inb.add_argument("--work-dir", type=Path, default=None)
 
-    p_app = sub.add_parser("approve", help="Approve pending HITL decisions or memory proposals (`porg approve <id>` or `--all`)")
+    p_app = sub.add_parser("approve")
     p_app.add_argument("item_id", nargs="?", default=None)
     p_app.add_argument("--all", dest="approve_all", action="store_true")
     p_app.add_argument("--note", default="Approved via porg approve")
     p_app.add_argument("--work-dir", type=Path, default=None)
 
-    sub.add_parser("doctor", help="1-second environment & workspace health check (APIs, CLIs, PROJECT.yaml, hints)")
+    sub.add_parser("doctor")
 
-    p_gp = sub.add_parser("goal-prompt", help="Generate a ready-to-paste `/goal ...` prompt from the current PROJECT.yaml")
+    p_gp = sub.add_parser("goal-prompt")
     p_gp.add_argument("--work-dir", type=Path, default=None)
 
-    p_dae = sub.add_parser("daemon", help="Run crash-safe resumable overnight loop with backoff retry, approval queue, and OVERNIGHT_REPORT.md")
+    p_dae = sub.add_parser("daemon")
     p_dae.add_argument("--work-dir", type=Path, default=None)
-    p_dae.add_argument("--task", default=None, help="Task route (defaults to team primary cycle)")
+    p_dae.add_argument("--task", default=None)
     p_dae.add_argument("--prompt", default=None)
     p_dae.add_argument("--rounds", type=int, default=5)
     p_dae.add_argument("--max-retries", type=int, default=3)
@@ -206,179 +393,86 @@ def build_parser() -> argparse.ArgumentParser:
     p_dae.add_argument("--tags", default=None)
     p_dae.add_argument("--dry-run-json", type=Path, default=None)
 
-    p_sa = sub.add_parser("setup-agent", help="Install the bundled persona-org Agent Skill and print MCP host configuration")
-    p_sa.add_argument("--dest", type=Path, default=None, help="Target SKILL.md path (defaults to ~/.agents/skills/persona-org/SKILL.md)")
-    p_sa.add_argument("--all-hosts", action="store_true", help="Install SKILL.md for Antigravity (~/.agents), Claude Code (~/.claude), and Codex (~/.codex)")
+    p_sa = sub.add_parser("setup-agent")
+    p_sa.add_argument("--dest", type=Path, default=None)
+    p_sa.add_argument("--all-hosts", action="store_true")
     p_sa.add_argument("--no-overwrite", action="store_true")
 
-    # --- First-class People (`person = new Persona()`) talent pool ---
-    p_ppl = sub.add_parser("people", help="Manage concrete Person instances (`person = new Persona()`) with cross-project FTS5 memory & calibration")
-    ppl_sub = p_ppl.add_subparsers(dest="ppl_action", required=True)
+    sub.add_parser("skills")
+    sub.add_parser("templates")
 
-    ppl_cr = ppl_sub.add_parser("create", help="Instantiate a new concrete Person from a Persona class")
-    ppl_cr.add_argument("person_id", help="Unique lowercase slug, e.g. prof_zhang or rev_strict")
-    ppl_cr.add_argument("--persona", required=True, help="Persona class name to instantiate (e.g. professor, reviewer, architect)")
-    ppl_cr.add_argument("--name", dest="display_name", default=None, help="Human-friendly display name")
-    ppl_cr.add_argument("--provider", default=None, help="Optional bound provider (e.g. anthropic, openai, claude-cli)")
-    ppl_cr.add_argument("--model", default=None, help="Optional bound model ID")
-    ppl_cr.add_argument("--trait", action="append", default=[], help="Personal cognitive/style trait (repeatable)")
-    ppl_cr.add_argument("--skill", action="append", default=[], help="Equip a Skill by name (repeatable; auto-discovered across project/org/Antigravity/Claude/Codex)")
-    ppl_cr.add_argument("--mount", action="append", default=[], help="Read-only Markdown KB directory mount (e.g. ~/Documents/SecondBrain/kb/cards)")
-    ppl_cr.add_argument("--scope", choices=("global", "local"), default="global", help="Store in ~/.persona-org/people (global) or <workspace>/people (local)")
-    ppl_cr.add_argument("--force", action="store_true")
-
-    ppl_ls = ppl_sub.add_parser("list", help="List available People across local and global talent pools")
-    ppl_ls.add_argument("--persona", default=None, help="Filter by Persona class")
-    ppl_ls.add_argument("--all", dest="include_inactive", action="store_true")
-
-    ppl_sh = ppl_sub.add_parser("show", help="Inspect a Person's profile, calibration dossier, and learned FTS5 memory cards")
-    ppl_sh.add_argument("person_id")
-
-    ppl_lrn = ppl_sub.add_parser("learn", help="Add a learned experience/skill card to a Person's FTS5 memory")
-    ppl_lrn.add_argument("person_id")
-    ppl_lrn.add_argument("--id", dest="card_id", required=True)
-    ppl_lrn.add_argument("--title", required=True)
-    ppl_lrn.add_argument("--body", required=True)
-    ppl_lrn.add_argument("--kind", choices=sorted(VALID_CARD_KINDS), default="lesson")
-    ppl_lrn.add_argument("--general", action="store_true", help="Mark as Answer-Guard-verified general rule usable even in blind referee mode")
-    ppl_lrn.add_argument("--tags", default="")
-    ppl_lrn.add_argument("--sources", default="")
-    ppl_lrn.add_argument("--project-origin", default="")
-
-    ppl_fb = ppl_sub.add_parser("feedback", help="Record helpful/unhelpful utility feedback on a Person's memory card")
-    ppl_fb.add_argument("person_id")
-    ppl_fb.add_argument("card_id")
-    fb_grp = ppl_fb.add_mutually_exclusive_group(required=True)
-    fb_grp.add_argument("--helpful", action="store_true")
-    fb_grp.add_argument("--unhelpful", action="store_true")
-
-    ppl_ev = ppl_sub.add_parser("evolve", help="Audit or apply memory eviction (negative-utility / stale cards) for a Person")
-    ppl_ev.add_argument("person_id")
-    ppl_ev.add_argument("--stale-days", type=int, default=30)
-    ppl_ev.add_argument("--apply", action="store_true")
-
-    ppl_as = ppl_sub.add_parser("assign", help="Assign a concrete Person to a Persona role in current PROJECT.yaml")
-    ppl_as.add_argument("role", help="Persona role name in TEAM.yaml (e.g. professor, reviewer)")
-    ppl_as.add_argument("person_id", help="Concrete Person ID to assign")
-    ppl_as.add_argument("--project", type=Path, default=None)
-
-    ppl_eq = ppl_sub.add_parser("equip", help="Equip a Skill onto a concrete Person")
-    ppl_eq.add_argument("person_id")
-    ppl_eq.add_argument("skill_name")
-
-    ppl_ueq = ppl_sub.add_parser("unequip", help="Remove a Skill from a concrete Person")
-    ppl_ueq.add_argument("person_id")
-    ppl_ueq.add_argument("skill_name")
-
-    ppl_grad = ppl_sub.add_parser("graduate", help="Distill a Person's verified high-utility cards into a reusable organization SKILL.md")
-    ppl_grad.add_argument("person_id")
-    ppl_grad.add_argument("--to-skill", required=True, help="Target lowercase skill slug")
-    ppl_grad.add_argument("--cards", default=None, help="Comma-separated card IDs (defaults to all helpful>=min-helpful & unhelpful==0 cards)")
-    ppl_grad.add_argument("--min-helpful", type=int, default=1)
-    ppl_grad.add_argument("--description", default=None)
-    ppl_grad.add_argument("--scope", choices=("global", "local"), default="global", help="Write to ~/.persona-org/skills (global) or <workspace>/skills (local)")
-    ppl_grad.add_argument("--force", action="store_true")
-
-    sub.add_parser("skills", help="List all discoverable Skills across project, ~/.persona-org, Antigravity, Claude Code, and Codex")
-
-    # --- Plumbing / scripting commands ---
-
-    sub.add_parser("templates", help="List built-in scenario templates across research, coding, GTM, and content creation")
-
-    p_init = sub.add_parser("init", help="Scaffold a ready-to-use multi-persona workspace from a built-in template")
+    p_init = sub.add_parser("init")
     p_init.add_argument("--template", choices=list_templates(), default="paper-iteration")
     p_init.add_argument("--dest", type=Path, default=Path.cwd())
-    p_init.add_argument("--force", action="store_true", help="Overwrite existing files")
+    p_init.add_argument("--force", action="store_true")
 
-    p_val = sub.add_parser("validate", help="Fail-closed validation of personas/, memory.yaml, and TEAM.yaml")
+    p_val = sub.add_parser("validate")
     p_val.add_argument("--strict-skills", action="store_true")
 
-    sub.add_parser("providers", help="Inspect available LLM APIs, local OpenAI-compatible servers, and coding CLIs")
+    sub.add_parser("providers")
 
-    p_stat = sub.add_parser("status", help="Inspect .team state machine, decisions, and pending memory proposals")
-    p_stat.add_argument("--work-dir", type=Path, default=None)
-
-    p_bun = sub.add_parser("bundle", help="Compile a SHA-256 sealed, isolated context_bundle.json + prompt.md")
+    p_bun = sub.add_parser("bundle")
     p_bun.add_argument("--work-dir", type=Path, default=None)
     p_bun.add_argument("--task", required=True)
     p_bun.add_argument("--prompt", required=True)
     p_bun.add_argument("--persona", default=None)
     p_bun.add_argument("--protocol", default=None)
     p_bun.add_argument("--domain", default="general")
-    p_bun.add_argument("--tags", default=None, help="Comma-separated context tags for T2 memory filtering, e.g. channel=linkedin,format=short_video")
+    p_bun.add_argument("--tags", default=None)
 
-    p_run = sub.add_parser("run", help="Run one persona step via any configured provider (API, CLI, subagent, dry-run)")
-    p_run.add_argument("--work-dir", type=Path, default=None)
-    p_run.add_argument("--task", required=True)
-    p_run.add_argument("--prompt", required=True)
-    p_run.add_argument("--persona", default=None)
-    p_run.add_argument("--protocol", default=None)
-    p_run.add_argument("--domain", default="general")
-    p_run.add_argument("--tags", default=None, help="Comma-separated context tags for T2 memory filtering")
-    p_run.add_argument("--provider", default="auto", help="auto | openai | anthropic | gemini | deepseek | openrouter | groq | together | siliconflow | ollama | vllm | claude-cli | codex-cli | gemini-cli | litellm | subagent | dry-run")
-    p_run.add_argument("--model", default=None, help="Optional model ID override")
-    p_run.add_argument("--base-url", default=None, help="Optional custom OpenAI-compatible/Anthropic/Gemini base URL")
-    p_run.add_argument("--dry-run-json", type=Path, default=None)
-
-    p_loop = sub.add_parser("loop", help="Run an automated multi-round cycle across a team task_route")
+    p_loop = sub.add_parser("loop")
     p_loop.add_argument("--work-dir", type=Path, default=None)
     p_loop.add_argument("--task", required=True)
     p_loop.add_argument("--prompt", required=True)
     p_loop.add_argument("--max-rounds", type=int, default=3)
     p_loop.add_argument("--domain", default="general")
-    p_loop.add_argument("--tags", default=None, help="Comma-separated context tags for T2 memory filtering")
+    p_loop.add_argument("--tags", default=None)
     p_loop.add_argument("--provider", default="auto")
-    p_loop.add_argument("--provider-map", default=None, help="Comma-separated persona=provider bindings, e.g. reviewer=anthropic,professor=openai,phd_student=claude-cli")
+    p_loop.add_argument("--provider-map", default=None)
     p_loop.add_argument("--model", default=None)
     p_loop.add_argument("--base-url", default=None)
     p_loop.add_argument("--dry-run-json", type=Path, default=None)
 
-    p_ing = sub.add_parser("ingest", help="Validate and ingest a persona JSON response for a dispatched run_id")
+    p_ing = sub.add_parser("ingest")
     p_ing.add_argument("--work-dir", type=Path, default=None)
     p_ing.add_argument("--run-id", required=True)
     p_ing.add_argument("--response", type=Path, required=True)
     p_ing.add_argument("--model-family", required=True)
     p_ing.add_argument("--protocol", default=None)
-    p_ing.add_argument("--waive-heterogeneity-reason", default=None, help="Explicit auditable waiver for single-host offline subagent sessions")
+    p_ing.add_argument("--waive-heterogeneity-reason", default=None)
 
-    p_dec = sub.add_parser("decide", help="Human-in-the-loop approval or override of a pending gated decision")
+    p_dec = sub.add_parser("decide")
     p_dec.add_argument("--work-dir", type=Path, default=None)
     p_dec.add_argument("--decision-id", required=True)
     p_dec.add_argument("--action", dest="decision_action", choices=("approve", "override"), required=True)
     p_dec.add_argument("--reason", default="")
 
-    p_mem = sub.add_parser("memory", help="Manage T2/T3 long-term memory proposals and anti-rot consolidation")
+    p_mem = sub.add_parser("memory")
     mem_sub = p_mem.add_subparsers(dest="mem_action", required=True)
-
     pm_ls = mem_sub.add_parser("list")
     pm_ls.add_argument("--work-dir", type=Path, default=None)
     pm_ls.add_argument("--status", default=None)
-
     pm_prop = mem_sub.add_parser("propose")
     pm_prop.add_argument("--work-dir", type=Path, default=None)
     pm_prop.add_argument("--tier", choices=("T2", "T3"), required=True)
     pm_prop.add_argument("--persona", default=None)
     pm_prop.add_argument("--entry-json", required=True)
     pm_prop.add_argument("--reason", default="")
-
     pm_app = mem_sub.add_parser("approve")
     pm_app.add_argument("--work-dir", type=Path, default=None)
     pm_app.add_argument("--proposal-id", required=True)
     pm_app.add_argument("--note", default="")
-
     pm_rej = mem_sub.add_parser("reject")
     pm_rej.add_argument("--work-dir", type=Path, default=None)
     pm_rej.add_argument("--proposal-id", required=True)
     pm_rej.add_argument("--reason", required=True)
-
     pm_con = mem_sub.add_parser("consolidate")
     pm_con.add_argument("--work-dir", type=Path, default=None)
     pm_con.add_argument("--persona", required=True)
 
-    p_proj = sub.add_parser("project", help="Manage declarative Projects (PROJECT.yaml): auto-generate, goal confirmation, budget, credentials")
+    p_proj = sub.add_parser("project")
     proj_sub = p_proj.add_subparsers(dest="proj_action", required=True)
-
-    pp_gen = proj_sub.add_parser("generate", help="Auto-generate a Project (PROJECT.yaml + team personas) from a goal")
+    pp_gen = proj_sub.add_parser("generate")
     pp_gen.add_argument("--dest", type=Path, required=True)
     pp_gen.add_argument("--project-id", required=True)
     pp_gen.add_argument("--name", required=True)
@@ -392,17 +486,12 @@ def build_parser() -> argparse.ArgumentParser:
     pp_gen.add_argument("--max-iterations", type=int, default=20)
     pp_gen.add_argument("--tags", default=None)
     pp_gen.add_argument("--force", action="store_true")
-
-    pp_st = proj_sub.add_parser("status", help="Inspect PROJECT.yaml goal status, budget remaining, credentials, and databases")
-    pp_st.add_argument("--project", type=Path, default=None, help="Path to PROJECT.yaml (defaults to <workspace>/PROJECT.yaml)")
-
-    pp_act = proj_sub.add_parser("activate", help="Human sign-off to move a confirmed project goal to active")
+    pp_st = proj_sub.add_parser("status")
+    pp_st.add_argument("--project", type=Path, default=None)
+    pp_act = proj_sub.add_parser("activate")
     pp_act.add_argument("--project", type=Path, default=None)
-
-    pp_bud = proj_sub.add_parser("budget", help="Inspect project spend ledger and remaining budget")
+    pp_bud = proj_sub.add_parser("budget")
     pp_bud.add_argument("--project", type=Path, default=None)
-
-    sub.add_parser("mcp", help="Run the zero-dependency JSON-RPC 2.0 MCP stdio server")
     return ap
 
 
@@ -410,6 +499,13 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.action == "mcp":
+            if getattr(args, "setup_all_hosts", False) or getattr(args, "setup_dest", None):
+                res = install_agent_skill(
+                    args.setup_dest,
+                    all_hosts=args.setup_all_hosts,
+                    force=not args.no_overwrite,
+                )
+                return _emit(res, pretty_kind="setup-agent", as_json=args.as_json)
             PersonaMCPServer().serve_stdio()
             return 0
 
@@ -440,6 +536,37 @@ def main(argv: list[str] | None = None) -> int:
             return _emit(res, pretty_kind="start", as_json=args.as_json)
 
         if args.action == "new":
+            if getattr(args, "decompile", False):
+                ws_d, _ = resolve_workspace_and_workdir(args.workspace, None)
+                src = decompile_project_to_org_py(ws_d, team_name=args.team)
+                if args.out:
+                    args.out.parent.mkdir(parents=True, exist_ok=True)
+                    args.out.write_text(src, encoding="utf-8")
+                if args.as_json:
+                    return _emit({"workspace": str(ws_d), "org_py": src, "out": str(args.out) if args.out else None})
+                print(src, end="")
+                return 0
+            if getattr(args, "from_org", None):
+                src = args.from_org.read_text(encoding="utf-8")
+                dest = args.dest or args.from_org.resolve().parent
+                res = compile_org_source(src, dest, people_scope=args.people_scope, force=args.force)
+                return _emit(res, pretty_kind="compile", as_json=args.as_json)
+            if not args.goal:
+                raise ValueError("`porg new` requires a goal string, `--from org.py`, or `--decompile`")
+            if getattr(args, "synth", False):
+                ws_syn, _ = resolve_workspace_and_workdir(args.workspace, None)
+                has_ws = (ws_syn / "PROJECT.yaml").is_file() or (ws_syn / "teams").is_dir() or (ws_syn / "skills").is_dir()
+                res = synthesize_org(args.goal, workspace_root=(ws_syn if has_ws else None), domain=args.domain, budget_usd=args.budget)
+                if args.out:
+                    args.out.parent.mkdir(parents=True, exist_ok=True)
+                    args.out.write_text(res["org_py"], encoding="utf-8")
+                    res["written_to"] = str(args.out.resolve())
+                if args.dest:
+                    res["compiled"] = compile_org_source(res["org_py"], args.dest, people_scope=args.people_scope, force=args.force)
+                if args.as_json:
+                    return _emit(res)
+                print(res["org_py"], end="")
+                return 0
             res = quick_new_project(
                 args.goal,
                 dest=args.dest,
@@ -514,19 +641,29 @@ def main(argv: list[str] | None = None) -> int:
             print(src, end="")
             return 0
 
-        if args.action == "orgs":
+        if args.action in ("orgs", "evolve"):
+            sub_act = args.evo_action if args.action == "evolve" else args.orgs_action
             arc = OrgArchive()
-            if args.orgs_action == "list":
+            if sub_act == "list":
                 rows = arc.list_all(domain=args.domain)
                 return _emit({"blueprints": rows, "count": len(rows)})
-            if args.orgs_action == "frontier":
+            if sub_act == "frontier":
                 rows = arc.pareto_frontier(domain=args.domain)
                 return _emit({"frontier": rows, "count": len(rows)})
             ws_o, wd_o = resolve_workspace_and_workdir(args.workspace, None)
             sched_o = TaskScheduler(wd_o, workspace_root=ws_o, team_name=args.team)
-            if args.orgs_action == "diagnose":
+            if sub_act == "diagnose":
                 return _emit(diagnose_project_org(sched_o))
-            if args.orgs_action == "record":
+            if sub_act == "mutate":
+                return _emit(
+                    evolve_org_py(
+                        sched_o,
+                        gate_cmd=args.gate_cmd,
+                        apply=args.apply,
+                        out_path=args.out,
+                    )
+                )
+            if sub_act == "record":
                 org_src = (
                     args.org_file.read_text(encoding="utf-8")
                     if args.org_file
@@ -566,7 +703,20 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.action == "people":
             ws_ppl, _ = resolve_workspace_and_workdir(args.workspace, None)
-            reg_ppl = PeopleRegistry(ws_ppl if (ws_ppl / "PROJECT.yaml").is_file() or (ws_ppl / "teams").is_dir() else None)
+            has_ppl_ws = (ws_ppl / "PROJECT.yaml").is_file() or (ws_ppl / "teams").is_dir() or (ws_ppl / "skills").is_dir()
+            if args.ppl_action == "skills":
+                found = discover_skills(ws_ppl if has_ppl_ws else None)
+                uniq_sk: dict[str, dict[str, str]] = {}
+                for doc in found.values():
+                    uniq_sk[doc.name] = {
+                        "name": doc.name,
+                        "source_host": doc.source_host,
+                        "description": doc.description,
+                        "path": str(doc.path),
+                    }
+                items = [uniq_sk[k] for k in sorted(uniq_sk.keys())]
+                return _emit({"skills": items, "count": len(items)}, pretty_kind="skills-list", as_json=args.as_json)
+            reg_ppl = PeopleRegistry(ws_ppl if has_ppl_ws else None)
             if args.ppl_action == "create":
                 if args.scope == "local":
                     reg_ppl = PeopleRegistry(ws_ppl)
@@ -845,24 +995,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.action == "daemon":
             tags = _parse_kv_pairs(args.tags, flag="--tags")
-            if args.provider == "dry-run":
-                if not args.dry_run_json:
-                    raise ValueError("--dry-run-json is required when --provider dry-run")
-                fixtures = json.loads(args.dry_run_json.read_text(encoding="utf-8"))
-                dry = DryRunProvider(fixtures)
-                resolver = lambda spec, disallowed: dry  # noqa: E731
-            else:
-                reg = _make_registry(ws, args.providers_config)
-                pmap = _parse_provider_map(args.provider_map)
-                resolver = lambda spec, disallowed: sched.resolve_provider(  # noqa: E731
-                    reg,
-                    spec,
-                    disallowed_families=disallowed,
-                    explicit_provider=args.provider,
-                    provider_map=pmap,
-                    model=args.model,
-                    base_url=args.base_url,
-                )
+            resolver = _build_provider_resolver(sched, ws, args)
             route = args.task or pick_primary_route(sched)
             default_prompt = (
                 sched.project.spec.goal["statement"]
@@ -887,31 +1020,13 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.action == "go":
             tags = _parse_kv_pairs(args.tags, flag="--tags")
-            if args.provider == "dry-run":
-                if not args.dry_run_json:
-                    raise ValueError("--dry-run-json is required when --provider dry-run")
-                fixtures = json.loads(args.dry_run_json.read_text(encoding="utf-8"))
-                dry = DryRunProvider(fixtures)
-                resolver = lambda spec, disallowed: dry  # noqa: E731
-            else:
-                reg = _make_registry(ws, args.providers_config)
-                pmap = _parse_provider_map(args.provider_map)
-                resolver = lambda spec, disallowed: sched.resolve_provider(  # noqa: E731
-                    reg,
-                    spec,
-                    disallowed_families=disallowed,
-                    explicit_provider=args.provider,
-                    provider_map=pmap,
-                    model=args.model,
-                    base_url=args.base_url,
-                )
+            resolver = _build_provider_resolver(sched, ws, args)
             default_prompt = (
                 sched.project.spec.goal["statement"]
                 if sched.project is not None
                 else f"Advance team {sched.team.name} toward acceptance."
             )
             prompt = args.prompt or default_prompt
-            # Smart phase selection: confirm proposed goal first if confirm_goal route exists
             if (
                 sched.project is not None
                 and sched.project.spec.goal.get("status") == "proposed"
@@ -937,6 +1052,36 @@ def main(argv: list[str] | None = None) -> int:
             return _emit({"phase": route, **out}, pretty_kind="go", as_json=args.as_json)
 
         if args.action == "status":
+            if getattr(args, "show_doctor", False):
+                res = run_doctor(ws, providers_config=args.providers_config)
+                return _emit(res, pretty_kind="doctor", as_json=args.as_json)
+            if getattr(args, "show_next", False):
+                return _emit(compute_next_action(sched), pretty_kind="next", as_json=args.as_json)
+            if getattr(args, "show_inbox", False):
+                return _emit(collect_inbox(sched), pretty_kind="inbox", as_json=args.as_json)
+            if getattr(args, "approve_id", None) or getattr(args, "approve_all", False):
+                res = approve_inbox_items(
+                    sched,
+                    item_id=args.approve_id,
+                    approve_all=args.approve_all,
+                    note=args.note,
+                )
+                return _emit(res, pretty_kind="approve", as_json=args.as_json)
+            if getattr(args, "web", False):
+                serve_board_web(sched, host=args.host, port=args.port, allow_non_local=args.allow_non_local)
+                return 0
+            if getattr(args, "watch", False):
+                watch_board_terminal(sched, interval_sec=args.interval)
+                return 0
+            if getattr(args, "write_md", False):
+                p = write_board_markdown(sched)
+                return _emit({"board_md": str(p), "status": "written"})
+            if getattr(args, "board", False):
+                data = collect_board_data(sched)
+                if args.as_json:
+                    return _emit(data)
+                print(render_board_terminal(data))
+                return 0
             return _emit(
                 {
                     "state": sched.load_state(),
@@ -960,7 +1105,28 @@ def main(argv: list[str] | None = None) -> int:
             )
 
         if args.action == "run":
+            if getattr(args, "gate", None):
+                rep = sched.run_gate(args.gate, prior_diff_sha256=args.prior_sha)
+                return _emit(rep, code=0 if rep["ok"] else 1)
             tags = _parse_kv_pairs(args.tags, flag="--tags")
+            route = args.task or pick_primary_route(sched)
+            prompt = args.prompt or (
+                sched.project.spec.goal["statement"]
+                if sched.project is not None
+                else f"Advance team {sched.team.name}."
+            )
+            if getattr(args, "run_loop_mode", False):
+                resolver = _build_provider_resolver(sched, ws, args)
+                return _emit(
+                    sched.run_loop(
+                        route,
+                        provider_resolver=resolver,
+                        task_prompt=prompt,
+                        max_rounds=args.rounds,
+                        domain=args.domain,
+                        context_tags=tags,
+                    )
+                )
             if args.provider == "dry-run":
                 if not args.dry_run_json:
                     raise ValueError("--dry-run-json is required when --provider dry-run")
@@ -969,7 +1135,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 reg = _make_registry(ws, args.providers_config)
                 spec, _ = sched._resolve_persona_and_protocol(
-                    args.task, args.persona, args.protocol
+                    route, args.persona, args.protocol
                 )
                 disallowed = sched._disallowed_families(spec, sched.load_state())
                 prov = sched.resolve_provider(
@@ -982,9 +1148,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
             return _emit(
                 sched.run_step(
-                    args.task,
+                    route,
                     provider=prov,
-                    task_prompt=args.prompt,
+                    task_prompt=prompt,
                     persona_name=args.persona,
                     protocol=args.protocol,
                     domain=args.domain,
@@ -994,24 +1160,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.action == "loop":
             tags = _parse_kv_pairs(args.tags, flag="--tags")
-            if args.provider == "dry-run":
-                if not args.dry_run_json:
-                    raise ValueError("--dry-run-json is required when --provider dry-run")
-                fixtures = json.loads(args.dry_run_json.read_text(encoding="utf-8"))
-                dry = DryRunProvider(fixtures)
-                resolver = lambda spec, disallowed: dry  # noqa: E731
-            else:
-                reg = _make_registry(ws, args.providers_config)
-                pmap = _parse_provider_map(args.provider_map)
-                resolver = lambda spec, disallowed: sched.resolve_provider(  # noqa: E731
-                    reg,
-                    spec,
-                    disallowed_families=disallowed,
-                    explicit_provider=args.provider,
-                    provider_map=pmap,
-                    model=args.model,
-                    base_url=args.base_url,
-                )
+            resolver = _build_provider_resolver(sched, ws, args)
             return _emit(
                 sched.run_loop(
                     args.task,

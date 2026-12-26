@@ -26,46 +26,49 @@ Whenever the user brings an idea or rough direction (e.g., *"I want to write a p
    - `BOARD.md` updates automatically on every step; tell the user they can open the live Looseleaf Kanban UI anytime with `porg board --web` (or watch in terminal with `porg board --watch`).
    - Whenever `porg next` returns `ASK_HUMAN_HITL`, present the decision directly in chat via `ask_question` and execute `porg approve` on the user's behalf.
 
-## Everyday Commands (Zero-Flag Porcelain)
+## Everyday Commands (v0.2 Six-Verb CLI — Legacy Aliases Still Supported)
 
 ```bash
 # 0. One-line install & register skill for Claude Code, Antigravity, and Codex
-uv tool install git+https://github.com/shangliy/persona-org.git && porg setup-agent --all-hosts
+uv tool install git+https://github.com/shangliy/persona-org.git && porg mcp --setup-all-hosts
 
-# 1. Start from a single idea (scaffolds PROJECT.yaml + starter files + BOARD.md, confirms criteria)
-porg start "Write a SIGIR paper on verifiable retrieval-augmented decoding"
-porg start "Build a FastAPI JWT auth + rate-limiter service" --yes --rounds 2
-porg new "Scaffold only without launching agents"
+# 1. Create / synthesize / compile / decompile (`porg new`)
+porg new "Write a SIGIR paper on verifiable retrieval-augmented decoding" --synth --dest ./sigir-rag
+porg new --from ./org.py --dest ./my-proj          # safe AST compiler (zero exec(), fail-closed checks incl. Gate(...))
+porg new --decompile                                # export any project as a clean 25-line org.py
+porg start "Build a FastAPI JWT auth service" --auto-staff  # legacy shortcut still works identically
 
-# 2. Live Project Status Board (terminal, watch mode, or local Web Kanban UI)
-porg board                 # snapshot in terminal
-porg board --watch         # live auto-refresh in terminal
-porg board --web           # local Looseleaf Paper-and-Ink Kanban at http://127.0.0.1:8765
+# 2. Run loops, single steps, or native deterministic Gates (`porg run`)
+porg run --loop --rounds 2                          # execute TEAM.yaml workflow (incl. native Gate steps!)
+porg run --gate verify_gate                         # execute a declared Gate(...) directly & log to decisions.jsonl
 
-# 3. Org-as-Code (`org.py`): Freedom + Standards + Pareto Optimization
-porg synth "Write a SIGIR paper on verifiable retrieval" --compile-dir ./my-paper
-porg compile ./org.py --dest ./my-paper            # safe AST compiler (zero exec(), fail-closed isolation/heterogeneity checks)
-porg decompile                                     # export any project as a clean 25-line org.py
-porg orgs diagnose                                 # trace-driven fault attribution suggesting surgical org.py mutations
-porg orgs record --org-id sigir-v1 --score 0.92    # archive into ~/.persona-org/orgs Pareto frontier
-porg orgs frontier                                 # inspect Pareto-optimal org.py blueprints
+# 3. Status, Kanban board, next-step machine, doctor & HITL approval (`porg status`)
+porg status --web                                   # local Looseleaf Paper-and-Ink Kanban at http://127.0.0.1:8765
+porg status --watch                                 # live auto-refresh terminal board
+porg status --next --json                           # deterministic next action for coding agents
+porg status --doctor                                # 1-second health check (APIs, CLIs, PROJECT.yaml)
+porg status --inbox                                 # inspect pending HITL decisions & memory proposals
+porg status --approve --all                         # approve pending items
 
-# 4. Concrete People (`person = new Persona()`) + Cross-Host Skills (`equip` / `graduate`)
-porg skills                                     # discover skills across project, ~/.persona-org, ~/.agents, ~/.claude, ~/.codex
+# 4. Concrete People (`person = new Persona()`) + Cross-Host Skills (`porg people`)
+porg people skills                                  # discover skills across project, ~/.persona-org, ~/.agents, ~/.claude, ~/.codex
 porg people create prof_zhang --persona professor --name "Prof. Zhang" --skill paper-craft --mount ~/Documents/SecondBrain/kb/cards
-porg people equip prof_zhang de-ai-polish       # equip extra skill (auto Progressive Disclosure at runtime!)
+porg people equip prof_zhang de-ai-polish           # equip extra skill (auto Progressive Disclosure at runtime!)
 porg people assign professor prof_zhang
 porg people learn prof_zhang --id zero-gpu-audit --title "Verify logs before reruns" --body "..." --general
 porg people feedback prof_zhang zero-gpu-audit --helpful
 porg people graduate prof_zhang --to-skill zero-gpu-paper-audit   # promote verified cards into a shared SKILL.md!
 porg people evolve prof_zhang --apply
 
-# 4. Advance / Inspect / Approve
-porg doctor                # 1-second health check (APIs, local CLIs, PROJECT.yaml)
-porg go --rounds 2         # auto-advance (confirms goal if proposed, then runs primary cycle)
-porg inbox                 # inspect pending HITL decisions & memory proposals
-porg approve --all         # approve pending items
-porg goal-prompt           # generate 1-line `/goal` trigger from PROJECT.yaml
+# 5. Trace-driven organization evolution & Pareto archive (`porg evolve`)
+porg evolve diagnose                                # inspect real failures (missing Gate, anchoring, same-family blind spots)
+porg evolve mutate --gate-cmd "pytest -q" --apply   # AST-verified surgical mutation of org.py + recompile
+porg evolve record --org-id sigir-v2 --score 0.92   # archive into ~/.persona-org/orgs Pareto frontier
+porg evolve frontier                                # inspect Pareto-optimal org.py blueprints
+
+# 6. MCP server & host skill setup (`porg mcp`)
+porg mcp                                            # stdio JSON-RPC 2.0 MCP server
+porg mcp --setup-all-hosts                          # sync SKILL.md to Antigravity, Claude Code & Codex
 ```
 
 ## One-Line `/goal porg go <project_dir>` Autonomous Protocol

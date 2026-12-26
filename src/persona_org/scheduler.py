@@ -534,6 +534,30 @@ class TaskScheduler:
         except Exception:
             return
 
+    def run_gate(self, gate_name: str, *, prior_diff_sha256: str = "") -> dict[str, Any]:
+        """Execute a declared deterministic Gate from TEAM.yaml / org.py."""
+        from .gate import GateSpec, run_gate as _exec_gate
+
+        gates = getattr(self.team, "gates", None) or {}
+        if gate_name not in gates:
+            raise ValueError(f"Unknown gate {gate_name!r} (declared: {sorted(gates)})")
+        gspec = GateSpec.from_dict(gate_name, gates[gate_name])
+        slot_paths: dict[str, Path] = {}
+        for sname, sdef in self.bb.slot_defs.items():
+            if sdef.path:
+                base = self.workspace_root if sdef.scope == "workspace" else self.work_dir
+                slot_paths[sname] = (base / sdef.path).resolve()
+        rep = _exec_gate(
+            self.workspace_root,
+            gspec,
+            work_dir=self.work_dir,
+            slot_paths=slot_paths,
+            prior_diff_sha256=prior_diff_sha256,
+            record_decision=True,
+        )
+        self._sync_board_markdown()
+        return rep
+
     def run_step(
         self,
         task_route: str,
@@ -605,9 +629,29 @@ class TaskScheduler:
         )
         history: list[dict[str, Any]] = []
         stop_reason = "MAX_ROUNDS_REACHED"
+        last_gate_feedback = ""
 
         for rnd in range(1, max_rounds + 1):
             for st in steps:
+                if st.get("protocol") == "GATE" or st.get("gate"):
+                    gname = str(st["gate"])
+                    grep = self.run_gate(gname)
+                    history.append(
+                        {
+                            "round": rnd,
+                            "persona": f"gate:{gname}",
+                            "protocol": "GATE",
+                            "status": "COMPLETED",
+                            "verdict": grep["verdict"],
+                            "decision_id": grep.get("decision_id"),
+                            "ok": grep["ok"],
+                        }
+                    )
+                    if not grep["ok"]:
+                        last_gate_feedback = "\n".join(grep.get("failures") or [])
+                    else:
+                        last_gate_feedback = ""
+                    continue
                 opt_slot = st.get("optional_if_present")
                 if opt_slot and self.bb.resolve_public_slot(opt_slot) is not None:
                     continue
@@ -631,9 +675,14 @@ class TaskScheduler:
                     if callable(provider_resolver)
                     else provider_resolver
                 )
+                gate_block = (
+                    f"\n[Deterministic Gate Failures from Previous Round]\n{last_gate_feedback}\n"
+                    if last_gate_feedback
+                    else ""
+                )
                 step_prompt = (
                     f"[Round {rnd}/{max_rounds} | Step: {pname} ({proto})]\n"
-                    f"{task_prompt}"
+                    f"{task_prompt}{gate_block}"
                 )
                 out = self.run_step(
                     task_route,

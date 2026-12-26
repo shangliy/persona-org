@@ -17,7 +17,7 @@ VALID_TOOL_MODES = frozenset({"read_only", "workspace_write", "sandbox_exec"})
 VALID_MEMORY_MODES = frozenset({"stateless", "private_persistent"})
 VALID_UPDATE_GATES = frozenset({"none", "human_confirm", "kernel_receipt"})
 VALID_OUTPUT_FORMATS = frozenset({"json", "markdown_bundle"})
-VALID_PROTOCOLS = frozenset({"HANDOFF", "VERDICT", "BLIND_REVIEW", "EVIDENCE_REBUTTAL"})
+VALID_PROTOCOLS = frozenset({"HANDOFF", "VERDICT", "BLIND_REVIEW", "EVIDENCE_REBUTTAL", "GATE"})
 VALID_VALIDATORS = frozenset({"evidence_anchor_required", "epistemic_tags", "prose_anti_slop"})
 
 MAX_PERSONA_BODY_BYTES = 8192
@@ -94,7 +94,7 @@ _TEAM_REQUIRED_KEYS = frozenset(
         "task_routes",
     }
 )
-_TEAM_OPTIONAL_KEYS = frozenset({"kernel", "loop_policy", "providers"})
+_TEAM_OPTIONAL_KEYS = frozenset({"kernel", "loop_policy", "providers", "gates"})
 _TEAM_ALL_KEYS = _TEAM_REQUIRED_KEYS | _TEAM_OPTIONAL_KEYS
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
@@ -203,6 +203,7 @@ class TeamSpec:
     providers: dict[str, Any]
     source_path: Path
     sha256: str
+    gates: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def _parse_frontmatter(path: Path) -> tuple[dict[str, Any], str]:
@@ -512,6 +513,13 @@ def load_team(
         raise ValueError(f"Invalid blackboard section in {path}")
     slots = _extract_declared_slot_names(bb.get("public_slots"))
 
+    gates_raw = data.get("gates") or {}
+    if not isinstance(gates_raw, dict):
+        raise ValueError(f"TEAM.yaml gates must be a mapping in {path}")
+    for gname, gspec in gates_raw.items():
+        if not isinstance(gname, str) or not _NAME_RE.fullmatch(gname) or not isinstance(gspec, dict):
+            raise ValueError(f"Invalid gate definition {gname!r} in {path}")
+
     routes = data["task_routes"]
     if not isinstance(routes, dict) or not routes:
         raise ValueError(f"TEAM.yaml task_routes must be non-empty in {path}")
@@ -521,6 +529,11 @@ def load_team(
         for step in rspec["steps"]:
             if not isinstance(step, dict):
                 raise ValueError(f"Invalid step in route {rname!r}")
+            if step.get("protocol") == "GATE" or step.get("gate"):
+                gref = step.get("gate")
+                if gref not in gates_raw:
+                    raise ValueError(f"Route {rname!r} references unknown gate {gref!r}")
+                continue
             if step.get("persona") not in roster:
                 raise ValueError(f"Route {rname!r} references unknown persona {step.get('persona')!r}")
             if step.get("protocol") not in allowed:
@@ -564,6 +577,7 @@ def load_team(
         providers=dict(data.get("providers") or {}),
         source_path=path.resolve(),
         sha256=file_sha256(path),
+        gates=dict(gates_raw),
     )
 
 

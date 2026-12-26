@@ -1,8 +1,0 @@
-schema_version: 1
-providers: {}
-persona_bindings:
-  # benchmark_critic: anthropic
-  # dx_product_critic: gemini
-  # principal_architect: openai
-  # rsi_engineer: claude-cli
-  # frontier_scout: gemini

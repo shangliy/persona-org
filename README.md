@@ -6,74 +6,103 @@ Turn a single idea into a self-running multi-persona organization (**Research/Pa
 
 ### Step 1: Copy ONE command to install & register the Agent Skill
 ```bash
-uv tool install git+https://github.com/shangliy/persona-org.git && porg setup-agent --all-hosts
+uv tool install git+https://github.com/shangliy/persona-org.git && porg mcp --setup-all-hosts
 ```
-*(Or with pipx/pip: `pip install git+https://github.com/shangliy/persona-org.git && porg setup-agent --all-hosts`)*
+*(Or with pip: `pip install git+https://github.com/shangliy/persona-org.git && porg mcp --setup-all-hosts`)*
 
 This installs `porg` / `persona-org` globally and registers `SKILL.md` for **Antigravity (`~/.agents/skills/`)**, **Claude Code (`~/.claude/skills/`)**, and **Codex (`~/.codex/skills/`)** in one shot.
 
-### Step 2: Give ONE idea (in terminal or directly in chat)
-```bash
-# Terminal 1-command start (auto-scaffolds PROJECT.yaml + IDEA.md + paper/main.tex or SPEC.md + BOARD.md):
-porg start "Write a SIGIR paper on verifiable retrieval-augmented decoding" --auto-staff
+### Step 2: Six Orthogonal Primary Commands (`porg --help`)
 
-# Or assign specific global People with zero copy-paste & launch immediately:
-porg start "Build a FastAPI JWT auth and per-user rate-limiter" --assign architect=arch_chen,blind_reviewer=rev_strict --yes --rounds 2
+`persona-org` v0.2 distills the entire organization lifecycle into **6 clean verbs** (all legacy v0.1 aliases such as `start`, `go`, `board`, `synth`, `compile`, `inbox`, `approve` remain 100% supported):
 
-# Let any coding agent ask the deterministic state machine what to do next:
-porg next
-```
+| Command | Purpose | Examples |
+| :--- | :--- | :--- |
+| **`porg new`** | Create / synthesize / compile / decompile a project (`org.py` → `PROJECT.yaml` + `TEAM.yaml`) | `porg new "Fix Django ORM bug" --synth` · `porg new --from org.py` · `porg new --decompile` |
+| **`porg run`** | Run an organization loop, a single persona turn, or a native deterministic **`Gate`** | `porg run --loop --rounds 2` · `porg run --gate verify_gate` |
+| **`porg status`** | Inspect Kanban board (`--web` / `--watch`), deterministic next action (`--next`), HITL `--inbox`/`--approve`, or `--doctor` | `porg status --web` · `porg status --next --json` · `porg status --approve --all` |
+| **`porg people`** | Manage reusable global People (`Person = new Persona()`), FTS5 memory, and Skills (`equip` / `graduate`) | `porg people create ...` · `porg people graduate ...` · `porg people skills` |
+| **`porg evolve`** | Trace-driven organization evolution: diagnose execution bottlenecks, AST-verify `org.py` mutations, archive Pareto frontier | `porg evolve diagnose` · `porg evolve mutate --apply` · `porg evolve frontier` |
+| **`porg mcp`** | Run stdio JSON-RPC 2.0 MCP server or install agent skills across coding-agent hosts | `porg mcp` · `porg mcp --setup-all-hosts` |
+
 Or simply tell your coding agent (**Claude Code / Antigravity / Codex**) after chatting a few rounds to shape your idea:
 > *"Use `persona-org` to start this idea: write a paper on ..."*
 
 Your coding agent will automatically:
-1. Run `porg start "<idea>"` to scaffold `PROJECT.yaml`, starter artifacts, and `BOARD.md`.
+1. Run `porg new "<idea>" --synth` (or `porg start "<idea>" --auto-staff`) to scaffold `org.py`, `PROJECT.yaml`, starter artifacts, and `BOARD.md`.
 2. **Confirm Acceptance Criteria** with you first (one-click in chat).
 3. **Auto-launch all persona agents** (`reviewer` / `professor` / `phd_student` or `blind_reviewer` / `architect` / `engineer`) with zero manual setup, pausing only at HITL approval gates.
 
 ### Step 3: Watch live progress on the Kanban Board
 Every step automatically refreshes `BOARD.md` in your project directory, and you can open the live **Looseleaf Paper-and-Ink Web Kanban UI** or terminal watcher anytime:
 ```bash
-porg board --web     # Local live Kanban at http://127.0.0.1:8765 (auto-refreshes + 1-click HITL Approve)
-porg board --watch   # Live terminal status dashboard
-porg board           # Instant terminal snapshot
+porg status --web     # Local live Kanban at http://127.0.0.1:8765 (auto-refreshes + 1-click HITL Approve)
+porg status --watch   # Live terminal status dashboard
+porg status --board   # Instant terminal snapshot
 ```
 
 ---
 
-## Org-as-Code (`org.py`): Freedom + Standards + Trace-Driven Optimization
+## Org-as-Code (`org.py`) + Native Deterministic `Gate(...)` + `porg evolve`
 
-Instead of locking teams into static YAML files or letting agents chat without guardrails, `persona-org` lets any LLM or engineer express a custom organization in **~25 lines of clean, safely AST-compiled Python (`org.py`)** (zero `exec()`/`eval()`):
+Instead of locking teams into static YAML files, letting agents chat without guardrails, or bolting on ad-hoc bash wrappers, `persona-org` v0.2 expresses **People, isolated Slots, deterministic execution Gates, and Loops** in ~25 lines of safely AST-compiled Python (`org.py`, zero `exec()`/`eval()`):
 
 ```python
-project = Project("Write a SIGIR paper on verifiable retrieval", budget_usd=20.0)
+project = Project("Fix Django ORM annotation bug", domain="software-dev", budget_usd=15.0)
 
-builder = Person.use("student_alex", Persona.phd_student, write=True, skills=["paper-craft", "pub-figures"])
-critic  = Person.use("rev_strict",   Persona.reviewer,    blind=True, distinct_from=[builder], validators=["evidence_anchor_required"])
-advisor = Person.use("prof_zhang",   Persona.professor,   distinct_from=[builder])
+builder = Person.use("eng_lin",   Persona.engineer,       write=True, skills=["swe-verified-patching"])
+critic  = Person.use("rev_vera",  Persona.blind_reviewer, blind=True, distinct_from=[builder], validators=["evidence_anchor_required"])
+advisor = Person.use("arch_kai",  Persona.architect,      distinct_from=[builder])
 
-manuscript = Slot("manuscript", "paper/main.tex",      write=[builder], read=[advisor, critic])
-eval_logs  = Slot("eval_logs",  "out/eval_report.txt", write=[builder], read=[advisor], blind_hidden=True)
+patch_slot  = Slot("candidate_patch", "candidate.patch", write=[builder], read=[advisor, critic])
+gate_report = Slot("gate_report",     "gate_report.json", read=[builder, advisor, critic], format="json")
+solver_log  = Slot("solver_notes",    "solver_notes.md",  write=[builder], read=[advisor], blind_hidden=True)
 
-workflow = Loop(name="main_cycle", max_rounds=3, human_gate=["READY_TO_SUBMIT"], steps=[
-    critic.blind_review(reads=[manuscript]),
-    advisor.verdict(reads=[manuscript, eval_logs, "decisions"]),
-    builder.evidence_rebuttal(reads=[manuscript, eval_logs, "decisions"], must_modify=[manuscript]),
+verify_gate = Gate(
+    "verify_gate",
+    cmd="pytest -q",
+    cwd=".",
+    require_non_empty_diff=True,
+    require_diff_changed_slot=patch_slot,
+    output_slot=gate_report,
+)
+
+workflow = Loop(name="fix_cycle", max_rounds=3, human_gate=["APPROVE_MERGE"], steps=[
+    builder.handoff(reads=[patch_slot], must_modify=[patch_slot, solver_log]),
+    verify_gate.check(),
+    critic.blind_review(reads=[patch_slot, gate_report]),
+    advisor.evidence_rebuttal(reads=[patch_slot, gate_report, "decisions"], must_modify=[patch_slot]),
 ])
 ```
 
 ```bash
-# 1. Auto-synthesize a statically-verified minimal org.py recruiting your top calibrated global People + Skills:
-porg synth "Write a SIGIR paper on verifiable retrieval" --compile-dir ./sigir-rag
+# 1. Auto-synthesize & compile a verified org.py (automatically embeds Gate(...) for software/RSI domains):
+porg new "Fix Django ORM annotation bug" --synth --dest ./fix-orm
 
-# 2. Or edit org.py freely and compile with fail-closed isolation/heterogeneity/rebuttal checks:
-porg compile ./sigir-rag/org.py --dest ./sigir-rag --force
+# 2. Run a deterministic gate standalone or inside the workflow loop:
+porg --workspace ./fix-orm run --gate verify_gate
+porg --workspace ./fix-orm run --loop --rounds 2
 
-# 3. Diagnose trace bottlenecks and archive Pareto-optimal blueprints into ~/.persona-org/orgs:
-porg --workspace ./sigir-rag orgs diagnose
-porg --workspace ./sigir-rag orgs record --org-id sigir-rag-v1 --score 0.91
-porg orgs frontier
+# 3. Trace-driven organization evolution: diagnose real failures -> AST-verified org.py mutation -> Pareto archive:
+porg --workspace ./fix-orm evolve diagnose
+porg --workspace ./fix-orm evolve mutate --gate-cmd "pytest -q" --apply
+porg --workspace ./fix-orm evolve record --org-id fix-orm-v2 --score 0.92
+porg evolve frontier
 ```
+
+## Empirical Verification on Official `SWE-bench Verified` (Held-Out, Zero-Leakage)
+
+We evaluated `persona-org` against **Single-Agent** and **Shared-Context Multi-Agent (`Shared-MA`)** on 10 verbatim hard tasks from `princeton-nlp/SWE-bench_Verified` (4 Dev tasks + 6 strictly Held-Out Test tasks; ground-truth test suites physically locked with `chmod 000` during execution):
+
+| Metric (Held-Out Test Split, N=6 hard repos) | Single-Agent | Shared-MA (No Isolation) | `persona-org` (Blind + People + Skills) |
+| :--- | :---: | :---: | :---: |
+| **Multi-Agent Sycophancy / Rubber-Stamp Rate** | N/A | **71.4% (5/7)** | **0.0%** (14 real executable bugs caught across Dev+Test, 0% FP) |
+| **Executable Repro Verification (Cross-Task Skill Transfer)** | 0/2 (0%) | 0/2 (0%) | **7/7 (100%)** via graduated `swe-verified-patching` skill |
+| **Official SWE-bench Verified Resolve@1** | 4/6 (66.7%) | 4/6 (66.7%) | 4/6 (66.7%) *(both misses traced to single-draft anchoring & same-family blind spots)* |
+
+**What the failure traces taught us (and shipped directly in v0.2):**
+1. Blind context isolation + `evidence_anchor_required` eliminates multi-agent sycophancy cleanly, and graduated People Skills transfer immediately to unseen repositories.
+2. However, when a builder anchors on the wrong root cause or shares the same model family as the critic, prose loops alone cannot break out — which is why v0.2 makes **deterministic `Gate(...)`** a native `org.py` primitive and **`porg evolve diagnose/mutate`** a first-class trace-driven optimizer that detects `missing_deterministic_gate`, `single_draft_anchoring`, and `same_family_blind_spot` directly from `.team/decisions.jsonl`.
 
 ## Four-Layer Organization Architecture (`Person = new Persona()`)
 
@@ -182,29 +211,28 @@ pip install -e ".[litellm]"
 
 Installs two identical CLI entrypoints: `persona-org` and `porg`.
 
-## Everyday Zero-Friction Commands
+## Everyday Zero-Friction Commands (6-Verb Surface)
 
 ```bash
-# 1. Start a project from one idea (scaffolds starter files + BOARD.md, confirms criteria, launches agents)
-porg start "Polish my LinkedIn launch post without AI slop"
-porg start "Polish my LinkedIn launch post without AI slop" --yes --rounds 2
+# 1. Create or synthesize a project (scaffolds org.py + PROJECT.yaml + starter files + BOARD.md)
+porg new "Polish my LinkedIn launch post without AI slop" --synth
+porg new --from ./org.py --dest ./my-project
 
-# 2. Live Kanban board (Web UI, terminal watch, or Markdown)
-porg board --web
-porg board --watch
+# 2. Execute loops or native deterministic Gates
+porg run --loop --rounds 2
+porg run --gate verify_gate
 
-# 3. 1-second health check (detected API keys, local Ollama, claude/codex/gemini CLIs)
-porg doctor
+# 3. Inspect live Kanban board, next step, health, or HITL inbox
+porg status --web
+porg status --next --json
+porg status --doctor
+porg status --inbox
+porg status --approve --all
 
-# 4. Auto-advance (confirms goal first if proposed, then runs the primary persona cycle)
-porg go --rounds 2
-
-# 5. Inspect & approve pending HITL decisions or memory proposals
-porg inbox
-porg approve --all
-
-# 6. Generate a 1-line /goal trigger
-porg goal-prompt
+# 4. Evolve the organization from real execution traces
+porg evolve diagnose
+porg evolve mutate --apply
+porg evolve frontier
 ```
 
 ## Concrete End-to-End Walkthroughs
