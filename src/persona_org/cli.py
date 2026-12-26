@@ -78,6 +78,34 @@ def _make_registry(workspace: Path | None, providers_config: Path | None) -> Pro
     return reg
 
 
+def _run_web_board_server(
+    sched: TaskScheduler,
+    *,
+    host: str,
+    port: int,
+    allow_non_local: bool,
+) -> int:
+    srv = serve_board_web(
+        sched,
+        host=host,
+        port=port,
+        allow_non_local=allow_non_local,
+    )
+    actual_port = srv.server_address[1]
+    print(
+        f"persona-org Live Kanban Board running at http://{host}:{actual_port}/ "
+        "(Ctrl-C to stop)",
+        flush=True,
+    )
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+    return 0
+
+
 def _build_provider_resolver(
     sched: TaskScheduler,
     ws: Path,
@@ -135,7 +163,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_new.add_argument("--synth", action="store_true", help="Synthesize a minimal org.py (with native Gate) instead of legacy template")
     p_new.add_argument("--decompile", action="store_true", help="Decompile current workspace into a clean org.py")
     p_new.add_argument("--out", type=Path, default=None, help="Output path for --synth / --decompile")
-    p_new.add_argument("--dir", dest="dest", type=Path, default=None, help="Target project directory")
+    p_new.add_argument("--dir", "--dest", dest="dest", type=Path, default=None, help="Target project directory")
     p_new.add_argument("--template", choices=list_templates(), default=None)
     p_new.add_argument("--domain", default=None)
     p_new.add_argument("--budget", type=float, default=25.0, help="Hard USD budget cap")
@@ -180,7 +208,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_stat.add_argument("--write-md", action="store_true", help="Write/refresh BOARD.md")
     p_stat.add_argument("--next", dest="show_next", action="store_true", help="Show deterministic next-step guidance")
     p_stat.add_argument("--inbox", dest="show_inbox", action="store_true", help="Show pending HITL approvals")
-    p_stat.add_argument("--approve", dest="approve_id", default=None, help="Approve a specific HITL item ID")
+    p_stat.add_argument(
+        "--approve",
+        dest="approve_id",
+        nargs="?",
+        const="",
+        default=None,
+        help="Approve a specific HITL item ID (or pair with `--all`)",
+    )
+    p_stat.add_argument(
+        "--all",
+        dest="status_all",
+        action="store_true",
+        help="Modifier for `--approve --all` to approve all pending HITL items",
+    )
     p_stat.add_argument("--approve-all", action="store_true", help="Approve all pending HITL items")
     p_stat.add_argument("--note", default="Approved via porg status")
     p_stat.add_argument("--doctor", dest="show_doctor", action="store_true", help="Run 1-second environment health check")
@@ -291,7 +332,7 @@ def build_parser() -> argparse.ArgumentParser:
     # =========================================================================
     p_start = sub.add_parser("start")
     p_start.add_argument("idea")
-    p_start.add_argument("--dir", dest="dest", type=Path, default=None)
+    p_start.add_argument("--dir", "--dest", dest="dest", type=Path, default=None)
     p_start.add_argument("--template", choices=list_templates(), default=None)
     p_start.add_argument("--domain", default=None)
     p_start.add_argument("--budget", type=float, default=25.0)
@@ -492,6 +533,22 @@ def build_parser() -> argparse.ArgumentParser:
     pp_act.add_argument("--project", type=Path, default=None)
     pp_bud = proj_sub.add_parser("budget")
     pp_bud.add_argument("--project", type=Path, default=None)
+
+    def _attach_trailing_json(parser: argparse.ArgumentParser) -> None:
+        for act in parser._actions:
+            if isinstance(act, argparse._SubParsersAction):
+                for sp in act.choices.values():
+                    if "--json" not in sp._option_string_actions:
+                        sp.add_argument(
+                            "--json",
+                            dest="as_json",
+                            action="store_true",
+                            default=argparse.SUPPRESS,
+                            help="Force raw JSON output",
+                        )
+                    _attach_trailing_json(sp)
+
+    _attach_trailing_json(ap)
     return ap
 
 
@@ -932,6 +989,10 @@ def main(argv: list[str] | None = None) -> int:
             res = build_goal_prompt(ws, resolved_wd, team=args.team)
             return _emit(res, pretty_kind="goal-prompt", as_json=args.as_json)
 
+        if args.action == "status" and getattr(args, "show_doctor", False):
+            res = run_doctor(args.workspace, providers_config=args.providers_config)
+            return _emit(res, pretty_kind="doctor", as_json=args.as_json)
+
         work_dir = resolved_wd
         sched = TaskScheduler(
             work_dir,
@@ -956,25 +1017,12 @@ def main(argv: list[str] | None = None) -> int:
                 watch_board_terminal(sched, interval_sec=args.interval)
                 return 0
             if args.web:
-                srv = serve_board_web(
+                return _run_web_board_server(
                     sched,
                     host=args.host,
                     port=args.port,
                     allow_non_local=args.allow_non_local,
                 )
-                actual_port = srv.server_address[1]
-                print(
-                    f"persona-org Live Kanban Board running at http://{args.host}:{actual_port}/ "
-                    "(Ctrl-C to stop)",
-                    flush=True,
-                )
-                try:
-                    srv.serve_forever()
-                except KeyboardInterrupt:
-                    pass
-                finally:
-                    srv.server_close()
-                return 0
             data = collect_board_data(sched)
             if args.as_json:
                 return _emit(data)
@@ -1052,24 +1100,35 @@ def main(argv: list[str] | None = None) -> int:
             return _emit({"phase": route, **out}, pretty_kind="go", as_json=args.as_json)
 
         if args.action == "status":
-            if getattr(args, "show_doctor", False):
-                res = run_doctor(ws, providers_config=args.providers_config)
-                return _emit(res, pretty_kind="doctor", as_json=args.as_json)
             if getattr(args, "show_next", False):
                 return _emit(compute_next_action(sched), pretty_kind="next", as_json=args.as_json)
             if getattr(args, "show_inbox", False):
                 return _emit(collect_inbox(sched), pretty_kind="inbox", as_json=args.as_json)
-            if getattr(args, "approve_id", None) or getattr(args, "approve_all", False):
+            raw_approve = getattr(args, "approve_id", None)
+            flag_all = bool(getattr(args, "status_all", False))
+            flag_approve_all = bool(getattr(args, "approve_all", False))
+            if raw_approve is not None or flag_all or flag_approve_all:
+                if raw_approve is None and flag_all and not flag_approve_all:
+                    raise ValueError("`--all` can only be used together with `--approve` (or use `--approve-all`)")
+                if raw_approve and (flag_all or flag_approve_all):
+                    raise ValueError("Cannot combine `--approve <id>` with `--all` or `--approve-all`")
+                if raw_approve == "" and not (flag_all or flag_approve_all):
+                    raise ValueError("`--approve` requires an item ID (e.g. dec-...) or `--all`")
+                do_all = bool(flag_approve_all or (raw_approve == "" and flag_all))
                 res = approve_inbox_items(
                     sched,
-                    item_id=args.approve_id,
-                    approve_all=args.approve_all,
+                    item_id=(None if do_all else raw_approve),
+                    approve_all=do_all,
                     note=args.note,
                 )
                 return _emit(res, pretty_kind="approve", as_json=args.as_json)
             if getattr(args, "web", False):
-                serve_board_web(sched, host=args.host, port=args.port, allow_non_local=args.allow_non_local)
-                return 0
+                return _run_web_board_server(
+                    sched,
+                    host=args.host,
+                    port=args.port,
+                    allow_non_local=args.allow_non_local,
+                )
             if getattr(args, "watch", False):
                 watch_board_terminal(sched, interval_sec=args.interval)
                 return 0
@@ -1115,8 +1174,8 @@ def main(argv: list[str] | None = None) -> int:
                 if sched.project is not None
                 else f"Advance team {sched.team.name}."
             )
+            resolver = _build_provider_resolver(sched, ws, args)
             if getattr(args, "run_loop_mode", False):
-                resolver = _build_provider_resolver(sched, ws, args)
                 return _emit(
                     sched.run_loop(
                         route,
@@ -1127,25 +1186,11 @@ def main(argv: list[str] | None = None) -> int:
                         context_tags=tags,
                     )
                 )
-            if args.provider == "dry-run":
-                if not args.dry_run_json:
-                    raise ValueError("--dry-run-json is required when --provider dry-run")
-                fixtures = json.loads(args.dry_run_json.read_text(encoding="utf-8"))
-                prov: Any = DryRunProvider(fixtures)
-            else:
-                reg = _make_registry(ws, args.providers_config)
-                spec, _ = sched._resolve_persona_and_protocol(
-                    route, args.persona, args.protocol
-                )
-                disallowed = sched._disallowed_families(spec, sched.load_state())
-                prov = sched.resolve_provider(
-                    reg,
-                    spec,
-                    disallowed_families=disallowed,
-                    explicit_provider=args.provider,
-                    model=args.model,
-                    base_url=args.base_url,
-                )
+            spec, _ = sched._resolve_persona_and_protocol(
+                route, args.persona, args.protocol
+            )
+            disallowed = sched._disallowed_families(spec, sched.load_state())
+            prov = resolver(spec, disallowed)
             return _emit(
                 sched.run_step(
                     route,

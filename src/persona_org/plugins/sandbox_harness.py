@@ -6,6 +6,7 @@ import ast
 from dataclasses import dataclass
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import subprocess
@@ -14,6 +15,11 @@ import time
 from typing import Any
 
 from ..billing import TokenUsage
+from ..spec import (
+    safe_resolve_under,
+    safe_validate_contained_path,
+    validate_relative_path_str,
+)
 
 
 HARNESS_VERSION = "v2.1_hardened_declarative_harness"
@@ -75,12 +81,29 @@ class HarnessPolicy:
     output_slice_chars: int = 1000
 
     def __post_init__(self) -> None:
-        if self.total_timeout_sec <= 0:
-            raise ValueError(f"total_timeout_sec must be > 0, got {self.total_timeout_sec!r}")
-        if self.max_retries < 0:
-            raise ValueError(f"max_retries must be >= 0, got {self.max_retries!r}")
-        if self.output_slice_chars < 100:
-            raise ValueError(f"output_slice_chars must be >= 100, got {self.output_slice_chars!r}")
+        if (
+            isinstance(self.total_timeout_sec, bool)
+            or not isinstance(self.total_timeout_sec, (int, float))
+            or not math.isfinite(self.total_timeout_sec)
+            or self.total_timeout_sec <= 0
+        ):
+            raise ValueError(f"total_timeout_sec must be a finite number > 0, got {self.total_timeout_sec!r}")
+        if isinstance(self.max_retries, bool) or not isinstance(self.max_retries, int) or self.max_retries < 0:
+            raise ValueError(f"max_retries must be an int >= 0, got {self.max_retries!r}")
+        if (
+            isinstance(self.output_slice_chars, bool)
+            or not isinstance(self.output_slice_chars, int)
+            or self.output_slice_chars < 100
+        ):
+            raise ValueError(f"output_slice_chars must be an int >= 100, got {self.output_slice_chars!r}")
+        if not isinstance(self.entry_script, str):
+            raise ValueError(f"entry_script must be a string, got {type(self.entry_script).__name__}")
+        if self.entry_script:
+            validate_relative_path_str(
+                self.entry_script,
+                label="HarnessPolicy.entry_script",
+                allow_dot=False,
+            )
         bad_rep = sorted(set(self.enabled_repairs) - KNOWN_REPAIRS)
         if bad_rep:
             raise ValueError(
@@ -145,15 +168,24 @@ class HarnessPolicy:
             if "pre_submit_verifiers" in raw
             else ("json_structural_hygiene",)
         )
+        raw_retries = raw.get("max_retries", 1)
+        if isinstance(raw_retries, bool) or not isinstance(raw_retries, int):
+            raise ValueError(f"max_retries must be an int >= 0, got {raw_retries!r}")
+        raw_to = raw.get("total_timeout_sec", 15.0)
+        if isinstance(raw_to, bool) or not isinstance(raw_to, (int, float)):
+            raise ValueError(f"total_timeout_sec must be a finite number > 0, got {raw_to!r}")
+        raw_slice = raw.get("output_slice_chars", 1000)
+        if isinstance(raw_slice, bool) or not isinstance(raw_slice, int):
+            raise ValueError(f"output_slice_chars must be an int >= 100, got {raw_slice!r}")
         return cls(
             version=str(raw.get("version") or HARNESS_VERSION),
             entry_script=str(raw.get("entry_script", "solve.py")),
             entry_cmd=ec,
-            max_retries=int(raw.get("max_retries", 1)),
-            total_timeout_sec=float(raw.get("total_timeout_sec", 15.0)),
+            max_retries=raw_retries,
+            total_timeout_sec=float(raw_to),
             enabled_repairs=rep,
             pre_submit_verifiers=ver,
-            output_slice_chars=int(raw.get("output_slice_chars", 1000)),
+            output_slice_chars=raw_slice,
         )
 
 
@@ -224,16 +256,17 @@ def _is_write_mode_fnf(stderr: str) -> bool:
 
 def _resolve_python_target(pol: HarnessPolicy, sandbox_dir: Path) -> Path | None:
     if pol.entry_cmd is None:
-        return sandbox_dir / pol.entry_script if pol.entry_script else None
+        if not pol.entry_script:
+            return None
+        return safe_resolve_under(sandbox_dir, pol.entry_script, label="entry_script", allow_dot=False)
     for tok in pol.entry_cmd:
         if tok.endswith(".py"):
-            cand = (sandbox_dir / tok).resolve()
             try:
-                cand.relative_to(sandbox_dir.resolve())
-                if cand.is_file():
-                    return cand
+                cand = safe_resolve_under(sandbox_dir, tok, label="entry_cmd python target", allow_dot=False)
             except ValueError:
                 continue
+            if cand.is_file():
+                return cand
     return None
 
 
@@ -245,26 +278,32 @@ def _attempt_diagnostic_repair(
     applied_repairs: set[str],
 ) -> tuple[str | None, str]:
     """Apply at most one generalizable, non-duplicate, sandbox-confined repair from runtime stderr diagnostics."""
-    if "stdlib_import" in enabled_repairs and py_target is not None and py_target.is_file():
-        m_name = _NAME_ERR_RE.search(stderr)
-        if m_name:
-            sym = m_name.group(1)
-            key = f"stdlib_import:{sym}"
-            if sym in sys.stdlib_module_names and key not in applied_repairs:
-                original = py_target.read_text(encoding="utf-8")
-                updated, diff_note = _insert_stdlib_import_safely(original, sym)
-                if updated is not None:
-                    py_target.write_text(updated, encoding="utf-8")
-                    return key, diff_note
+    if "stdlib_import" in enabled_repairs and py_target is not None:
+        try:
+            safe_target = safe_validate_contained_path(
+                sandbox_dir, py_target, label="repair py_target", allow_root=False
+            )
+        except ValueError:
+            safe_target = None
+        if safe_target is not None and safe_target.is_file():
+            m_name = _NAME_ERR_RE.search(stderr)
+            if m_name:
+                sym = m_name.group(1)
+                key = f"stdlib_import:{sym}"
+                if sym in sys.stdlib_module_names and key not in applied_repairs:
+                    original = safe_target.read_text(encoding="utf-8", errors="replace")
+                    updated, diff_note = _insert_stdlib_import_safely(original, sym)
+                    if updated is not None:
+                        safe_target.write_text(updated, encoding="utf-8")
+                        return key, diff_note
 
     if "write_parent_mkdir" in enabled_repairs:
         m_fnf = _FNF_ERR_RE.search(stderr)
         if m_fnf and _is_write_mode_fnf(stderr):
             rel = m_fnf.group(1)
-            cand = (sandbox_dir / rel).resolve()
             root = sandbox_dir.resolve()
             try:
-                cand.relative_to(root)
+                cand = safe_resolve_under(root, rel, label="repair target", allow_dot=False)
             except ValueError:
                 return None, ""
             if cand.parent != root and not cand.parent.exists():
@@ -399,12 +438,32 @@ def run_sandbox_harness(
         else HarnessPolicy.from_dict(policy or (None if official_mode else task_override))
     )
     instruction = str(task_spec.get("instruction") or "")
-    total_timeout = float(task_spec.get("timeout_sec") or pol.total_timeout_sec)
+    if "timeout_sec" in task_spec and task_spec["timeout_sec"] is not None:
+        raw_task_to = task_spec["timeout_sec"]
+        if (
+            isinstance(raw_task_to, bool)
+            or not isinstance(raw_task_to, (int, float))
+            or not math.isfinite(raw_task_to)
+            or raw_task_to <= 0
+        ):
+            raise ValueError(
+                f"task_spec['timeout_sec'] must be a finite number > 0, got {raw_task_to!r}"
+            )
+        total_timeout = float(raw_task_to)
+    else:
+        total_timeout = float(pol.total_timeout_sec)
     deadline = time.monotonic() + total_timeout
     prompt_tokens = max(64, (len(instruction) + 3) // 4 + 120)
     slice_n = pol.output_slice_chars
 
-    solve_py = sandbox_dir / pol.entry_script if pol.entry_script else None
+    solve_py: Path | None = None
+    if pol.entry_script:
+        solve_py = safe_resolve_under(
+            sandbox_dir,
+            pol.entry_script,
+            label="HarnessPolicy.entry_script",
+            allow_dot=False,
+        )
     if pol.entry_cmd is None and (solve_py is None or not solve_py.is_file()):
         return {
             "model_id": "local-sandbox-harness",
@@ -438,6 +497,8 @@ def run_sandbox_harness(
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=rem,
             )
             return proc.returncode, proc.stdout, proc.stderr, None, None

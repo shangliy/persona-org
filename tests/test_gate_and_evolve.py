@@ -75,7 +75,12 @@ workflow = Loop(
     assert ir2.gates[0].name == "verify_gate"
 
     # Static fail-closed checks on unsafe Gate definitions
-    bad_noop = good_org.replace("cmd=\"python3 -c 'print(123)'\",", "").replace("require_non_empty_diff=True,", "").replace("require_diff_changed_slot=slot_diff,", "")
+    bad_noop = (
+        good_org.replace('"verify_gate",', 'name="verify_gate",')
+        .replace("cmd=\"python3 -c 'print(123)'\",", "")
+        .replace("require_non_empty_diff=True,", "")
+        .replace("require_diff_changed_slot=slot_diff,", "")
+    )
     with pytest.raises(OrgDSLCompileError, match="at least one check"):
         parse_org_dsl(bad_noop)
 

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import ast
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 from typing import Any
 
@@ -15,7 +17,9 @@ from .project import infer_template_for_goal
 from .providers import ProviderRegistry
 from .scheduler import TaskScheduler
 from .skills_engine import discover_skills
-from .spec import canonical_sha256
+from .spec import canonical_sha256, safe_resolve_under
+
+_ORG_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 
 def default_org_archive_dir() -> Path:
@@ -71,9 +75,18 @@ class OrgArchive:
         notes: str = "",
     ) -> dict[str, Any]:
         """Statically validate and archive an `org.py` blueprint with its empirical performance metrics."""
+        if not isinstance(org_id, str) or not _ORG_ID_RE.fullmatch(org_id):
+            raise ValueError(
+                f"Invalid org_id {org_id!r} (expected lowercase slug matching ^[a-z0-9][a-z0-9_-]*$)"
+            )
         ir = parse_org_dsl(org_py_source)
         self.blueprints_dir.mkdir(parents=True, exist_ok=True)
-        bp_path = self.blueprints_dir / f"{org_id}.org.py"
+        bp_path = safe_resolve_under(
+            self.blueprints_dir,
+            f"{org_id}.org.py",
+            label="OrgArchive blueprint path",
+            allow_dot=False,
+        )
         bp_path.write_text(org_py_source.strip() + "\n", encoding="utf-8")
         now = datetime.now(timezone.utc).isoformat()
         code_bytes = len(org_py_source.encode("utf-8"))
@@ -340,6 +353,82 @@ def diagnose_project_org(sched: TaskScheduler) -> dict[str, Any]:
     }
 
 
+def _is_person_call(node: ast.AST) -> bool:
+    if not isinstance(node, ast.Call):
+        return False
+    fn = node.func
+    if isinstance(fn, ast.Name) and fn.id == "Person":
+        return True
+    if (
+        isinstance(fn, ast.Attribute)
+        and isinstance(fn.value, ast.Name)
+        and fn.value.id == "Person"
+        and fn.attr in ("use", "create", "recruit")
+    ):
+        return True
+    return False
+
+
+def _is_loop_call(node: ast.AST) -> bool:
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Loop"
+
+
+class _AddBlindValidatorTransformer(ast.NodeTransformer):
+    """AST-safe mutation injecting `validators=['evidence_anchor_required']` on blind Person calls."""
+
+    def __init__(self, target_vars: set[str], target_ids: set[str]) -> None:
+        self.target_vars = target_vars
+        self.target_ids = target_ids
+        self.mutated_count = 0
+
+    def _maybe_mutate_call(self, call: ast.Call, assigned_var: str | None) -> ast.Call:
+        if not _is_person_call(call):
+            return call
+        pid_const: str | None = None
+        if call.args and isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, str):
+            pid_const = call.args[0].value
+        else:
+            for kw in call.keywords:
+                if kw.arg in ("id", "person_id") and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                    pid_const = kw.value.value
+                    break
+        blind_true = any(
+            kw.arg == "blind" and isinstance(kw.value, ast.Constant) and kw.value.value is True
+            for kw in call.keywords
+        )
+        matched = (
+            (assigned_var is not None and assigned_var in self.target_vars)
+            or (pid_const is not None and pid_const in self.target_ids)
+            or blind_true
+        )
+        if not matched:
+            return call
+        val_kw = next((kw for kw in call.keywords if kw.arg == "validators"), None)
+        new_val = ast.List(elts=[ast.Constant(value="evidence_anchor_required")], ctx=ast.Load())
+        if val_kw is None:
+            call.keywords.append(ast.keyword(arg="validators", value=new_val))
+            self.mutated_count += 1
+        elif isinstance(val_kw.value, (ast.List, ast.Tuple)) and len(val_kw.value.elts) == 0:
+            val_kw.value = new_val
+            self.mutated_count += 1
+        return call
+
+    def visit_Assign(self, node: ast.Assign) -> ast.AST:
+        assigned_var = (
+            node.targets[0].id
+            if len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+            else None
+        )
+        if isinstance(node.value, ast.Call):
+            node.value = self._maybe_mutate_call(node.value, assigned_var)
+        return node
+
+    def visit_Expr(self, node: ast.Expr) -> ast.AST:
+        if isinstance(node.value, ast.Call):
+            node.value = self._maybe_mutate_call(node.value, None)
+        return node
+
+
 def evolve_org_py(
     sched: TaskScheduler,
     *,
@@ -347,50 +436,152 @@ def evolve_org_py(
     apply: bool = False,
     out_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Trace-driven deterministic mutation of a project's `org.py` (statically verified via `parse_org_dsl`)."""
+    """Trace-driven deterministic AST/IR mutation of a project's `org.py` (statically verified via `parse_org_dsl`)."""
     diag = diagnose_project_org(sched)
     kinds = {s["kind"] for s in diag["suggestions"]}
-    src = decompile_project_to_org_py(sched.workspace_root, team_name=sched.team.name)
+
+    # Prefer reading existing workspace org.py (regular non-symlink valid file) instead of lossy decompilation
+    src: str | None = None
+    existing_org = sched.workspace_root / "org.py"
+    if existing_org.is_file() and not existing_org.is_symlink():
+        try:
+            cand_src = existing_org.read_text(encoding="utf-8")
+            parse_org_dsl(cand_src)
+            src = cand_src
+        except Exception:
+            src = None
+    if src is None:
+        src = decompile_project_to_org_py(sched.workspace_root, team_name=sched.team.name)
+
+    ir = parse_org_dsl(src)
+    tree = ast.parse(src, filename="org.py", mode="exec")
     applied_mutations: list[str] = []
 
-    # Mutation 1: Inject `evidence_anchor_required` onto blind roles missing validators
-    if "weak_audit_gate" in kinds:
-        new_lines: list[str] = []
-        for ln in src.splitlines():
-            if "blind=True" in ln and "validators=" not in ln and ln.rstrip().endswith(")"):
-                ln = ln.rstrip()[:-1] + ", validators=['evidence_anchor_required'])"
-                applied_mutations.append("added_blind_evidence_anchor_validator")
-            new_lines.append(ln)
-        src = "\n".join(new_lines) + "\n"
+    used_vars: set[str] = {
+        node.targets[0].id
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+    }
 
-    # Mutation 2: Inject native deterministic `Gate(...)` + `slot_gate_report` + `gate_verify.check()`
-    if "missing_deterministic_gate" in kinds and "Gate(" not in src:
-        lines = src.splitlines()
-        loop_idx = next((i for i, ln in enumerate(lines) if "Loop(" in ln), len(lines))
-        insert_block: list[str] = []
-        if "slot_gate_report" not in src:
-            # Find reader vars (all Person vars)
-            pvars = [
-                ln.split("=", 1)[0].strip()
-                for ln in lines
-                if "= Person." in ln or "= Person(" in ln
-            ]
-            readers_s = f"[{', '.join(pvars)}]" if pvars else "[]"
-            insert_block.append(
-                f"slot_gate_report = Slot('gate_report', 'gate_report.json', read={readers_s}, format='json')"
+    def _alloc_var(base: str) -> str:
+        if base not in used_vars:
+            used_vars.add(base)
+            return base
+        idx = 2
+        while f"{base}_{idx}" in used_vars:
+            idx += 1
+        cand = f"{base}_{idx}"
+        used_vars.add(cand)
+        return cand
+
+    # Mutation 1: Inject `evidence_anchor_required` onto blind roles missing validators (AST-safe, multiline-safe)
+    if "weak_audit_gate" in kinds:
+        blind_missing_vars = {p.var_name for p in ir.people if p.blind and not p.validators}
+        blind_missing_ids = {p.person_id for p in ir.people if p.blind and not p.validators}
+        if blind_missing_vars or blind_missing_ids:
+            transformer = _AddBlindValidatorTransformer(blind_missing_vars, blind_missing_ids)
+            tree = transformer.visit(tree)
+            for _ in range(transformer.mutated_count):
+                applied_mutations.append("added_blind_evidence_anchor_validator")
+
+    # Mutation 2: Inject native deterministic `Gate(...)` + reuse/create `gate_report` slot + `<gate>.check()`
+    if "missing_deterministic_gate" in kinds and not ir.gates:
+        loop_idx: int | None = None
+        loop_call: ast.Call | None = None
+        for i, stmt in enumerate(tree.body):
+            cand_call = (
+                stmt.value
+                if isinstance(stmt, (ast.Assign, ast.Expr)) and _is_loop_call(stmt.value)
+                else None
             )
-        insert_block.append(
-            f"gate_verify = Gate('verify_gate', cmd={gate_cmd!r}, require_non_empty_diff=True, output_slot=slot_gate_report)"
-        )
-        insert_block.append("")
-        lines = lines[:loop_idx] + insert_block + lines[loop_idx:]
-        # Append gate_verify.check() right before closing `])` of Loop
-        for i in range(len(lines) - 1, -1, -1):
-            if lines[i].strip() == "])":
-                lines.insert(i, "    gate_verify.check(),")
+            if cand_call is not None:
+                loop_idx = i
+                loop_call = cand_call
                 break
-        src = "\n".join(lines) + "\n"
-        applied_mutations.append("injected_native_verify_gate")
+
+        if loop_idx is not None and loop_call is not None:
+            insert_stmts: list[ast.stmt] = []
+            existing_gate_slot = next((s for s in ir.slots if s.name == "gate_report"), None)
+            if existing_gate_slot is not None:
+                if existing_gate_slot.var_name in used_vars:
+                    out_slot_expr: ast.expr = ast.Name(id=existing_gate_slot.var_name, ctx=ast.Load())
+                else:
+                    out_slot_expr = ast.Constant(value="gate_report")
+            else:
+                slot_var = _alloc_var("slot_gate_report")
+                reader_elts: list[ast.expr] = [
+                    (
+                        ast.Name(id=p.var_name, ctx=ast.Load())
+                        if p.var_name in used_vars
+                        else ast.Constant(value=p.role)
+                    )
+                    for p in ir.people
+                ]
+                insert_stmts.append(
+                    ast.Assign(
+                        targets=[ast.Name(id=slot_var, ctx=ast.Store())],
+                        value=ast.Call(
+                            func=ast.Name(id="Slot", ctx=ast.Load()),
+                            args=[
+                                ast.Constant(value="gate_report"),
+                                ast.Constant(value="gate_report.json"),
+                            ],
+                            keywords=[
+                                ast.keyword(arg="read", value=ast.List(elts=reader_elts, ctx=ast.Load())),
+                                ast.keyword(arg="format", value=ast.Constant(value="json")),
+                            ],
+                        ),
+                    )
+                )
+                out_slot_expr = ast.Name(id=slot_var, ctx=ast.Load())
+
+            gate_var = _alloc_var("gate_verify")
+            insert_stmts.append(
+                ast.Assign(
+                    targets=[ast.Name(id=gate_var, ctx=ast.Store())],
+                    value=ast.Call(
+                        func=ast.Name(id="Gate", ctx=ast.Load()),
+                        args=[ast.Constant(value="verify_gate")],
+                        keywords=[
+                            ast.keyword(arg="cmd", value=ast.Constant(value=gate_cmd)),
+                            ast.keyword(arg="require_non_empty_diff", value=ast.Constant(value=True)),
+                            ast.keyword(arg="output_slot", value=out_slot_expr),
+                        ],
+                    ),
+                )
+            )
+
+            gate_check_call = ast.Call(
+                func=ast.Attribute(
+                    value=ast.Name(id=gate_var, ctx=ast.Load()),
+                    attr="check",
+                    ctx=ast.Load(),
+                ),
+                args=[],
+                keywords=[],
+            )
+            steps_kw = next((kw for kw in loop_call.keywords if kw.arg == "steps"), None)
+            if steps_kw is not None and isinstance(steps_kw.value, ast.List):
+                steps_kw.value.elts.append(gate_check_call)
+            elif steps_kw is not None and isinstance(steps_kw.value, ast.Tuple):
+                steps_kw.value = ast.List(elts=[*steps_kw.value.elts, gate_check_call], ctx=ast.Load())
+            elif loop_call.args and isinstance(loop_call.args[0], ast.List):
+                loop_call.args[0].elts.append(gate_check_call)
+            elif loop_call.args and isinstance(loop_call.args[0], ast.Tuple):
+                loop_call.args[0] = ast.List(elts=[*loop_call.args[0].elts, gate_check_call], ctx=ast.Load())
+            else:
+                loop_call.keywords.append(
+                    ast.keyword(arg="steps", value=ast.List(elts=[gate_check_call], ctx=ast.Load()))
+                )
+
+            tree.body[loop_idx:loop_idx] = insert_stmts
+            applied_mutations.append("injected_native_verify_gate")
+
+    if applied_mutations:
+        ast.fix_missing_locations(tree)
+        src = ast.unparse(tree) + "\n"
 
     # Fail-closed static AST validation of evolved org.py
     ir = parse_org_dsl(src)
@@ -465,7 +656,7 @@ def synthesize_org(
             "validators": ["evidence_anchor_required"],
         },
         "coding-software": {
-            "builder": ("engineer", "eng_builder", ["pale-app-pre-submit-gate", "verifiable-gate"]),
+            "builder": ("engineer", "eng_builder", ["verifiable-gate"]),
             "referee": ("blind_reviewer", "rev_security", []),
             "advisor": ("architect", "arch_lead", ["verifiable-gate"]),
             "slots": [
@@ -513,7 +704,7 @@ def synthesize_org(
     }
     cfg = presets.get(dom, presets["coding-software"])
     b_role, b_default_id, b_pref_sk = cfg["builder"]
-    r_role, r_default_id, _ = cfg["referee"]
+    r_role, r_default_id, r_pref_sk = cfg["referee"]
     a_role, a_default_id, a_pref_sk = cfg["advisor"]
 
     # Zero-copy recruitment of highest-calibrated existing People if available
@@ -525,12 +716,29 @@ def synthesize_org(
     r_id = r_pick["person_id"] if r_pick else r_default_id
     a_id = a_pick["person_id"] if a_pick else a_default_id
 
-    b_skills = [s for s in b_pref_sk if s in avail_skills]
-    a_skills = [s for s in a_pref_sk if s in avail_skills]
+    def _merge_skills(recruited: dict[str, Any] | None, preset_sk: list[str]) -> list[str]:
+        merged: list[str] = []
+        seen: set[str] = set()
+        for sk in (recruited.get("skills") or []) if recruited else []:
+            s = str(sk).strip()
+            if s and s not in seen:
+                merged.append(s)
+                seen.add(s)
+        for sk in preset_sk:
+            s = str(sk).strip()
+            if s and s in avail_skills and s not in seen:
+                merged.append(s)
+                seen.add(s)
+        return merged
+
+    b_skills = _merge_skills(b_pick, b_pref_sk)
+    r_skills = _merge_skills(r_pick, r_pref_sk)
+    a_skills = _merge_skills(a_pick, a_pref_sk)
 
     b_prov_arg = f", provider={p_builder_prov!r}" if p_builder_prov else ""
     r_prov_arg = f", provider={p_critic_prov!r}" if p_critic_prov else ""
     b_sk_arg = f", skills={b_skills!r}" if b_skills else ""
+    r_sk_arg = f", skills={r_skills!r}" if r_skills else ""
     a_sk_arg = f", skills={a_skills!r}" if a_skills else ""
 
     lines = [
@@ -540,7 +748,7 @@ def synthesize_org(
         "",
         "# 1. Zero-copy recruitment / instantiation of concrete People",
         f"builder = Person.use({b_id!r}, Persona.{b_role}, write=True{b_prov_arg}{b_sk_arg})",
-        f"critic = Person.use({r_id!r}, Persona.{r_role}, blind=True, distinct_from=[builder], validators={cfg['validators']!r}{r_prov_arg})",
+        f"critic = Person.use({r_id!r}, Persona.{r_role}, blind=True, distinct_from=[builder], validators={cfg['validators']!r}{r_prov_arg}{r_sk_arg})",
         f"advisor = Person.use({a_id!r}, Persona.{a_role}, distinct_from=[builder]{a_sk_arg})",
         "",
         "# 2. Isolated Blackboard Spaces (blind_hidden slots are statically blocked from blind critics)",
@@ -591,7 +799,7 @@ def synthesize_org(
         "recruited_existing_people": [
             x["person_id"] for x in (b_pick, r_pick, a_pick) if x is not None
         ],
-        "matched_skills": {"builder": b_skills, "advisor": a_skills},
+        "matched_skills": {"builder": b_skills, "critic": r_skills, "advisor": a_skills},
         "pareto_references": [
             {"org_id": r["org_id"], "score": r["score"], "cost_usd": r["cost_usd"], "role_count": r["role_count"]}
             for r in pareto_refs

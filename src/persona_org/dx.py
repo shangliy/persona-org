@@ -569,9 +569,26 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
     if decisions:
         last_p = decisions[-1].get("persona")
         for idx, s in enumerate(steps):
-            if s["persona"] == last_p:
+            step_id = (
+                f"gate:{s['gate']}"
+                if (s.get("protocol") == "GATE" or s.get("gate"))
+                else s.get("persona")
+            )
+            if step_id == last_p:
                 next_step = steps[(idx + 1) % len(steps)]
                 break
+    if next_step.get("protocol") == "GATE" or next_step.get("gate"):
+        gname = str(next_step["gate"])
+        return {
+            "action": "RUN_GATE",
+            "route": route,
+            "gate": gname,
+            "persona": f"gate:{gname}",
+            "person_id": None,
+            "protocol": "GATE",
+            "isolation": "deterministic_local",
+            "command": f"porg --workspace {sched.workspace_root} run --gate {gname}",
+        }
     spec = sched.personas[next_step["persona"]]
     person = sched.resolve_person_for_role(spec.name)
     is_blind = bool(spec.context_contract.get("anonymize_sources"))

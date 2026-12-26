@@ -27,8 +27,20 @@ from .spec import (
     canonical_sha256,
     check_answer_guard,
     normalize_family,
+    safe_resolve_under,
     validate_organization,
+    validate_relative_path_str,
 )
+
+
+def _require_list(val: Any, *, field_name: str) -> list[Any]:
+    if val is None:
+        return []
+    if isinstance(val, (str, bytes)) or not isinstance(val, (list, tuple)):
+        raise OrgDSLCompileError(
+            f"Field {field_name!r} must be a list/tuple, not {type(val).__name__} ({val!r})"
+        )
+    return list(val)
 
 _ID_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 
@@ -358,6 +370,12 @@ class _SafeOrgASTEvaluator:
         _, inferred_dom = infer_template_for_goal(goal, domain_hint=kw.get("domain"))
         pid = str(kw.get("project_id") or _slugify_id(goal)).strip()
         name = str(kw.get("name") or goal[:72].rstrip(".")).strip()
+        raw_ac = _require_list(kw.get("acceptance_criteria"), field_name="acceptance_criteria")
+        raw_tags = kw.get("tags")
+        if raw_tags is not None and not isinstance(raw_tags, dict):
+            raise OrgDSLCompileError(
+                f"Field 'tags' must be a dict, not {type(raw_tags).__name__} ({raw_tags!r})"
+            )
         pdef = OrgProjectDef(
             goal=goal,
             project_id=pid,
@@ -367,8 +385,8 @@ class _SafeOrgASTEvaluator:
             budget_usd=float(kw.get("budget_usd", 25.0)),
             max_per_run_usd=float(kw.get("max_per_run_usd", min(2.5, float(kw.get("budget_usd", 25.0))))),
             max_iterations=int(kw.get("max_iterations", 20)),
-            acceptance_criteria=[str(x).strip() for x in (kw.get("acceptance_criteria") or []) if str(x).strip()],
-            tags={str(k): str(v) for k, v in (kw.get("tags") or {}).items()},
+            acceptance_criteria=[str(x).strip() for x in raw_ac if str(x).strip()],
+            tags={str(k): str(v) for k, v in (raw_tags or {}).items()},
         )
         self.project = pdef
         return pdef
@@ -390,11 +408,33 @@ class _SafeOrgASTEvaluator:
             write = True
 
         prov, mod = _split_provider_model(kw.get("model"), kw.get("provider"))
-        verdicts = [str(v).strip() for v in (kw.get("verdicts") or _DEFAULT_VERDICTS_BY_ROLE[role_type])]
-        req_fields = [str(f).strip() for f in (kw.get("required_fields") or _DEFAULT_REQUIRED_FIELDS_BY_ROLE[role_type])]
-        validators = [str(v).strip() for v in (kw.get("validators") or [])]
-        distinct_raw = kw.get("distinct_from") or []
+        raw_verdicts = (
+            _require_list(kw["verdicts"], field_name="verdicts")
+            if "verdicts" in kw and kw["verdicts"] is not None
+            else list(_DEFAULT_VERDICTS_BY_ROLE[role_type])
+        )
+        verdicts = [str(v).strip() for v in raw_verdicts if str(v).strip()]
+        if not verdicts:
+            raise OrgDSLCompileError(f"Person {person_id!r} verdicts must be a non-empty list")
+
+        raw_req_fields = (
+            _require_list(kw["required_fields"], field_name="required_fields")
+            if "required_fields" in kw and kw["required_fields"] is not None
+            else list(_DEFAULT_REQUIRED_FIELDS_BY_ROLE[role_type])
+        )
+        req_fields = [str(f).strip() for f in raw_req_fields if str(f).strip()]
+        if not req_fields:
+            raise OrgDSLCompileError(f"Person {person_id!r} required_fields must be a non-empty list")
+
+        validators = [str(v).strip() for v in _require_list(kw.get("validators"), field_name="validators") if str(v).strip()]
+        distinct_raw = _require_list(kw.get("distinct_from"), field_name="distinct_from")
         distinct_from = [self._resolve_role_ref(x) for x in distinct_raw]
+        skills = [str(s).strip() for s in _require_list(kw.get("skills"), field_name="skills") if str(s).strip()]
+        denied_skills = [
+            str(s).strip() for s in _require_list(kw.get("denied_skills"), field_name="denied_skills") if str(s).strip()
+        ]
+        mounts = [str(m).strip() for m in _require_list(kw.get("mounts"), field_name="mounts") if str(m).strip()]
+        traits = [str(t).strip() for t in _require_list(kw.get("traits"), field_name="traits") if str(t).strip()]
 
         pdef = OrgPersonDef(
             var_name=var_name or person_id,
@@ -406,10 +446,10 @@ class _SafeOrgASTEvaluator:
             write=write,
             provider=prov,
             model=mod,
-            skills=[str(s).strip() for s in (kw.get("skills") or []) if str(s).strip()],
-            denied_skills=[str(s).strip() for s in (kw.get("denied_skills") or []) if str(s).strip()],
-            mounts=[str(m).strip() for m in (kw.get("mounts") or []) if str(m).strip()],
-            traits=[str(t).strip() for t in (kw.get("traits") or []) if str(t).strip()],
+            skills=skills,
+            denied_skills=denied_skills,
+            mounts=mounts,
+            traits=traits,
             validators=validators,
             verdicts=verdicts,
             required_fields=req_fields,
@@ -445,8 +485,8 @@ class _SafeOrgASTEvaluator:
             var_name=var_name or name,
             name=name,
             path=path,
-            read=[self._resolve_role_ref(x) for x in (kw.get("read") or [])],
-            write=[self._resolve_role_ref(x) for x in (kw.get("write") or [])],
+            read=[self._resolve_role_ref(x) for x in _require_list(kw.get("read"), field_name="read")],
+            write=[self._resolve_role_ref(x) for x in _require_list(kw.get("write"), field_name="write")],
             blind_hidden=bool(kw.get("blind_hidden", False)),
             format=str(kw.get("format") or "text").strip(),
         )
@@ -454,26 +494,41 @@ class _SafeOrgASTEvaluator:
         return sdef
 
     def _build_gate(self, args: list[Any], kw: dict[str, Any], *, var_name: str) -> OrgGateDef:
-        if len(args) >= 2:
+        if len(args) > 2:
+            raise OrgDSLCompileError(
+                f"Gate(...) accepts at most 2 positional arguments (name, cmd), got {len(args)}"
+            )
+        if len(args) == 2:
+            if "name" in kw:
+                raise OrgDSLCompileError("Gate(...) received both positional name and keyword 'name'")
+            if "cmd" in kw:
+                raise OrgDSLCompileError("Gate(...) received both positional cmd and keyword 'cmd'")
             name, cmd = str(args[0]).strip(), str(args[1]).strip()
         elif len(args) == 1:
-            arg0 = str(args[0]).strip()
-            if (
-                "cmd" in kw
-                or "require_non_empty_diff" in kw
-                or "require_diff_changed_slot" in kw
-                or _ID_RE.fullmatch(arg0)
-            ):
-                name = arg0
-                cmd = str(kw.get("cmd") or "").strip()
-            else:
-                name = str(kw.get("name") or var_name or "verify_gate").strip().lower()
-                cmd = arg0
+            if "cmd" not in kw:
+                raise OrgDSLCompileError(
+                    f"Ambiguous 1-positional-argument Gate({args[0]!r}, ...): specify "
+                    "Gate(name, cmd), Gate(name, cmd=...), or Gate(name=..., ...)"
+                )
+            if "name" in kw:
+                raise OrgDSLCompileError("Gate(...) received both positional name and keyword 'name'")
+            name = str(args[0]).strip()
+            cmd = str(kw.get("cmd") or "").strip()
         else:
             name = str(kw.get("name") or var_name or "verify_gate").strip().lower()
             cmd = str(kw.get("cmd") or "").strip()
         if not name or not _ID_RE.fullmatch(name):
             raise OrgDSLCompileError(f"Invalid Gate name {name!r} (expected lowercase slug)")
+        req_non_empty = kw.get("require_non_empty_diff", False)
+        if type(req_non_empty) is not bool:
+            raise OrgDSLCompileError(
+                f"Gate {name!r} require_non_empty_diff must be a bool, got {req_non_empty!r}"
+            )
+        raw_timeout = kw.get("timeout_sec", 180)
+        if type(raw_timeout) is not int or raw_timeout <= 0:
+            raise OrgDSLCompileError(
+                f"Gate {name!r} timeout_sec must be a positive int (not bool), got {raw_timeout!r}"
+            )
         diff_slot = kw.get("require_diff_changed_slot")
         out_slot = kw.get("output_slot")
         gdef = OrgGateDef(
@@ -481,9 +536,9 @@ class _SafeOrgASTEvaluator:
             name=name,
             cmd=cmd,
             cwd=str(kw.get("cwd") or ".").strip() or ".",
-            require_non_empty_diff=bool(kw.get("require_non_empty_diff", False)),
+            require_non_empty_diff=req_non_empty,
             require_diff_changed_slot=self._resolve_slot_ref(diff_slot) if diff_slot else "",
-            timeout_sec=int(kw.get("timeout_sec", 180)),
+            timeout_sec=raw_timeout,
             output_slot=self._resolve_slot_ref(out_slot) if out_slot else "",
         )
         self.gates.append(gdef)
@@ -499,17 +554,21 @@ class _SafeOrgASTEvaluator:
         return OrgStepDef(
             role=role,
             protocol=protocol,
-            reads=[self._resolve_slot_ref(x) for x in (kw.get("reads") or [])],
-            must_modify=[self._resolve_slot_ref(x) for x in (kw.get("must_modify") or [])],
-            skills=[str(s).strip() for s in (kw.get("skills") or []) if str(s).strip()],
-            validators=[str(v).strip() for v in (kw.get("validators") or []) if str(v).strip()],
+            reads=[self._resolve_slot_ref(x) for x in _require_list(kw.get("reads"), field_name="reads")],
+            must_modify=[
+                self._resolve_slot_ref(x) for x in _require_list(kw.get("must_modify"), field_name="must_modify")
+            ],
+            skills=[str(s).strip() for s in _require_list(kw.get("skills"), field_name="skills") if str(s).strip()],
+            validators=[
+                str(v).strip() for v in _require_list(kw.get("validators"), field_name="validators") if str(v).strip()
+            ],
         )
 
     def _build_parallel(self, args: list[Any], kw: dict[str, Any]) -> list[OrgStepDef]:
         self._parallel_idx += 1
         gid = f"par-{self._parallel_idx}"
         out: list[OrgStepDef] = []
-        items = args if args else list(kw.get("steps") or [])
+        items = args if args else _require_list(kw.get("steps"), field_name="steps")
         if len(items) < 2:
             raise OrgDSLCompileError("Parallel(...) requires at least 2 steps")
         for it in items:
@@ -520,7 +579,10 @@ class _SafeOrgASTEvaluator:
         return out
 
     def _build_loop(self, args: list[Any], kw: dict[str, Any]) -> OrgLoopDef:
-        raw_steps = kw.get("steps") if "steps" in kw else (args[0] if args else [])
+        raw_steps = _require_list(
+            kw.get("steps") if "steps" in kw else (args[0] if args else []),
+            field_name="steps",
+        )
         flat_steps: list[OrgStepDef] = []
         for item in raw_steps:
             if isinstance(item, list):
@@ -532,8 +594,12 @@ class _SafeOrgASTEvaluator:
         ldef = OrgLoopDef(
             name=str(kw.get("name") or "main_cycle").strip(),
             max_rounds=int(kw.get("max_rounds", 3)),
-            human_gate=[str(v).strip() for v in (kw.get("human_gate") or []) if str(v).strip()],
-            stop_on=[str(v).strip() for v in (kw.get("stop_on") or []) if str(v).strip()],
+            human_gate=[
+                str(v).strip() for v in _require_list(kw.get("human_gate"), field_name="human_gate") if str(v).strip()
+            ],
+            stop_on=[
+                str(v).strip() for v in _require_list(kw.get("stop_on"), field_name="stop_on") if str(v).strip()
+            ],
             steps=flat_steps,
         )
         self.loop = ldef
@@ -578,8 +644,15 @@ def _static_check_ir(ir: CompiledOrgIR) -> None:
                     f"bind the same model family despite distinct_from=[{other_role!r}]"
                 )
 
-    slots_by_name = {s.name: s for s in ir.slots}
+    slots_by_name: dict[str, OrgSlotDef] = {}
     for s in ir.slots:
+        if s.name in slots_by_name:
+            raise OrgDSLCompileError(f"Duplicate Slot name {s.name!r} in org.py")
+        try:
+            validate_relative_path_str(s.path, label=f"Slot {s.name!r} path", allow_dot=False)
+        except ValueError as exc:
+            raise OrgDSLCompileError(str(exc)) from exc
+        slots_by_name[s.name] = s
         for w_role in s.write:
             if w_role not in by_role:
                 raise OrgDSLCompileError(f"Slot {s.name!r} references unknown writer {w_role!r}")
@@ -603,9 +676,10 @@ def _static_check_ir(ir: CompiledOrgIR) -> None:
             raise OrgDSLCompileError(
                 f"Gate {g.name!r} must specify at least one check (`cmd`, `require_non_empty_diff=True`, or `require_diff_changed_slot`)"
             )
-        cwd_p = Path(g.cwd)
-        if cwd_p.is_absolute() or ".." in cwd_p.parts:
-            raise OrgDSLCompileError(f"Gate {g.name!r} cwd must be relative inside workspace (no `..`): {g.cwd!r}")
+        try:
+            validate_relative_path_str(g.cwd, label=f"Gate {g.name!r} cwd", allow_dot=True)
+        except ValueError as exc:
+            raise OrgDSLCompileError(str(exc)) from exc
         if g.output_slot and g.output_slot not in slots_by_name:
             raise OrgDSLCompileError(f"Gate {g.name!r} output_slot references undeclared slot {g.output_slot!r}")
         if g.require_diff_changed_slot and g.require_diff_changed_slot not in slots_by_name:
@@ -737,7 +811,7 @@ def compile_org_source(
                 "allowed_families": ["any"],
                 "distinct_family_from": list(p.distinct_from),
             },
-            "skills": [],
+            "skills": list(p.skills),
             "denied_skills": list(p.denied_skills),
             "tools": {
                 "mode": "workspace_write" if p.write else "read_only",
@@ -879,10 +953,8 @@ def compile_org_source(
     for p in ir.people:
         existing = ppl_reg.get(p.person_id)
         if existing is not None and existing.spec.persona == p.role:
+            # Never mutate global/reused PERSON.yaml on project compile; project-local skills live in PERSONA.md.
             reused_people.append(p.person_id)
-            for sk in p.skills:
-                if sk not in existing.spec.skills:
-                    existing.equip_skill(sk)
         else:
             mounts = [{"path": m, "tags": [], "read_only": True, "max_cards": 4} for m in p.mounts]
             ppl_reg.create(
@@ -920,10 +992,15 @@ def compile_org_source(
         yaml.safe_dump(proj_doc, sort_keys=False, allow_unicode=True), encoding="utf-8"
     )
 
-    # Touch starter files for declared slots if missing
+    # Touch starter files for declared slots if missing (strictly contained, zero symlink escape)
     created_slots: list[str] = []
     for s in ir.slots:
-        spath = dest / s.path
+        try:
+            spath = safe_resolve_under(dest, s.path, label=f"Slot {s.name!r} path", allow_dot=False)
+        except ValueError as exc:
+            raise OrgDSLCompileError(str(exc)) from exc
+        if spath.exists() and spath.is_dir():
+            raise OrgDSLCompileError(f"Slot {s.name!r} path points to an existing directory: {spath}")
         if not spath.exists():
             spath.parent.mkdir(parents=True, exist_ok=True)
             spath.write_text(f"# Slot: {s.name}\n\nTODO: Populate `{s.path}` for: {ir.project.goal}\n", encoding="utf-8")
@@ -1004,6 +1081,7 @@ def decompile_project_to_org_py(workspace_root: Path, *, team_name: str | None =
     lines.append("")
     pub_slots = sched.team.blackboard.get("public_slots") or {}
     slot_vars: dict[str, str] = {}
+    blind_roles = [r for r in sched.team.roster if sched.personas[r].context_contract.get("anonymize_sources")]
     if isinstance(pub_slots, dict):
         for sname, sdef in pub_slots.items():
             if sname == "decisions" or not isinstance(sdef, dict) or not sdef.get("path"):
@@ -1012,7 +1090,9 @@ def decompile_project_to_org_py(workspace_root: Path, *, team_name: str | None =
             slot_vars[sname] = sv
             readers = [var_by_role[r] for r in sched.team.roster if sname in sched.personas[r].context_contract["reads_public"]]
             writers = [var_by_role[r] for r in sched.team.roster if sched.personas[r].tools["mode"] != "read_only" and sname in sched.personas[r].context_contract["reads_public"]]
-            is_hidden = all(sname not in sched.personas[r].context_contract["reads_public"] for r in sched.team.roster if sched.personas[r].context_contract["anonymize_sources"])
+            is_hidden = bool(blind_roles) and all(
+                sname not in sched.personas[r].context_contract["reads_public"] for r in blind_roles
+            )
             extra = []
             if writers:
                 extra.append(f"write=[{', '.join(writers)}]")
@@ -1045,19 +1125,21 @@ def decompile_project_to_org_py(workspace_root: Path, *, team_name: str | None =
                 gkw.append(f"output_slot={slot_vars.get(oslot, repr(oslot))}")
             if gspec.get("timeout_sec") and gspec["timeout_sec"] != 180:
                 gkw.append(f"timeout_sec={int(gspec['timeout_sec'])}")
-            lines.append(f"{gv} = Gate({gname!r}, {', '.join(gkw)})")
+            if gspec.get("cmd"):
+                lines.append(f"{gv} = Gate({gname!r}, {', '.join(gkw)})")
+            else:
+                kw_tail = (", " + ", ".join(gkw)) if gkw else ""
+                lines.append(f"{gv} = Gate(name={gname!r}{kw_tail})")
 
     route = pick_primary_route(sched)
     steps = sched.team.task_routes[route]["steps"]
     gates = list(sched.team.human_gates.get("advisor_verdicts_requiring_confirm") or [])
     watched = list(sched.team.protocols.get("rebuttal_requires_changed_slots") or [])
-    lines.append("")
-    lines.append(f"workflow = Loop(name={route!r}, max_rounds=3, human_gate={gates!r}, steps=[")
-    for st in steps:
+
+    def _fmt_step(st: dict[str, Any]) -> str:
         if st.get("protocol") == "GATE" or st.get("gate"):
             gv = gate_vars.get(st["gate"], f"gate_{st['gate']}")
-            lines.append(f"    {gv}.check(),")
-            continue
+            return f"{gv}.check()"
         v = var_by_role[st["persona"]]
         meth = {v2: k2 for k2, v2 in _METHOD_TO_PROTOCOL.items()}.get(st["protocol"], "handoff")
         extra_st: list[str] = []
@@ -1067,6 +1149,27 @@ def decompile_project_to_org_py(workspace_root: Path, *, team_name: str | None =
                 extra_st.append(f"must_modify=[{', '.join(mm)}]")
         if st.get("skills"):
             extra_st.append(f"skills={st['skills']!r}")
-        lines.append(f"    {v}.{meth}({', '.join(extra_st)}),")
+        return f"{v}.{meth}({', '.join(extra_st)})"
+
+    lines.append("")
+    lines.append(f"workflow = Loop(name={route!r}, max_rounds=3, human_gate={gates!r}, steps=[")
+    idx = 0
+    while idx < len(steps):
+        pg = steps[idx].get("parallel_group")
+        if pg:
+            grp = [steps[idx]]
+            j = idx + 1
+            while j < len(steps) and steps[j].get("parallel_group") == pg:
+                grp.append(steps[j])
+                j += 1
+            if len(grp) >= 2:
+                lines.append("    Parallel(")
+                for gst in grp:
+                    lines.append(f"        {_fmt_step(gst)},")
+                lines.append("    ),")
+                idx = j
+                continue
+        lines.append(f"    {_fmt_step(steps[idx])},")
+        idx += 1
     lines.append("])")
     return "\n".join(lines) + "\n"

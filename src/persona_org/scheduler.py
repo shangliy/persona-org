@@ -21,7 +21,12 @@ from .spec import (
     load_persona,
     load_team,
     normalize_family,
+    safe_resolve_under,
 )
+
+
+def _is_gate_step(step: dict[str, Any]) -> bool:
+    return bool(step.get("protocol") == "GATE" or step.get("gate"))
 
 
 DEFAULT_NEGATIVE_VERDICTS = frozenset(
@@ -196,18 +201,26 @@ class TaskScheduler:
                 f"Unknown task_route {task_route!r} (valid: {sorted(self.team.task_routes)})"
             )
         steps = self.team.task_routes[task_route]["steps"]
+        persona_steps = [s for s in steps if not _is_gate_step(s)]
+        if not persona_steps:
+            raise ValueError(
+                f"Task route {task_route!r} contains only GATE steps; no persona step available."
+            )
         chosen_step = None
         if persona_name is None:
-            for st in steps:
+            for st in persona_steps:
                 opt_slot = st.get("optional_if_present")
                 if opt_slot and self.bb.resolve_public_slot(opt_slot) is not None:
                     continue
                 chosen_step = st
                 break
-            chosen_step = chosen_step or steps[-1]
+            chosen_step = chosen_step or persona_steps[-1]
             persona_name = chosen_step["persona"]
         else:
-            chosen_step = next((s for s in steps if s["persona"] == persona_name), steps[0])
+            chosen_step = next(
+                (s for s in persona_steps if s.get("persona") == persona_name),
+                persona_steps[0],
+            )
 
         if persona_name not in self.personas:
             raise ValueError(f"Unknown persona: {persona_name!r}")
@@ -536,17 +549,28 @@ class TaskScheduler:
 
     def run_gate(self, gate_name: str, *, prior_diff_sha256: str = "") -> dict[str, Any]:
         """Execute a declared deterministic Gate from TEAM.yaml / org.py."""
-        from .gate import GateSpec, run_gate as _exec_gate
+        from .gate import GateExecutionError, GateSpec, run_gate as _exec_gate
 
         gates = getattr(self.team, "gates", None) or {}
         if gate_name not in gates:
             raise ValueError(f"Unknown gate {gate_name!r} (declared: {sorted(gates)})")
         gspec = GateSpec.from_dict(gate_name, gates[gate_name])
+        referenced_slots = {s for s in (gspec.output_slot, gspec.require_diff_changed_slot) if s}
         slot_paths: dict[str, Path] = {}
         for sname, sdef in self.bb.slot_defs.items():
-            if sdef.path:
-                base = self.workspace_root if sdef.scope == "workspace" else self.work_dir
-                slot_paths[sname] = (base / sdef.path).resolve()
+            if not sdef.path:
+                continue
+            base = self.workspace_root if sdef.scope == "workspace" else self.work_dir
+            try:
+                slot_paths[sname] = safe_resolve_under(
+                    base,
+                    sdef.path,
+                    label=f"Slot {sname!r} path",
+                    allow_dot=False,
+                )
+            except ValueError as exc:
+                if sname in referenced_slots:
+                    raise GateExecutionError(str(exc)) from exc
         rep = _exec_gate(
             self.workspace_root,
             gspec,
@@ -633,7 +657,18 @@ class TaskScheduler:
 
         for rnd in range(1, max_rounds + 1):
             for st in steps:
-                if st.get("protocol") == "GATE" or st.get("gate"):
+                state = self.load_state()
+                if state["status"] in ("AWAITING_HUMAN_DECISION", "CIRCUIT_BROKEN_PIVOT_REQUIRED"):
+                    stop_reason = state["status"]
+                    return {
+                        "status": stop_reason,
+                        "rounds_executed": rnd,
+                        "steps_executed": len(history),
+                        "history": history,
+                        "state": state,
+                    }
+
+                if _is_gate_step(st):
                     gname = str(st["gate"])
                     grep = self.run_gate(gname)
                     history.append(
@@ -657,16 +692,6 @@ class TaskScheduler:
                     continue
                 pname = st["persona"]
                 proto = st["protocol"]
-                state = self.load_state()
-                if state["status"] in ("AWAITING_HUMAN_DECISION", "CIRCUIT_BROKEN_PIVOT_REQUIRED"):
-                    stop_reason = state["status"]
-                    return {
-                        "status": stop_reason,
-                        "rounds_executed": rnd,
-                        "steps_executed": len(history),
-                        "history": history,
-                        "state": state,
-                    }
 
                 spec = self.personas[pname]
                 disallowed = self._disallowed_families(spec, state)
@@ -675,9 +700,10 @@ class TaskScheduler:
                     if callable(provider_resolver)
                     else provider_resolver
                 )
+                is_blind = bool(spec.context_contract.get("anonymize_sources"))
                 gate_block = (
                     f"\n[Deterministic Gate Failures from Previous Round]\n{last_gate_feedback}\n"
-                    if last_gate_feedback
+                    if (last_gate_feedback and not is_blind)
                     else ""
                 )
                 step_prompt = (

@@ -124,7 +124,7 @@ from .spec import (
 )
 from .templates import describe_templates, list_templates, scaffold_project, scaffold_workspace
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 __all__ = [
     "AnthropicProvider",

@@ -167,6 +167,91 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def validate_relative_path_str(
+    rel: str,
+    *,
+    label: str = "path",
+    allow_dot: bool = False,
+) -> Path:
+    """Validate that `rel` is a non-empty relative path with no NUL bytes, drive/root prefix, or `..` traversal."""
+    if not isinstance(rel, str):
+        raise ValueError(f"{label} must be a string, got {type(rel).__name__}")
+    if "\x00" in rel:
+        raise ValueError(f"{label} contains NUL byte: {rel!r}")
+    cleaned = rel.strip()
+    if not cleaned:
+        raise ValueError(f"{label} must be a non-empty relative path")
+    if cleaned.startswith(("/", "\\")):
+        raise ValueError(f"{label} must be relative, got absolute path: {rel!r}")
+    raw = Path(cleaned)
+    if raw.is_absolute():
+        raise ValueError(f"{label} must be relative, got absolute path: {rel!r}")
+    for part in raw.parts:
+        if part == "..":
+            raise ValueError(f"{label} traversal disallowed: {rel!r}")
+    if not allow_dot and all(part in ("", ".") for part in raw.parts):
+        raise ValueError(f"{label} must reference a subpath inside root, got: {rel!r}")
+    return raw
+
+
+def safe_resolve_under(
+    root: Path,
+    rel: str,
+    *,
+    label: str = "path",
+    allow_dot: bool = False,
+) -> Path:
+    """Resolve relative path `rel` strictly inside `root`, rejecting absolute paths, NULs, `..`, and any symlinks."""
+    raw = validate_relative_path_str(rel, label=label, allow_dot=allow_dot)
+    root_resolved = Path(root).resolve()
+    cur = root_resolved
+    for part in raw.parts:
+        if part in ("", "."):
+            continue
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"{label} symlink disallowed: {cur}")
+    resolved = (root_resolved / raw).resolve()
+    try:
+        resolved.relative_to(root_resolved)
+    except ValueError as exc:
+        raise ValueError(f"{label} escapes root {root_resolved}: {rel!r}") from exc
+    if not allow_dot and resolved == root_resolved:
+        raise ValueError(f"{label} cannot point to root directory itself: {rel!r}")
+    return resolved
+
+
+def safe_validate_contained_path(
+    root: Path,
+    path: Path,
+    *,
+    label: str = "path",
+    allow_root: bool = False,
+) -> Path:
+    """Validate that an existing or target Path stays strictly inside `root` without `..` or symlink traversal."""
+    root_raw = Path(root)
+    root_resolved = root_raw.resolve()
+    p = Path(path)
+    if "\x00" in str(p):
+        raise ValueError(f"{label} contains NUL byte: {path!r}")
+    if not p.is_absolute():
+        return safe_resolve_under(root_resolved, str(p), label=label, allow_dot=allow_root)
+    rel: Path | None = None
+    for base in (root_resolved, root_raw):
+        try:
+            rel = p.relative_to(base)
+            break
+        except ValueError:
+            continue
+    if rel is None:
+        raise ValueError(f"{label} escapes root {root_resolved}: {path}")
+    if not rel.parts or all(part in ("", ".") for part in rel.parts):
+        if allow_root:
+            return root_resolved
+        raise ValueError(f"{label} cannot point to root directory itself: {path}")
+    return safe_resolve_under(root_resolved, str(rel), label=label, allow_dot=allow_root)
+
+
 @dataclass(frozen=True)
 class PersonaSpec:
     name: str
@@ -516,9 +601,12 @@ def load_team(
     gates_raw = data.get("gates") or {}
     if not isinstance(gates_raw, dict):
         raise ValueError(f"TEAM.yaml gates must be a mapping in {path}")
-    for gname, gspec in gates_raw.items():
-        if not isinstance(gname, str) or not _NAME_RE.fullmatch(gname) or not isinstance(gspec, dict):
-            raise ValueError(f"Invalid gate definition {gname!r} in {path}")
+    if gates_raw:
+        from .gate import GateSpec
+        for gname, gspec in gates_raw.items():
+            if not isinstance(gname, str) or not _NAME_RE.fullmatch(gname) or not isinstance(gspec, dict):
+                raise ValueError(f"Invalid gate definition {gname!r} in {path}")
+            GateSpec.from_dict(gname, gspec)
 
     routes = data["task_routes"]
     if not isinstance(routes, dict) or not routes:
