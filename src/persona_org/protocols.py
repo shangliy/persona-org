@@ -71,19 +71,30 @@ class ProtocolEngine:
             s for s in self.bb.slot_defs if s not in ("decisions", "portfolio")
         )
 
-    def check_rebuttal_evidence(self) -> dict[str, Any]:
+    def check_rebuttal_evidence(
+        self,
+        *,
+        baseline_digests: dict[str, str] | None = None,
+        prior_decision_id: str | None = None,
+        watched_override: tuple[str, ...] | None = None,
+    ) -> dict[str, Any]:
         """Require at least one watched artifact slot digest to change before allowing EVIDENCE_REBUTTAL."""
-        prior = self.latest_verdict()
-        if prior is None:
-            raise ProseOnlyRebuttalError(
-                "No prior verdict exists on the blackboard to rebut."
-            )
-        watched = self._watched_slots()
-        prior_digests = prior.get("empirical_digests") or {
-            k: v
-            for k, v in (prior.get("input_digests") or {}).items()
-            if k in watched
-        }
+        watched = tuple(watched_override) if watched_override else self._watched_slots()
+        if baseline_digests is not None:
+            prior_digests = dict(baseline_digests)
+            ref_dec_id = prior_decision_id or "pre-parallel-snapshot"
+        else:
+            prior = self.latest_verdict()
+            if prior is None:
+                raise ProseOnlyRebuttalError(
+                    "No prior verdict exists on the blackboard to rebut."
+                )
+            prior_digests = prior.get("empirical_digests") or {
+                k: v
+                for k, v in (prior.get("input_digests") or {}).items()
+                if k in watched
+            }
+            ref_dec_id = str(prior.get("decision_id"))
         current_digests = self.bb.snapshot_empirical_digests(watched)
         changed = [
             slot
@@ -93,11 +104,11 @@ class ProtocolEngine:
         if not changed:
             raise ProseOnlyRebuttalError(
                 "Prose-only rebuttal rejected: no artifact digest changed since "
-                f"decision {prior.get('decision_id')} (watched slots: {list(watched)}). "
+                f"decision {ref_dec_id} (watched slots: {list(watched)}). "
                 "Modify a watched artifact or produce new verified evidence first."
             )
         return {
-            "prior_decision_id": prior["decision_id"],
+            "prior_decision_id": ref_dec_id,
             "changed_slots": changed,
             "current_empirical_digests": current_digests,
         }
@@ -107,6 +118,9 @@ class ProtocolEngine:
         persona: PersonaSpec,
         protocol: str,
         response: dict[str, Any],
+        *,
+        rebuttal_baseline_digests: dict[str, str] | None = None,
+        rebuttal_prior_decision_id: str | None = None,
     ) -> dict[str, Any]:
         if protocol not in self.team.protocols["allowed"]:
             raise ValueError(f"Protocol {protocol!r} is disallowed by team {self.team.name!r}")
@@ -137,7 +151,28 @@ class ProtocolEngine:
                 )
 
         if protocol == "EVIDENCE_REBUTTAL":
-            self.check_rebuttal_evidence()
+            self.check_rebuttal_evidence(
+                baseline_digests=rebuttal_baseline_digests,
+                prior_decision_id=rebuttal_prior_decision_id,
+            )
+
+        if protocol == "TOURNAMENT_JUDGE":
+            if not persona.context_contract.get("anonymize_sources"):
+                raise ValueError(
+                    f"TOURNAMENT_JUDGE persona {persona.name!r} must have context_contract.anonymize_sources: true"
+                )
+            if verdict in ("REJECT_BOTH", "REJECT"):
+                winner_val = response.get("winner")
+                if winner_val is not None and (not isinstance(winner_val, str) or not winner_val.strip()):
+                    raise ValueError(
+                        f"TOURNAMENT_JUDGE response from {persona.name!r} must use None or a non-empty string for 'winner'"
+                    )
+            else:
+                winner_val = response.get("winner")
+                if not isinstance(winner_val, str) or not winner_val.strip():
+                    raise ValueError(
+                        f"TOURNAMENT_JUDGE selection verdict {verdict!r} from {persona.name!r} requires a non-empty string 'winner'"
+                    )
 
         self._run_code_validators(persona, response)
         return response
@@ -157,6 +192,8 @@ class ProtocolEngine:
                 "required_fixes",
                 "issues",
                 "claims",
+                "comparison",
+                "candidate_evaluations",
             )
             explicit_fields = ("slot", "file", "line", "quote", "evidence", "ref", "anchor", "location")
             for key in anchor_keys:
@@ -228,8 +265,16 @@ class ProtocolEngine:
         heterogeneity_waiver_reason: str | None = None,
         person_id: str | None = None,
         person_display_name: str | None = None,
+        rebuttal_baseline_digests: dict[str, str] | None = None,
+        rebuttal_prior_decision_id: str | None = None,
     ) -> dict[str, Any]:
-        self.validate_response(persona, protocol, response)
+        self.validate_response(
+            persona,
+            protocol,
+            response,
+            rebuttal_baseline_digests=rebuttal_baseline_digests,
+            rebuttal_prior_decision_id=rebuttal_prior_decision_id,
+        )
         verdict = str(response["verdict"])
         confirm_verdicts = set(
             self.team.human_gates.get("advisor_verdicts_requiring_confirm") or ()

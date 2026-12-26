@@ -17,7 +17,9 @@ VALID_TOOL_MODES = frozenset({"read_only", "workspace_write", "sandbox_exec"})
 VALID_MEMORY_MODES = frozenset({"stateless", "private_persistent"})
 VALID_UPDATE_GATES = frozenset({"none", "human_confirm", "kernel_receipt"})
 VALID_OUTPUT_FORMATS = frozenset({"json", "markdown_bundle"})
-VALID_PROTOCOLS = frozenset({"HANDOFF", "VERDICT", "BLIND_REVIEW", "EVIDENCE_REBUTTAL", "GATE"})
+VALID_PROTOCOLS = frozenset(
+    {"HANDOFF", "VERDICT", "BLIND_REVIEW", "EVIDENCE_REBUTTAL", "GATE", "TOURNAMENT_JUDGE"}
+)
 VALID_VALIDATORS = frozenset({"evidence_anchor_required", "epistemic_tags", "prose_anti_slop"})
 
 MAX_PERSONA_BODY_BYTES = 8192
@@ -614,18 +616,51 @@ def load_team(
     for rname, rspec in routes.items():
         if not isinstance(rspec, dict) or not isinstance(rspec.get("steps"), list) or not rspec["steps"]:
             raise ValueError(f"Invalid task route {rname!r} in {path}")
+        par_actors: dict[str, set[str]] = {}
+        par_gate_out: dict[str, set[str]] = {}
         for step in rspec["steps"]:
             if not isinstance(step, dict):
                 raise ValueError(f"Invalid step in route {rname!r}")
+            pg = step.get("parallel_group")
             if step.get("protocol") == "GATE" or step.get("gate"):
                 gref = step.get("gate")
                 if gref not in gates_raw:
                     raise ValueError(f"Route {rname!r} references unknown gate {gref!r}")
+                if pg:
+                    actor = f"gate:{gref}"
+                    seen = par_actors.setdefault(str(pg), set())
+                    if actor in seen:
+                        raise ValueError(
+                            f"Route {rname!r} parallel_group {pg!r} has duplicate actor {actor!r}"
+                        )
+                    seen.add(actor)
+                    oslot = str(gates_raw[gref].get("output_slot") or "").strip()
+                    if oslot:
+                        gseen = par_gate_out.setdefault(str(pg), set())
+                        if oslot in gseen:
+                            raise ValueError(
+                                f"Route {rname!r} parallel_group {pg!r} has overlapping gate output_slot {oslot!r}"
+                            )
+                        gseen.add(oslot)
                 continue
             if step.get("persona") not in roster:
                 raise ValueError(f"Route {rname!r} references unknown persona {step.get('persona')!r}")
             if step.get("protocol") not in allowed:
                 raise ValueError(f"Route {rname!r} uses disallowed protocol {step.get('protocol')!r}")
+            if pg:
+                actor = str(step["persona"])
+                seen = par_actors.setdefault(str(pg), set())
+                if actor in seen:
+                    raise ValueError(
+                        f"Route {rname!r} parallel_group {pg!r} has duplicate actor {actor!r}"
+                    )
+                seen.add(actor)
+            if personas is not None and step.get("protocol") == "TOURNAMENT_JUDGE":
+                p_obj = personas.get(str(step["persona"]))
+                if p_obj is not None and not p_obj.context_contract.get("anonymize_sources"):
+                    raise ValueError(
+                        f"Route {rname!r} assigns non-blind persona {p_obj.name!r} to TOURNAMENT_JUDGE"
+                    )
 
     cb = data["circuit_breakers"]
     if not isinstance(cb, dict) or cb.get("on_trip_persona") not in roster:

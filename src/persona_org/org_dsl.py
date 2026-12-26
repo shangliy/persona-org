@@ -49,6 +49,7 @@ _METHOD_TO_PROTOCOL: dict[str, str] = {
     "verdict": "VERDICT",
     "evidence_rebuttal": "EVIDENCE_REBUTTAL",
     "handoff": "HANDOFF",
+    "tournament_judge": "TOURNAMENT_JUDGE",
 }
 
 _DEFAULT_VERDICTS_BY_ROLE: dict[str, list[str]] = {
@@ -105,6 +106,7 @@ class OrgPersonDef:
     traits: list[str] = field(default_factory=list)
     validators: list[str] = field(default_factory=list)
     verdicts: list[str] = field(default_factory=list)
+    explicit_verdicts: bool = False
     required_fields: list[str] = field(default_factory=list)
     distinct_from: list[str] = field(default_factory=list)
     max_cost_per_step_usd: float | None = None
@@ -452,6 +454,7 @@ class _SafeOrgASTEvaluator:
             traits=traits,
             validators=validators,
             verdicts=verdicts,
+            explicit_verdicts=("verdicts" in kw and kw.get("verdicts") is not None),
             required_fields=req_fields,
             distinct_from=distinct_from,
             max_cost_per_step_usd=(
@@ -714,9 +717,84 @@ def _static_check_ir(ir: CompiledOrgIR) -> None:
             raise OrgDSLCompileError(
                 f"Anti-sycophancy violation: EVIDENCE_REBUTTAL step for {p.role!r} must declare `must_modify=[...]`"
             )
+        if st.protocol == "TOURNAMENT_JUDGE":
+            if not p.blind:
+                raise OrgDSLCompileError(
+                    f"Tournament bias violation: TOURNAMENT_JUDGE role {p.role!r} must be `blind=True`"
+                )
+            readable_candidates = {
+                rs for rs in st.reads if rs != "decisions"
+            } or {
+                s.name for s in ir.slots if p.role in s.read and not s.blind_hidden
+            }
+            if len(readable_candidates) < 2:
+                raise OrgDSLCompileError(
+                    f"Tournament violation: TOURNAMENT_JUDGE step for {p.role!r} must read at least 2 distinct candidate slots"
+                )
         for ms in st.must_modify:
             if ms not in slots_by_name:
                 raise OrgDSLCompileError(f"must_modify references undeclared slot {ms!r}")
+
+    # Static Parallel(...) group safety: no duplicate actors, no write-write or read-write path/slot races
+    par_groups: dict[str, list[OrgStepDef]] = {}
+    for st in ir.loop.steps:
+        if st.parallel_group:
+            par_groups.setdefault(st.parallel_group, []).append(st)
+    for gid, grp in par_groups.items():
+        if len(grp) < 2:
+            raise OrgDSLCompileError(f"Parallel group {gid!r} must contain at least 2 steps")
+        seen_actors: set[str] = set()
+        branch_writes: list[tuple[str, set[str]]] = []
+        branch_reads: list[tuple[str, set[str]]] = []
+
+        def _slot_key(sname: str) -> str:
+            sdef = slots_by_name.get(sname)
+            return Path(sdef.path).as_posix() if sdef is not None else f"slot:{sname}"
+
+        for st in grp:
+            actor = f"gate:{st.gate}" if (st.protocol == "GATE" or st.gate) else st.role
+            if actor in seen_actors:
+                raise OrgDSLCompileError(
+                    f"Parallel conflict in {gid!r}: duplicate actor {actor!r} cannot run concurrently with itself"
+                )
+            seen_actors.add(actor)
+            w_keys: set[str] = set()
+            r_keys: set[str] = set()
+            if st.protocol == "GATE" or st.gate:
+                gdef = gates_by_name[st.gate]
+                if gdef.output_slot:
+                    w_keys.add(_slot_key(gdef.output_slot))
+                if gdef.require_diff_changed_slot:
+                    r_keys.add(_slot_key(gdef.require_diff_changed_slot))
+            else:
+                for ms in st.must_modify:
+                    w_keys.add(_slot_key(ms))
+                for rs in st.reads:
+                    if rs != "decisions":
+                        r_keys.add(_slot_key(rs))
+            branch_writes.append((actor, w_keys))
+            branch_reads.append((actor, r_keys))
+
+        # Check write-write overlaps across concurrent branches
+        seen_write_paths: dict[str, str] = {}
+        for actor, w_keys in branch_writes:
+            for wk in w_keys:
+                if wk in seen_write_paths:
+                    raise OrgDSLCompileError(
+                        f"Parallel write conflict in {gid!r}: target {wk!r} is writable by both "
+                        f"{seen_write_paths[wk]!r} and {actor!r}"
+                    )
+                seen_write_paths[wk] = actor
+
+        # Check intra-batch read-write overlaps across distinct concurrent branches
+        for r_actor, r_keys in branch_reads:
+            for rk in r_keys:
+                w_actor = seen_write_paths.get(rk)
+                if w_actor is not None and w_actor != r_actor:
+                    raise OrgDSLCompileError(
+                        f"Parallel read-write race in {gid!r}: {r_actor!r} reads {rk!r} "
+                        f"while concurrent sibling {w_actor!r} writes it"
+                    )
 
     if ir.project.budget_usd < 0:
         raise OrgDSLCompileError("Project budget_usd must be >= 0")
@@ -743,9 +821,10 @@ def compile_org_source(
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "org.py").write_text(source.strip() + "\n", encoding="utf-8")
 
-    # Collect per-role reads/validators from Slots + Loop Steps
+    # Collect per-role reads/validators/protocols from Slots + Loop Steps
     reads_by_role: dict[str, list[str]] = {p.role: [] for p in ir.people}
     step_validators: dict[str, list[str]] = {p.role: list(p.validators) for p in ir.people}
+    protocols_by_role: dict[str, set[str]] = {p.role: set() for p in ir.people}
     watched_rebuttal_slots: list[str] = []
 
     for s in ir.slots:
@@ -758,6 +837,7 @@ def compile_org_source(
     for st in ir.loop.steps:
         if st.protocol == "GATE" or st.gate:
             continue
+        protocols_by_role[st.role].add(st.protocol)
         for rs in st.reads:
             if rs not in reads_by_role[st.role]:
                 reads_by_role[st.role].append(rs)
@@ -767,6 +847,13 @@ def compile_org_source(
         for ms in st.must_modify:
             if ms not in watched_rebuttal_slots:
                 watched_rebuttal_slots.append(ms)
+
+    # Ensure TOURNAMENT_JUDGE roles include standard tournament verdicts ONLY when user did not pass explicit verdicts
+    for p in ir.people:
+        if "TOURNAMENT_JUDGE" in protocols_by_role[p.role] and not p.explicit_verdicts:
+            for tv in ("SELECT_A", "SELECT_B", "SYNTHESIZE_HYBRID", "REJECT_BOTH"):
+                if tv not in p.verdicts:
+                    p.verdicts.append(tv)
 
     # Non-blind advisors get `decisions` by default so they can triage blind reviews
     for p in ir.people:
@@ -876,7 +963,10 @@ def compile_org_source(
     route_steps: list[dict[str, Any]] = []
     for st in ir.loop.steps:
         if st.protocol == "GATE" or st.gate:
-            route_steps.append({"gate": st.gate, "protocol": "GATE"})
+            g_step: dict[str, Any] = {"gate": st.gate, "protocol": "GATE"}
+            if st.parallel_group:
+                g_step["parallel_group"] = st.parallel_group
+            route_steps.append(g_step)
             continue
         step_dict: dict[str, Any] = {"persona": st.role, "protocol": st.protocol}
         if st.skills:
@@ -1144,7 +1234,12 @@ def decompile_project_to_org_py(workspace_root: Path, *, team_name: str | None =
         meth = {v2: k2 for k2, v2 in _METHOD_TO_PROTOCOL.items()}.get(st["protocol"], "handoff")
         extra_st: list[str] = []
         if st["protocol"] == "EVIDENCE_REBUTTAL":
-            mm = [slot_vars[w] for w in watched if w in slot_vars]
+            if st.get("parallel_group"):
+                role_obj = sched.personas[st["persona"]]
+                role_reads = set(role_obj.context_contract.get("reads_public") or ())
+                mm = [slot_vars[w] for w in watched if w in slot_vars and w in role_reads]
+            else:
+                mm = [slot_vars[w] for w in watched if w in slot_vars]
             if mm:
                 extra_st.append(f"must_modify=[{', '.join(mm)}]")
         if st.get("skills"):

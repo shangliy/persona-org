@@ -14,7 +14,7 @@ from .spec import validate_organization
 
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "persona-org", "version": "0.2.1"}
+SERVER_INFO = {"name": "persona-org", "version": "0.3.0"}
 
 
 MCP_TOOLS: list[dict[str, Any]] = [

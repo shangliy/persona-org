@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import time
 from typing import Any
 
 from .blackboard import BlackboardStore, SlotVerifierRegistry
@@ -29,12 +31,33 @@ def _is_gate_step(step: dict[str, Any]) -> bool:
     return bool(step.get("protocol") == "GATE" or step.get("gate"))
 
 
+def _group_route_steps(steps: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Group consecutive steps sharing the same non-empty `parallel_group` into concurrent batches."""
+    batches: list[list[dict[str, Any]]] = []
+    idx = 0
+    while idx < len(steps):
+        pg = steps[idx].get("parallel_group")
+        if pg:
+            grp = [steps[idx]]
+            j = idx + 1
+            while j < len(steps) and steps[j].get("parallel_group") == pg:
+                grp.append(steps[j])
+                j += 1
+            batches.append(grp)
+            idx = j
+        else:
+            batches.append([steps[idx]])
+            idx += 1
+    return batches
+
+
 DEFAULT_NEGATIVE_VERDICTS = frozenset(
     {
         "KILL",
         "Clear Reject",
         "Borderline Reject",
         "REJECT",
+        "REJECT_BOTH",
         "REQUEST_CHANGES",
         "REJECT_DESIGN",
         "KILL_ANGLE",
@@ -250,6 +273,7 @@ class TaskScheduler:
         context_tags: dict[str, str] | None = None,
         requested_slots: list[str] | None = None,
         require_confirmed_goal: bool = False,
+        extra_disallowed_families: list[str] | None = None,
     ) -> dict[str, Any]:
         """Validate state guards, project budget/goal gates, heterogeneity, and seal context_bundle."""
         state = self.load_state()
@@ -288,6 +312,10 @@ class TaskScheduler:
         eff_domain = domain if domain != "general" else (self.project.spec.domain if self.project is not None else domain)
 
         disallowed = self._disallowed_families(spec, state)
+        for fam in extra_disallowed_families or ():
+            nf = normalize_family(fam)
+            if nf not in disallowed:
+                disallowed.append(nf)
         person = self.resolve_person_for_role(spec.name)
         route_steps = (self.team.task_routes.get(task_route) or {}).get("steps") or []
         step_skills: list[str] = []
@@ -319,7 +347,13 @@ class TaskScheduler:
             encoding="utf-8",
         )
         state["active_route"] = task_route
-        state["pending_run_id"] = bundle["run_id"]
+        pending_runs = [str(r) for r in (state.get("pending_run_ids") or []) if r]
+        if not pending_runs and state.get("pending_run_id"):
+            pending_runs = [str(state["pending_run_id"])]
+        if bundle["run_id"] not in pending_runs:
+            pending_runs.append(bundle["run_id"])
+        state["pending_run_ids"] = pending_runs
+        state["pending_run_id"] = pending_runs[0]
         state["status"] = "RUNNING"
         self._save_state(state)
         self._sync_board_markdown()
@@ -338,6 +372,9 @@ class TaskScheduler:
         usage: dict[str, Any] | None = None,
         cost_usd: float | None = None,
         heterogeneity_waiver_reason: str | None = None,
+        defer_batch_state: bool = False,
+        rebuttal_baseline_digests: dict[str, str] | None = None,
+        rebuttal_prior_decision_id: str | None = None,
     ) -> dict[str, Any]:
         """Verify bundle integrity, enforce model heterogeneity, record decision, and transition state."""
         bpath = self.bb.bundles_dir / run_id / "context_bundle.json"
@@ -429,6 +466,8 @@ class TaskScheduler:
                 heterogeneity_waiver_reason=heterogeneity_waiver_reason,
                 person_id=person.spec.person_id if person is not None else None,
                 person_display_name=person.spec.display_name if person is not None else None,
+                rebuttal_baseline_digests=rebuttal_baseline_digests,
+                rebuttal_prior_decision_id=rebuttal_prior_decision_id,
             )
         except ProseOnlyRebuttalError:
             if person is not None:
@@ -454,7 +493,12 @@ class TaskScheduler:
 
         state = self.load_state()
         state.setdefault("last_model_by_persona", {})[persona.name] = norm_fam
-        state["pending_run_id"] = None
+        pending_runs = [str(r) for r in (state.get("pending_run_ids") or []) if r]
+        if not pending_runs and state.get("pending_run_id"):
+            pending_runs = [str(state["pending_run_id"])]
+        pending_runs = [r for r in pending_runs if r != run_id]
+        state["pending_run_ids"] = pending_runs
+        state["pending_run_id"] = pending_runs[0] if pending_runs else None
 
         neg_verdicts = set(
             self.team.circuit_breakers.get("negative_verdicts") or DEFAULT_NEGATIVE_VERDICTS
@@ -464,24 +508,34 @@ class TaskScheduler:
         )
 
         verdict = decision["verdict"]
-        if verdict in neg_verdicts:
-            state["rejected_rounds"] = int(state.get("rejected_rounds") or 0) + 1
-        elif verdict in pos_verdicts:
-            state["rejected_rounds"] = 0
+        if not defer_batch_state:
+            if verdict in neg_verdicts:
+                state["rejected_rounds"] = int(state.get("rejected_rounds") or 0) + 1
+            elif verdict in pos_verdicts:
+                state["rejected_rounds"] = 0
 
         if verdict == "ESCALATE_ADVISOR":
             state["stagnant_rounds"] = int(state.get("stagnant_rounds") or 0) + 1
 
+        pending_decs = [str(d) for d in (state.get("pending_decision_ids") or []) if d]
+        if not pending_decs and state.get("pending_decision_id"):
+            pending_decs = [str(state["pending_decision_id"])]
+        if decision["requires_human_confirm"] and decision["decision_id"] not in pending_decs:
+            pending_decs.append(decision["decision_id"])
+        state["pending_decision_ids"] = pending_decs
+        state["pending_decision_id"] = pending_decs[0] if pending_decs else None
+
         max_rej = int(self.team.circuit_breakers["max_rejected_rounds"])
-        if decision["requires_human_confirm"]:
+        if pending_decs:
             state["status"] = "AWAITING_HUMAN_DECISION"
-            state["pending_decision_id"] = decision["decision_id"]
-        elif state["rejected_rounds"] >= max_rej:
+        elif state.get("status") == "CIRCUIT_BROKEN_PIVOT_REQUIRED" or (
+            not defer_batch_state and int(state.get("rejected_rounds") or 0) >= max_rej
+        ):
             state["status"] = "CIRCUIT_BROKEN_PIVOT_REQUIRED"
-            state["pending_decision_id"] = None
+        elif pending_runs:
+            state["status"] = "RUNNING"
         else:
             state["status"] = "IDLE"
-            state["pending_decision_id"] = None
 
         self._save_state(state)
         if person is not None:
@@ -530,11 +584,18 @@ class TaskScheduler:
             if p_rt is not None:
                 p_rt.record_human_outcome(action=action, decision_id=decision_id)
         state = self.load_state()
-        if state.get("pending_decision_id") == decision_id:
-            state["pending_decision_id"] = None
-            state["status"] = "IDLE"
+        pending_decs = [str(d) for d in (state.get("pending_decision_ids") or []) if d]
+        if not pending_decs and state.get("pending_decision_id"):
+            pending_decs = [str(state["pending_decision_id"])]
+        if decision_id in pending_decs:
+            pending_decs = [d for d in pending_decs if d != decision_id]
+            state["pending_decision_ids"] = pending_decs
+            state["pending_decision_id"] = pending_decs[0] if pending_decs else None
             if action == "override":
                 state["rejected_rounds"] = 0
+            if not pending_decs:
+                pending_runs = [str(r) for r in (state.get("pending_run_ids") or []) if r]
+                state["status"] = "RUNNING" if pending_runs else "IDLE"
             self._save_state(state)
         self._sync_board_markdown()
         return {"resolution": res, "state": state}
@@ -547,9 +608,8 @@ class TaskScheduler:
         except Exception:
             return
 
-    def run_gate(self, gate_name: str, *, prior_diff_sha256: str = "") -> dict[str, Any]:
-        """Execute a declared deterministic Gate from TEAM.yaml / org.py."""
-        from .gate import GateExecutionError, GateSpec, run_gate as _exec_gate
+    def _resolve_gate_inputs(self, gate_name: str) -> tuple[Any, dict[str, Path]]:
+        from .gate import GateExecutionError, GateSpec
 
         gates = getattr(self.team, "gates", None) or {}
         if gate_name not in gates:
@@ -571,6 +631,13 @@ class TaskScheduler:
             except ValueError as exc:
                 if sname in referenced_slots:
                     raise GateExecutionError(str(exc)) from exc
+        return gspec, slot_paths
+
+    def run_gate(self, gate_name: str, *, prior_diff_sha256: str = "") -> dict[str, Any]:
+        """Execute a declared deterministic Gate from TEAM.yaml / org.py."""
+        from .gate import run_gate as _exec_gate
+
+        gspec, slot_paths = self._resolve_gate_inputs(gate_name)
         rep = _exec_gate(
             self.workspace_root,
             gspec,
@@ -578,6 +645,7 @@ class TaskScheduler:
             slot_paths=slot_paths,
             prior_diff_sha256=prior_diff_sha256,
             record_decision=True,
+            state_dirname=str(self.team.blackboard.get("state_dirname") or ".team"),
         )
         self._sync_board_markdown()
         return rep
@@ -654,9 +722,10 @@ class TaskScheduler:
         history: list[dict[str, Any]] = []
         stop_reason = "MAX_ROUNDS_REACHED"
         last_gate_feedback = ""
+        batches = _group_route_steps(steps)
 
         for rnd in range(1, max_rounds + 1):
-            for st in steps:
+            for batch in batches:
                 state = self.load_state()
                 if state["status"] in ("AWAITING_HUMAN_DECISION", "CIRCUIT_BROKEN_PIVOT_REQUIRED"):
                     stop_reason = state["status"]
@@ -668,6 +737,78 @@ class TaskScheduler:
                         "state": state,
                     }
 
+                # ── Concurrent Parallel(...) Batch Execution ──
+                if len(batch) >= 2 and batch[0].get("parallel_group"):
+                    pg = str(batch[0]["parallel_group"])
+                    par_out = self._run_parallel_batch(
+                        task_route,
+                        batch,
+                        parallel_group=pg,
+                        rnd=rnd,
+                        max_rounds=max_rounds,
+                        state=state,
+                        provider_resolver=provider_resolver,
+                        task_prompt=task_prompt,
+                        last_gate_feedback=last_gate_feedback,
+                        domain=domain,
+                        context_tags=context_tags,
+                    )
+                    history.extend(par_out["history_entries"])
+                    if par_out["gate_ran"]:
+                        last_gate_feedback = par_out["gate_feedback"]
+                    if par_out["pending_bundles"]:
+                        return {
+                            "status": par_out["pending_status"],
+                            "rounds_executed": rnd,
+                            "steps_executed": len(history),
+                            "parallel_group": pg,
+                            "parallel_bundles": par_out["pending_bundles"],
+                            "history": history,
+                            "state": self.load_state(),
+                        }
+                    new_state = self.load_state()
+                    if new_state["status"] in ("AWAITING_HUMAN_DECISION", "CIRCUIT_BROKEN_PIVOT_REQUIRED"):
+                        return {
+                            "status": new_state["status"],
+                            "rounds_executed": rnd,
+                            "steps_executed": len(history),
+                            "history": history,
+                            "state": new_state,
+                        }
+                    neg_verdicts = set(
+                        self.team.circuit_breakers.get("negative_verdicts") or DEFAULT_NEGATIVE_VERDICTS
+                    )
+                    batch_verdicts = [
+                        e["verdict"]
+                        for e in par_out["history_entries"]
+                        if e.get("status") == "COMPLETED" and e.get("verdict")
+                    ]
+                    if "KILL" in batch_verdicts and "KILL" in terminal:
+                        return {
+                            "status": "STOP_VERDICT:KILL",
+                            "rounds_executed": rnd,
+                            "steps_executed": len(history),
+                            "history": history,
+                            "state": new_state,
+                        }
+                    has_veto = any(v in neg_verdicts for v in batch_verdicts)
+                    hit_stop = (
+                        None
+                        if has_veto
+                        else next((v for v in batch_verdicts if v in terminal), None)
+                    )
+                    if hit_stop is not None:
+                        return {
+                            "status": f"STOP_VERDICT:{hit_stop}",
+                            "rounds_executed": rnd,
+                            "steps_executed": len(history),
+                            "history": history,
+                            "state": new_state,
+                        }
+                    continue
+
+                # ── Serial Single-Step Execution ──
+                st = batch[0]
                 if _is_gate_step(st):
                     gname = str(st["gate"])
                     grep = self.run_gate(gname)
@@ -766,4 +907,288 @@ class TaskScheduler:
             "steps_executed": len(history),
             "history": history,
             "state": self.load_state(),
+        }
+
+    def _run_parallel_batch(
+        self,
+        task_route: str,
+        batch: list[dict[str, Any]],
+        *,
+        parallel_group: str,
+        rnd: int,
+        max_rounds: int,
+        state: dict[str, Any],
+        provider_resolver: Any,
+        task_prompt: str,
+        last_gate_feedback: str,
+        domain: str,
+        context_tags: dict[str, str] | None,
+    ) -> dict[str, Any]:
+        """Execute a Parallel(...) group concurrently with thread-safe serial prep and ordered ingestion."""
+        from .gate import record_gate_decision, run_gate as _exec_gate
+
+        # Phase A: Serial preparation on main thread so all sibling branches share the exact same pre-parallel snapshot.
+        watched_slots = self.protocols._watched_slots()
+        pre_batch_digests = self.bb.snapshot_empirical_digests(watched_slots)
+        pre_batch_prior = self.protocols.latest_verdict()
+        pre_batch_prior_id = str(pre_batch_prior["decision_id"]) if pre_batch_prior else None
+
+        prepared: list[dict[str, Any]] = []
+        sibling_families: dict[str, str] = {}
+        for st in batch:
+            if _is_gate_step(st):
+                gname = str(st["gate"])
+                gspec, slot_paths = self._resolve_gate_inputs(gname)
+                prepared.append({"kind": "gate", "gate_name": gname, "gspec": gspec, "slot_paths": slot_paths})
+                continue
+            opt_slot = st.get("optional_if_present")
+            if opt_slot and self.bb.resolve_public_slot(opt_slot) is not None:
+                continue
+            pname = st["persona"]
+            proto = st["protocol"]
+            spec = self.personas[pname]
+            disallowed = self._disallowed_families(spec, state)
+            extra_disallowed: list[str] = []
+            for dep in spec.model_policy.get("distinct_family_from") or []:
+                sib_fam = sibling_families.get(dep)
+                if sib_fam:
+                    nf = normalize_family(sib_fam)
+                    if nf not in disallowed:
+                        disallowed.append(nf)
+                    if nf not in extra_disallowed:
+                        extra_disallowed.append(nf)
+            provider = provider_resolver(spec, disallowed) if callable(provider_resolver) else provider_resolver
+            prov_fam = getattr(provider, "family", None)
+            if prov_fam and str(prov_fam) not in ("subagent", "dry-run", "any"):
+                sibling_families[pname] = normalize_family(str(prov_fam))
+            is_blind = bool(spec.context_contract.get("anonymize_sources"))
+            gate_block = (
+                f"\n[Deterministic Gate Failures from Previous Round]\n{last_gate_feedback}\n"
+                if (last_gate_feedback and not is_blind)
+                else ""
+            )
+            step_prompt = (
+                f"[Round {rnd}/{max_rounds} | Parallel {parallel_group} | Step: {pname} ({proto})]\n"
+                f"{task_prompt}{gate_block}"
+            )
+            bundle = self.prepare_step(
+                task_route,
+                task_prompt=step_prompt,
+                persona_name=pname,
+                protocol=proto,
+                domain=domain,
+                context_tags=context_tags,
+                extra_disallowed_families=extra_disallowed,
+            )
+            runtime_bundle = dict(bundle)
+            if self.project is not None:
+                runtime_bundle["_scoped_env"] = self.project.scoped_env_for_persona(pname)
+                runtime_bundle["_strip_env_vars"] = self.project.ungranted_credential_env_vars(pname)
+            prepared.append(
+                {
+                    "kind": "persona",
+                    "persona": pname,
+                    "protocol": proto,
+                    "spec": spec,
+                    "provider": provider,
+                    "bundle": bundle,
+                    "runtime_bundle": runtime_bundle,
+                    "prompt_path": Path(bundle["prompt_path"]),
+                }
+            )
+
+        if not prepared:
+            return {
+                "history_entries": [],
+                "gate_ran": False,
+                "gate_feedback": last_gate_feedback,
+                "pending_bundles": [],
+                "pending_status": "COMPLETED",
+            }
+
+        # Phase B: True concurrent execution (zero writes to shared state.json / decisions.jsonl inside workers).
+        state_dirname = str(self.team.blackboard.get("state_dirname") or ".team")
+
+        def _exec_item(item: dict[str, Any]) -> Any:
+            if item["kind"] == "gate":
+                return _exec_gate(
+                    self.workspace_root,
+                    item["gspec"],
+                    work_dir=self.work_dir,
+                    slot_paths=item["slot_paths"],
+                    record_decision=False,
+                    state_dirname=state_dirname,
+                )
+            return item["provider"].run(item["runtime_bundle"], item["prompt_path"])
+
+        t0 = time.monotonic()
+        raw_results: list[tuple[dict[str, Any], Any, BaseException | None]] = []
+        with ThreadPoolExecutor(max_workers=len(prepared)) as pool:
+            futs = [(item, pool.submit(_exec_item, item)) for item in prepared]
+            for item, fut in futs:
+                try:
+                    raw_results.append((item, fut.result(), None))
+                except BaseException as exc:
+                    raw_results.append((item, None, exc))
+        wall_s = round(time.monotonic() - t0, 3)
+
+        # If any branch raised in Phase B, reconcile pending_run_ids & preserve completed siblings' spend before re-raising.
+        first_exc = next((exc for _, _, exc in raw_results if exc is not None), None)
+        if first_exc is not None:
+            st_clean = self.load_state()
+            batch_rids = {
+                item["bundle"]["run_id"] for item in prepared if item["kind"] == "persona"
+            }
+            rem_runs = [
+                str(r)
+                for r in (st_clean.get("pending_run_ids") or [])
+                if r and str(r) not in batch_rids
+            ]
+            st_clean["pending_run_ids"] = rem_runs
+            st_clean["pending_run_id"] = rem_runs[0] if rem_runs else None
+            if st_clean.get("status") == "RUNNING" and not rem_runs:
+                st_clean["status"] = "IDLE"
+            self._save_state(st_clean)
+            if self.project is not None:
+                for item, res, exc in raw_results:
+                    if exc is None and item["kind"] == "persona" and isinstance(res, dict) and res.get("status") == "COMPLETED":
+                        u = res.get("usage") or {}
+                        self.project.record_spend(
+                            run_id=item["bundle"]["run_id"],
+                            persona=item["persona"],
+                            provider=res.get("provider") or res.get("model_family") or "unknown",
+                            cost_usd=float(res.get("cost_usd") or 0.0),
+                            input_tokens=int(u.get("input_tokens") or item["bundle"].get("estimated_tokens") or 0),
+                            cached_tokens=int(u.get("cached_tokens") or 0),
+                            output_tokens=int(u.get("output_tokens") or 0),
+                            reasoning_tokens=int(u.get("reasoning_tokens") or 0),
+                            wall_clock_sec=float(u.get("wall_clock_sec") or 0.0),
+                            category="workflow_step",
+                        )
+            raise first_exc
+
+        # Phase C: Deterministic ordered ingestion on main thread + pairwise sibling heterogeneity verification.
+        history_entries: list[dict[str, Any]] = []
+        gate_failures: list[str] = []
+        gate_ran = False
+        pending_bundles: list[dict[str, Any]] = []
+        pending_status = "COMPLETED"
+        actual_families_by_role: dict[str, str] = {}
+        completed_persona_verdicts: list[str] = []
+
+        for item, res, _ in raw_results:
+            if item["kind"] == "gate":
+                gate_ran = True
+                gname = item["gate_name"]
+                record_gate_decision(self.work_dir, item["gspec"], res, state_dirname=state_dirname)
+                history_entries.append(
+                    {
+                        "round": rnd,
+                        "parallel_group": parallel_group,
+                        "parallel_wall_s": wall_s,
+                        "persona": f"gate:{gname}",
+                        "protocol": "GATE",
+                        "status": "COMPLETED",
+                        "verdict": res["verdict"],
+                        "decision_id": res.get("decision_id"),
+                        "ok": res["ok"],
+                    }
+                )
+                if not res["ok"]:
+                    gate_failures.append(f"[{gname}] " + "\n".join(res.get("failures") or []))
+            else:
+                bundle = item["bundle"]
+                if res.get("status") == "COMPLETED":
+                    norm_actual = normalize_family(res["model_family"], model=res.get("model_id"))
+                    for dep in item["spec"].model_policy.get("distinct_family_from") or []:
+                        if dep in actual_families_by_role and actual_families_by_role[dep] == norm_actual:
+                            raise ValueError(
+                                f"Parallel heterogeneity violation in {parallel_group!r}: "
+                                f"{item['persona']!r} ({norm_actual}) matched sibling {dep!r} ({actual_families_by_role[dep]})"
+                            )
+                    actual_families_by_role[item["persona"]] = norm_actual
+                    ingested = self.ingest_response(
+                        bundle["run_id"],
+                        res["response"],
+                        model_family=res["model_family"],
+                        protocol=bundle["protocol"],
+                        provider_name=res.get("provider"),
+                        model_id=res.get("model_id"),
+                        isolation_mode=res.get("isolation_mode"),
+                        usage=res.get("usage"),
+                        cost_usd=res.get("cost_usd"),
+                        defer_batch_state=True,
+                        rebuttal_baseline_digests=(
+                            pre_batch_digests if bundle["protocol"] == "EVIDENCE_REBUTTAL" else None
+                        ),
+                        rebuttal_prior_decision_id=(
+                            pre_batch_prior_id if bundle["protocol"] == "EVIDENCE_REBUTTAL" else None
+                        ),
+                    )
+                    v_str = (ingested.get("decision") or {}).get("verdict")
+                    if v_str:
+                        completed_persona_verdicts.append(str(v_str))
+                    history_entries.append(
+                        {
+                            "round": rnd,
+                            "parallel_group": parallel_group,
+                            "parallel_wall_s": wall_s,
+                            "persona": item["persona"],
+                            "protocol": item["protocol"],
+                            "status": "COMPLETED",
+                            "verdict": v_str,
+                            "decision_id": (ingested.get("decision") or {}).get("decision_id"),
+                            "run_id": bundle["run_id"],
+                        }
+                    )
+                else:
+                    st_val = str(res.get("status") or "PENDING")
+                    pending_status = st_val
+                    pending_bundles.append({"bundle": bundle, "dispatch": res})
+                    history_entries.append(
+                        {
+                            "round": rnd,
+                            "parallel_group": parallel_group,
+                            "parallel_wall_s": wall_s,
+                            "persona": item["persona"],
+                            "protocol": item["protocol"],
+                            "status": st_val,
+                            "verdict": None,
+                            "decision_id": None,
+                            "run_id": bundle["run_id"],
+                        }
+                    )
+
+        # Batch-level circuit-breaker & rejected_rounds update (once per parallel batch, never per branch!)
+        if completed_persona_verdicts:
+            st_post = self.load_state()
+            neg_verdicts = set(
+                self.team.circuit_breakers.get("negative_verdicts") or DEFAULT_NEGATIVE_VERDICTS
+            )
+            pos_verdicts = set(
+                self.team.circuit_breakers.get("positive_verdicts") or DEFAULT_POSITIVE_VERDICTS
+            )
+            if any(v in neg_verdicts for v in completed_persona_verdicts):
+                st_post["rejected_rounds"] = int(st_post.get("rejected_rounds") or 0) + 1
+            elif all(v in pos_verdicts for v in completed_persona_verdicts):
+                st_post["rejected_rounds"] = 0
+            max_rej = int(self.team.circuit_breakers["max_rejected_rounds"])
+            pending_decs = [str(d) for d in (st_post.get("pending_decision_ids") or []) if d]
+            if not pending_decs and st_post.get("pending_decision_id"):
+                pending_decs = [str(st_post["pending_decision_id"])]
+            if pending_decs:
+                st_post["status"] = "AWAITING_HUMAN_DECISION"
+            elif int(st_post.get("rejected_rounds") or 0) >= max_rej:
+                st_post["status"] = "CIRCUIT_BROKEN_PIVOT_REQUIRED"
+            self._save_state(st_post)
+            self._sync_board_markdown()
+        elif gate_ran:
+            self._sync_board_markdown()
+
+        return {
+            "history_entries": history_entries,
+            "gate_ran": gate_ran,
+            "gate_feedback": "\n".join(gate_failures),
+            "pending_bundles": pending_bundles,
+            "pending_status": pending_status,
         }

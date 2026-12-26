@@ -172,6 +172,7 @@ def run_gate(
     prior_diff_sha256: str = "",
     record_decision: bool = True,
     env_extra: dict[str, str] | None = None,
+    state_dirname: str = ".team",
 ) -> dict[str, Any]:
     """Execute a deterministic GateSpec and optionally persist report + decision log."""
     ws = workspace_root.resolve()
@@ -337,34 +338,48 @@ def run_gate(
         out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
         report["output_path"] = str(out_path)
 
-    # 4. Append auditable decision record to .team/decisions.jsonl
+    # 4. Append auditable decision record to <state_dirname>/decisions.jsonl
     if record_decision:
-        team_dir = wdir / ".team"
-        team_dir.mkdir(parents=True, exist_ok=True)
-        dec_path = team_dir / "decisions.jsonl"
-        core = {
-            "schema_version": 1,
-            "record_type": "DECISION",
-            "decision_id": f"gate-{uuid.uuid4().hex[:10]}",
-            "persona": f"gate:{gate.name}",
-            "role_type": "gate",
-            "protocol": "GATE",
-            "provider": "deterministic",
-            "model_family": "deterministic",
-            "model_id": "local-gate",
-            "isolation_mode": "deterministic_local",
-            "verdict": verdict,
-            "requires_human_confirm": False,
-            "human_status": "auto",
-            "payload": report,
-        }
-        rec = {
-            **core,
-            "decision_sha256": canonical_sha256(core),
-            "recorded_at": datetime.now(timezone.utc).isoformat(),
-        }
-        with dec_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        report["decision_id"] = core["decision_id"]
+        record_gate_decision(wdir, gate, report, state_dirname=state_dirname)
 
     return report
+
+
+def record_gate_decision(
+    work_dir: Path,
+    gate: GateSpec,
+    report: dict[str, Any],
+    *,
+    state_dirname: str = ".team",
+) -> dict[str, Any]:
+    """Append an auditable GATE_PASS / GATE_FAIL decision record to <state_dirname>/decisions.jsonl."""
+    team_dir = work_dir / state_dirname
+    team_dir.mkdir(parents=True, exist_ok=True)
+    dec_path = team_dir / "decisions.jsonl"
+    verdict = str(report.get("verdict") or ("GATE_PASS" if report.get("ok") else "GATE_FAIL"))
+    payload_snapshot = dict(report)
+    core = {
+        "schema_version": 1,
+        "record_type": "DECISION",
+        "decision_id": f"gate-{uuid.uuid4().hex[:10]}",
+        "persona": f"gate:{gate.name}",
+        "role_type": "gate",
+        "protocol": "GATE",
+        "provider": "deterministic",
+        "model_family": "deterministic",
+        "model_id": "local-gate",
+        "isolation_mode": "deterministic_local",
+        "verdict": verdict,
+        "requires_human_confirm": False,
+        "human_status": "auto",
+        "payload": payload_snapshot,
+    }
+    rec = {
+        **core,
+        "decision_sha256": canonical_sha256(core),
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
+    }
+    with dec_path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    report["decision_id"] = core["decision_id"]
+    return rec

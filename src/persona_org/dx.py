@@ -72,10 +72,22 @@ def collect_inbox(sched: TaskScheduler) -> dict[str, Any]:
     """Aggregate pending HITL decisions, pending goal confirmations, and pending T2/T3 memory proposals."""
     state = sched.load_state()
     pending_decisions: list[dict[str, Any]] = []
-    pid = state.get("pending_decision_id")
-    if pid:
-        for row in sched.bb.read_decisions():
-            if row.get("record_type") == "DECISION" and row.get("decision_id") == pid:
+    pending_ids: list[str] = []
+    for raw_pid in list(state.get("pending_decision_ids") or []):
+        if raw_pid and str(raw_pid) not in pending_ids:
+            pending_ids.append(str(raw_pid))
+    scalar_pid = state.get("pending_decision_id")
+    if scalar_pid and str(scalar_pid) not in pending_ids:
+        pending_ids.append(str(scalar_pid))
+    if pending_ids:
+        dec_by_id = {
+            str(row.get("decision_id")): row
+            for row in sched.bb.read_decisions()
+            if row.get("record_type") == "DECISION" and row.get("decision_id")
+        }
+        for pid in pending_ids:
+            row = dec_by_id.get(pid)
+            if row is not None:
                 pending_decisions.append(
                     {
                         "id": pid,
@@ -507,16 +519,26 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
     inbox = collect_inbox(sched)
     st = str(state.get("status") or "IDLE")
 
-    if st == "RUNNING" and state.get("pending_run_id"):
-        rid = str(state["pending_run_id"])
+    pending_runs = [str(r) for r in (state.get("pending_run_ids") or []) if r]
+    if not pending_runs and state.get("pending_run_id"):
+        pending_runs = [str(state["pending_run_id"])]
+    if st == "RUNNING" and pending_runs:
+        rid = pending_runs[0]
         ppath = sched.bb.bundles_dir / rid / "prompt.md"
-        return {
+        res_pending: dict[str, Any] = {
             "action": "INGEST_PENDING_RUN",
             "run_id": rid,
+            "pending_run_ids": pending_runs,
             "prompt_path": str(ppath) if ppath.is_file() else None,
-            "reason": f"A bundle ({rid}) is currently in flight; complete or ingest it before bundling another step.",
+            "reason": (
+                f"{len(pending_runs)} parallel bundle(s) in flight ({', '.join(pending_runs)}); "
+                "complete and ingest them before bundling another step."
+                if len(pending_runs) > 1
+                else f"A bundle ({rid}) is currently in flight; complete or ingest it before bundling another step."
+            ),
             "command": f"porg --workspace {sched.workspace_root} ingest --run-id {rid} --response <response.json> --model-family <family>",
         }
+        return res_pending
 
     if st == "AWAITING_HUMAN_DECISION" or inbox["total_actionable"] > 0:
         return {
@@ -565,50 +587,109 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
     route = pick_primary_route(sched)
     steps = sched.team.task_routes[route]["steps"]
     decisions = [r for r in sched.bb.read_decisions() if r.get("record_type") == "DECISION"]
-    next_step = steps[0]
-    if decisions:
-        last_p = decisions[-1].get("persona")
-        for idx, s in enumerate(steps):
-            step_id = (
-                f"gate:{s['gate']}"
-                if (s.get("protocol") == "GATE" or s.get("gate"))
-                else s.get("persona")
-            )
-            if step_id == last_p:
-                next_step = steps[(idx + 1) % len(steps)]
-                break
-    if next_step.get("protocol") == "GATE" or next_step.get("gate"):
-        gname = str(next_step["gate"])
+
+    def _step_actor(st: dict[str, Any]) -> str:
+        return (
+            f"gate:{st['gate']}"
+            if (st.get("protocol") == "GATE" or st.get("gate"))
+            else str(st.get("persona"))
+        )
+
+    def _build_single_step_action(st: dict[str, Any]) -> dict[str, Any]:
+        if st.get("protocol") == "GATE" or st.get("gate"):
+            gname = str(st["gate"])
+            return {
+                "action": "RUN_GATE",
+                "route": route,
+                "gate": gname,
+                "persona": f"gate:{gname}",
+                "person_id": None,
+                "protocol": "GATE",
+                "isolation": "deterministic_local",
+                "command": f"porg --workspace {sched.workspace_root} run --gate {gname}",
+            }
+        spec = sched.personas[st["persona"]]
+        person = sched.resolve_person_for_role(spec.name)
+        is_blind = bool(spec.context_contract.get("anonymize_sources"))
+        action_kind = (
+            "DISPATCH_BLIND_SUBAGENT"
+            if is_blind
+            else ("DISPATCH_BUILDER" if spec.role_type in ("builder", "worker") else "DISPATCH_ADVISOR")
+        )
         return {
-            "action": "RUN_GATE",
+            "action": action_kind,
             "route": route,
-            "gate": gname,
-            "persona": f"gate:{gname}",
-            "person_id": None,
-            "protocol": "GATE",
-            "isolation": "deterministic_local",
-            "command": f"porg --workspace {sched.workspace_root} run --gate {gname}",
+            "persona": spec.name,
+            "person_id": person.spec.person_id if person is not None else None,
+            "protocol": st["protocol"],
+            "isolation": "cold_read_only_anonymized" if is_blind else spec.tools["mode"],
+            "command": (
+                f"porg --workspace {sched.workspace_root} bundle --task {route} "
+                f"--persona {spec.name} --protocol {st['protocol']} --prompt \"Advance {route}\""
+            ),
         }
-    spec = sched.personas[next_step["persona"]]
-    person = sched.resolve_person_for_role(spec.name)
-    is_blind = bool(spec.context_contract.get("anonymize_sources"))
-    action_kind = (
-        "DISPATCH_BLIND_SUBAGENT"
-        if is_blind
-        else ("DISPATCH_BUILDER" if spec.role_type in ("builder", "worker") else "DISPATCH_ADVISOR")
-    )
-    return {
-        "action": action_kind,
-        "route": route,
-        "persona": spec.name,
-        "person_id": person.spec.person_id if person is not None else None,
-        "protocol": next_step["protocol"],
-        "isolation": "cold_read_only_anonymized" if is_blind else spec.tools["mode"],
-        "command": (
-            f"porg --workspace {sched.workspace_root} bundle --task {route} "
-            f"--persona {spec.name} --protocol {next_step['protocol']} --prompt \"Advance {route}\""
-        ),
-    }
+
+    # Group consecutive parallel_group steps just like TaskScheduler.run_loop()
+    batches: list[list[dict[str, Any]]] = []
+    idx = 0
+    while idx < len(steps):
+        pg = steps[idx].get("parallel_group")
+        if pg:
+            grp = [steps[idx]]
+            j = idx + 1
+            while j < len(steps) and steps[j].get("parallel_group") == pg:
+                grp.append(steps[j])
+                j += 1
+            batches.append(grp)
+            idx = j
+        else:
+            batches.append([steps[idx]])
+            idx += 1
+
+    # Forward-simulate route progress across recorded decisions so duplicate actors
+    # and single-batch parallel wrap-arounds advance deterministically without looping or round-bleed.
+    b_idx = 0
+    done_in_batch: set[int] = set()
+    for dec in decisions:
+        dp = str(dec.get("persona") or "")
+        dproto = str(dec.get("protocol") or "")
+        cur_batch = batches[b_idx]
+        matched_pos: int | None = None
+        for pos, st in enumerate(cur_batch):
+            if pos in done_in_batch:
+                continue
+            if _step_actor(st) == dp and (not dproto or str(st.get("protocol") or "") == dproto):
+                matched_pos = pos
+                break
+        if matched_pos is None:
+            # Fallback: allow actor match if protocol differs only on legacy manually-ingested records
+            for pos, st in enumerate(cur_batch):
+                if pos in done_in_batch:
+                    continue
+                if _step_actor(st) == dp:
+                    matched_pos = pos
+                    break
+        if matched_pos is None:
+            # Out-of-order / non-route decision (e.g., confirm_goal): ignore without corrupting cursor
+            continue
+        done_in_batch.add(matched_pos)
+        if len(done_in_batch) >= len(cur_batch):
+            b_idx = (b_idx + 1) % len(batches)
+            done_in_batch = set()
+
+    target_batch = batches[b_idx]
+    pending_in_batch = [st for pos, st in enumerate(target_batch) if pos not in done_in_batch]
+
+    if len(pending_in_batch) >= 2 and target_batch[0].get("parallel_group"):
+        pg_name = str(target_batch[0]["parallel_group"])
+        return {
+            "action": "DISPATCH_PARALLEL",
+            "route": route,
+            "parallel_group": pg_name,
+            "branches": [_build_single_step_action(s) for s in pending_in_batch],
+        }
+
+    return _build_single_step_action(pending_in_batch[0])
 
 
 def start_project(
@@ -927,6 +1008,11 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
 
     if kind == "next":
         lines = [f"Next Action -> {payload['action']}"]
+        if payload.get("parallel_group"):
+            lines.append(f"  Group:     {payload['parallel_group']} ({len(payload.get('branches') or [])} concurrent branches)")
+            for br in payload.get("branches") or []:
+                who = f" ({br['person_id']})" if br.get("person_id") else ""
+                lines.append(f"    * {br['action']}: {br.get('persona')}{who} | protocol={br.get('protocol')} | $ {br.get('command')}")
         if payload.get("persona"):
             who = f" ({payload['person_id']})" if payload.get("person_id") else ""
             lines.append(f"  Target:    {payload['persona']}{who} | protocol={payload.get('protocol')} | isolation={payload.get('isolation')}")

@@ -39,7 +39,7 @@ from .dx import (
     scaffold_starter_artifacts,
     start_project,
 )
-from .gate import GateExecutionError, GateSpec, run_gate
+from .gate import GateExecutionError, GateSpec, record_gate_decision, run_gate
 from .mcp_server import PersonaMCPServer
 from .memory import MemoryManager
 from .org_dsl import (
@@ -124,7 +124,7 @@ from .spec import (
 )
 from .templates import describe_templates, list_templates, scaffold_project, scaffold_workspace
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 
 __all__ = [
     "AnthropicProvider",
@@ -217,6 +217,7 @@ __all__ = [
     "parse_openai_usage",
     "parse_org_dsl",
     "quick_new_project",
+    "record_gate_decision",
     "render_board_html",
     "render_board_markdown",
     "render_board_terminal",
