@@ -488,26 +488,33 @@ def quick_new_project(
 
 
 def _auto_staff_project(sched: TaskScheduler) -> dict[str, str]:
-    """Zero-copy auto-assignment: pick the highest-calibrated active Person per role from global/local pool."""
+    """Zero-copy auto-assignment: pick the highest-fit calibrated active Person per role using task relevance + Bayesian calibration."""
     if sched.project is None:
         return {}
     assigned: dict[str, str] = dict(sched.project.spec.assignments or {})
     all_people = sched.people.list_all(include_inactive=False)
+    sp = sched.project.spec
+    goal = sp.goal or {}
+    criteria = " ".join(str(c) for c in (goal.get("acceptance_criteria") or ()))
+    tags = " ".join(f"{k} {v}" for k, v in (sp.tags or {}).items())
+    task_text = " ".join(
+        part for part in (sp.name, sp.description, str(goal.get("statement") or ""), criteria, tags) if part
+    )
     for role in sched.team.roster:
         if role in assigned:
             continue
-        cands = [p for p in all_people if p["persona"] == role]
-        if not cands:
+        pspec = sched.personas.get(role)
+        pref_skills = tuple(pspec.skills) if pspec is not None else ()
+        best_cand = sched.people.select_best(
+            role,
+            task_text=task_text,
+            domain=sp.domain,
+            preferred_skills=pref_skills,
+            people_cache=all_people,
+        )
+        if best_cand is None:
             continue
-        def _rank(p: dict[str, Any]) -> tuple[float, int, int, str]:
-            cal = p["calibration"]
-            vpass = float(cal.get("validator_pass_rate") or 1.0)
-            happ = float(cal["human_approval_rate"]) if cal.get("human_approval_rate") is not None else 0.85
-            steps = int(cal.get("total_steps") or 0)
-            cards = int(cal.get("active_cards") or 0)
-            return (round(vpass * happ, 4), steps, cards, p["person_id"])
-        cands.sort(key=_rank, reverse=True)
-        best = cands[0]["person_id"]
+        best = best_cand["person_id"]
         sched.project.assign_person(role, best)
         assigned[role] = best
     return assigned

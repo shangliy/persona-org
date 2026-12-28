@@ -63,6 +63,7 @@ from .people import (
     PersonSpec,
     default_global_people_dir,
     load_person,
+    score_person_candidate,
     search_markdown_kb,
 )
 from .project import (
@@ -228,6 +229,7 @@ __all__ = [
     "scaffold_project",
     "scaffold_starter_artifacts",
     "scaffold_workspace",
+    "score_person_candidate",
     "search_markdown_kb",
     "select_skills_progressive",
     "serve_board_web",

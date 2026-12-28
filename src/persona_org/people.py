@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 import datetime as dt
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -943,3 +944,220 @@ class PeopleRegistry:
                 }
             )
         return out
+
+    def rank_candidates(
+        self,
+        role: str,
+        *,
+        task_text: str = "",
+        domain: str = "",
+        preferred_skills: tuple[str, ...] | list[str] = (),
+        people_cache: list[dict[str, Any]] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Rank active candidates matching `role` by Bayesian-smoothed calibration + task relevance."""
+        pool = people_cache if people_cache is not None else self.list_all(include_inactive=False)
+        cands = [p for p in pool if p.get("persona") == role and p.get("status", "active") == "active"]
+        if not cands:
+            return []
+
+        ranked: list[tuple[tuple[float, float, int, int, str], dict[str, Any]]] = []
+        for cand in cands:
+            cards: list[PersonCard] | None = None
+            root_dir_raw = cand.get("root_dir")
+            if task_text and root_dir_raw:
+                try:
+                    pdir = Path(str(root_dir_raw))
+                    if (pdir / "PERSON.yaml").is_file():
+                        rt = PersonRuntime(load_person(pdir, scope=str(cand.get("scope") or "global")))
+                        cards = rt.list_cards(include_inactive=False)
+                except Exception:
+                    cards = None
+            sc = score_person_candidate(
+                cand,
+                task_text=task_text,
+                domain=domain,
+                preferred_skills=preferred_skills,
+                cards=cards,
+            )
+            cal = cand.get("calibration") or {}
+            enriched = {**cand, "recruitment_score": sc}
+            sort_key = (
+                sc["total_score"],
+                sc["relevance_score"],
+                int(cal.get("total_steps") or 0),
+                int(cal.get("active_cards") or 0),
+                str(cand.get("person_id") or ""),
+            )
+            ranked.append((sort_key, enriched))
+
+        ranked.sort(key=lambda item: item[0], reverse=True)
+        return [item[1] for item in ranked]
+
+    def select_best(
+        self,
+        role: str,
+        *,
+        task_text: str = "",
+        domain: str = "",
+        preferred_skills: tuple[str, ...] | list[str] = (),
+        people_cache: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any] | None:
+        """Select the top-ranked active Person for `role` given optional task context."""
+        ranked = self.rank_candidates(
+            role,
+            task_text=task_text,
+            domain=domain,
+            preferred_skills=preferred_skills,
+            people_cache=people_cache,
+        )
+        return ranked[0] if ranked else None
+
+
+_RECRUIT_STOPWORDS = frozenset(
+    {
+        "the", "and", "for", "with", "from", "that", "this", "into", "onto", "over", "under",
+        "build", "fix", "add", "run", "use", "new", "app", "code", "project", "task", "bug",
+        "feature", "our", "your", "all", "any", "via", "using", "based", "make", "get", "set",
+        "test", "tests", "work", "write", "create", "update", "improve", "clean", "best",
+        "review", "audit", "check", "strict", "blind", "agent", "person", "persona", "team",
+    }
+)
+_RECRUIT_TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9_-]*|[\u4e00-\u9fff]{2,}")
+
+
+def _tokenize_recruitment_text(text: str) -> set[str]:
+    tokens: set[str] = set()
+    for raw in _RECRUIT_TOKEN_RE.findall((text or "").lower()):
+        if raw.isascii():
+            parts = [p for p in re.split(r"[_-]+", raw) if len(p) >= 2 and p not in _RECRUIT_STOPWORDS]
+            if len(raw) >= 2 and raw not in _RECRUIT_STOPWORDS:
+                tokens.add(raw)
+            tokens.update(parts)
+        else:
+            tokens.add(raw)
+            if len(raw) > 2:
+                for i in range(len(raw) - 1):
+                    tokens.add(raw[i : i + 2])
+    return tokens
+
+
+def score_person_candidate(
+    person: dict[str, Any],
+    *,
+    task_text: str = "",
+    domain: str = "",
+    preferred_skills: tuple[str, ...] | list[str] = (),
+    cards: list[PersonCard] | None = None,
+) -> dict[str, Any]:
+    """Compute Bayesian-smoothed calibration + task-relevance recruitment score for one Person.
+
+    Design invariants:
+      1. Conservative Empirical-Bayes smoothing (`Beta(3.5, 1.5)` prior mean 0.70 on validator pass
+         rate; `Beta(3.4, 0.6)` prior mean 0.85 on human approval rate) prevents 0-step newcomers
+         from beating seasoned veterans while still demoting persistently failing candidates.
+      2. Bounded lexical & skill task-relevance (`0.0..0.75`) matches squad/domain specialists
+         (e.g., PALE vs generic Systems, LaTeX paper vs RL AutoResearch) without requiring SQLite writes.
+    """
+    cal = person.get("calibration") or {}
+    steps = max(0, int(cal.get("total_steps") or 0))
+    raw_vpass = cal.get("validator_pass_rate")
+    vpass_val = float(raw_vpass) if raw_vpass is not None else 1.0
+    vpass_val = max(0.0, min(1.0, vpass_val))
+    passed = max(0, min(steps, round(vpass_val * steps)))
+    smooth_vpass = (passed + 3.5) / (steps + 5.0)
+
+    approvals = max(0, int(cal.get("human_approvals") or 0))
+    overrides = max(0, int(cal.get("human_overrides") or 0))
+    resolved = approvals + overrides
+    if resolved == 0 and cal.get("human_approval_rate") is not None:
+        # Handle synthetic dicts in tests that only provide human_approval_rate without raw counts
+        hr = max(0.0, min(1.0, float(cal["human_approval_rate"])))
+        smooth_happ = (hr * 2.0 + 3.4) / 6.0
+    else:
+        smooth_happ = (approvals + 3.4) / (resolved + 4.0)
+
+    active_cards = max(0, int(cal.get("active_cards") or (len(cards) if cards else 0)))
+    exp_bonus = min(0.06, 0.018 * math.log1p(steps))
+    card_bonus = min(0.03, 0.004 * active_cards)
+    calibration_score = round(smooth_vpass * smooth_happ + exp_bonus + card_bonus, 4)
+
+    # Task-relevance scoring (pure read-only lexical + skill + memory-card overlap)
+    # Prioritize explicit task_text tokens; only fall back to generic domain tokens when task_text is empty.
+    query_tokens = _tokenize_recruitment_text(task_text)
+    if not query_tokens and domain:
+        query_tokens = _tokenize_recruitment_text(domain)
+    pref_sk_set = {str(s).strip().lower() for s in (preferred_skills or ()) if str(s).strip()}
+
+    raw_rel = 0.0
+    matched_terms: set[str] = set()
+    matched_skills: list[str] = []
+    matched_cards = 0
+
+    person_skills = [str(s).strip().lower() for s in (person.get("skills") or []) if str(s).strip()]
+    if pref_sk_set and person_skills:
+        overlap_pref = [s for s in person_skills if s in pref_sk_set]
+        if overlap_pref:
+            raw_rel += min(1.2, 0.4 * len(overlap_pref))
+            matched_skills.extend(overlap_pref)
+
+    if query_tokens:
+        id_blob = " ".join(
+            [
+                str(person.get("person_id") or ""),
+                str(person.get("display_name") or ""),
+                " ".join(str(x) for x in (cal.get("projects_worked") or [])),
+            ]
+        )
+        id_hits = query_tokens & _tokenize_recruitment_text(id_blob)
+        if id_hits:
+            raw_rel += min(10.0, 2.5 * len(id_hits))
+            matched_terms.update(id_hits)
+
+        sk_tokens = _tokenize_recruitment_text(" ".join(person_skills))
+        sk_hits = query_tokens & sk_tokens
+        if sk_hits:
+            raw_rel += min(8.0, 2.0 * len(sk_hits))
+            matched_terms.update(sk_hits)
+            for s in person_skills:
+                if (query_tokens & _tokenize_recruitment_text(s)) and s not in matched_skills:
+                    matched_skills.append(s)
+
+        trait_tokens = _tokenize_recruitment_text(" ".join(str(t) for t in (person.get("traits") or [])))
+        tr_hits = query_tokens & trait_tokens
+        if tr_hits:
+            raw_rel += min(5.0, 1.0 * len(tr_hits))
+            matched_terms.update(tr_hits)
+
+        if cards:
+            card_hit_scores: list[float] = []
+            for card in cards:
+                if card.status != "active":
+                    continue
+                ctags = _tokenize_recruitment_text(" ".join(card.tags))
+                cblob = _tokenize_recruitment_text(f"{card.title} {card.project_origin} {card.body[:400]}")
+                tag_hits = query_tokens & ctags
+                body_hits = query_tokens & cblob
+                if tag_hits or body_hits:
+                    matched_cards += 1
+                    matched_terms.update(tag_hits)
+                    matched_terms.update(body_hits)
+                    cscore = min(2.0, 0.8 * len(tag_hits) + 0.45 * len(body_hits))
+                    card_hit_scores.append(cscore)
+            if card_hit_scores:
+                card_hit_scores.sort(reverse=True)
+                raw_rel += min(4.5, sum(card_hit_scores[:3]))
+
+    relevance_score = round(0.75 * (1.0 - math.exp(-raw_rel / 4.5)), 4) if raw_rel > 0.0 else 0.0
+    total_score = round(calibration_score + relevance_score, 4)
+
+    return {
+        "total_score": total_score,
+        "calibration_score": calibration_score,
+        "relevance_score": relevance_score,
+        "smooth_validator_pass_rate": round(smooth_vpass, 4),
+        "smooth_human_approval_rate": round(smooth_happ, 4),
+        "matched_terms": sorted(matched_terms)[:10],
+        "matched_skills": matched_skills,
+        "matched_cards": matched_cards,
+    }
+

@@ -12,7 +12,7 @@ import sqlite3
 from typing import Any
 
 from .org_dsl import compile_org_source, decompile_project_to_org_py, parse_org_dsl
-from .people import PeopleRegistry
+from .people import PeopleRegistry, score_person_candidate
 from .project import infer_template_for_goal
 from .providers import ProviderRegistry
 from .scheduler import TaskScheduler
@@ -602,17 +602,38 @@ def evolve_org_py(
     return result
 
 
-def _pick_best_person(all_people: list[dict[str, Any]], role: str) -> dict[str, Any] | None:
-    cands = [p for p in all_people if p["persona"] == role]
+def _pick_best_person(
+    all_people: list[dict[str, Any]],
+    role: str,
+    *,
+    task_text: str = "",
+    domain: str = "",
+    preferred_skills: tuple[str, ...] | list[str] = (),
+    registry: PeopleRegistry | None = None,
+) -> dict[str, Any] | None:
+    if registry is not None:
+        return registry.select_best(
+            role,
+            task_text=task_text,
+            domain=domain,
+            preferred_skills=preferred_skills,
+            people_cache=all_people,
+        )
+    cands = [p for p in all_people if p["persona"] == role and p.get("status", "active") == "active"]
     if not cands:
         return None
-    def _rank(p: dict[str, Any]) -> tuple[float, int, int, str]:
-        cal = p["calibration"]
-        vpass = float(cal.get("validator_pass_rate") or 1.0)
-        happ = float(cal["human_approval_rate"]) if cal.get("human_approval_rate") is not None else 0.85
-        return (round(vpass * happ, 4), int(cal.get("total_steps") or 0), int(cal.get("active_cards") or 0), p["person_id"])
-    cands.sort(key=_rank, reverse=True)
-    return cands[0]
+    scored: list[tuple[tuple[float, float, int, int, str], dict[str, Any]]] = []
+    for p in cands:
+        sc = score_person_candidate(p, task_text=task_text, domain=domain, preferred_skills=preferred_skills)
+        cal = p.get("calibration") or {}
+        scored.append(
+            (
+                (sc["total_score"], sc["relevance_score"], int(cal.get("total_steps") or 0), int(cal.get("active_cards") or 0), p["person_id"]),
+                {**p, "recruitment_score": sc},
+            )
+        )
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return scored[0][1]
 
 
 def synthesize_org(
@@ -707,10 +728,10 @@ def synthesize_org(
     r_role, r_default_id, r_pref_sk = cfg["referee"]
     a_role, a_default_id, a_pref_sk = cfg["advisor"]
 
-    # Zero-copy recruitment of highest-calibrated existing People if available
-    b_pick = _pick_best_person(all_people, b_role)
-    r_pick = _pick_best_person(all_people, r_role)
-    a_pick = _pick_best_person(all_people, a_role)
+    # Zero-copy recruitment of highest-fit calibrated existing People (task relevance + Bayesian calibration)
+    b_pick = _pick_best_person(all_people, b_role, task_text=idea, domain=dom, preferred_skills=b_pref_sk, registry=reg_ppl)
+    r_pick = _pick_best_person(all_people, r_role, task_text=idea, domain=dom, preferred_skills=r_pref_sk, registry=reg_ppl)
+    a_pick = _pick_best_person(all_people, a_role, task_text=idea, domain=dom, preferred_skills=a_pref_sk, registry=reg_ppl)
 
     b_id = b_pick["person_id"] if b_pick else b_default_id
     r_id = r_pick["person_id"] if r_pick else r_default_id
@@ -799,6 +820,11 @@ def synthesize_org(
         "recruited_existing_people": [
             x["person_id"] for x in (b_pick, r_pick, a_pick) if x is not None
         ],
+        "recruitment_scores": {
+            x["person_id"]: x.get("recruitment_score")
+            for x in (b_pick, r_pick, a_pick)
+            if x is not None and x.get("recruitment_score") is not None
+        },
         "matched_skills": {"builder": b_skills, "critic": r_skills, "advisor": a_skills},
         "pareto_references": [
             {"org_id": r["org_id"], "score": r["score"], "cost_usd": r["cost_usd"], "role_count": r["role_count"]}
