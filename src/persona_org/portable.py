@@ -16,10 +16,12 @@ Design goals:
 
 from __future__ import annotations
 
+from dataclasses import replace as dc_replace
 from datetime import datetime, timezone
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -63,6 +65,15 @@ _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("slack-token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
     ("private-key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
 )
+_PRIVACY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("host-unix-path", re.compile(r"/(?:home|Users)/[A-Za-z0-9._-]+(?:/[^\s\"'`)>]+)?")),
+    ("host-win-path", re.compile(r"[A-Za-z]:\\Users\\[A-Za-z0-9._-]+(?:\\[^\s\"'`)>]+)?")),
+    ("email-address", re.compile(r"\b[A-Za-z0-9._%+-]+@(?!example\.(?:com|org|net|invalid)\b)[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
+)
+_PRIVACY_PLACEHOLDER_RE = re.compile(
+    r"(?:(?:/(?:home|Users)|[A-Za-z]:\\Users)[/\\](?:user|username|alice|bob|dev|example|runner|ubuntu)\b|<[^>]+>|placeholder|example\.)",
+    re.I,
+)
 _PLACEHOLDER_HINT_RE = re.compile(
     r"(?:redacted|example|placeholder|dummy|fake|your[_-]|xxx+|user:pass|<[^>]+>|\$\{)", re.I
 )
@@ -84,7 +95,51 @@ _GITHUB_REF_RE = re.compile(
 
 
 class BundleVerificationError(ValueError):
-    """Raised when a Person Bundle fails integrity, path, or supply-chain verification."""
+    """Raised when a Person Bundle fails integrity, path, privacy, or supply-chain verification."""
+
+
+def default_privacy_denylist_path() -> Path:
+    """Default optional privacy denylist file (`$PERSONA_ORG_HOME/privacy_denylist.txt` or `~/.persona-org/privacy_denylist.txt`)."""
+    base = os.environ.get("PERSONA_ORG_HOME")
+    if base:
+        return Path(base).expanduser().resolve() / "privacy_denylist.txt"
+    return (Path.home() / ".persona-org" / "privacy_denylist.txt").expanduser().resolve()
+
+
+def _read_denylist_file(path: Path, seen: set[str], out: list[str]) -> None:
+    for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        key = line.lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(line)
+
+
+def load_privacy_denylist(
+    *,
+    denylist: list[str] | tuple[str, ...] | None = None,
+    denylist_path: Path | None = None,
+) -> list[str]:
+    """Load case-insensitive forbidden privacy tokens from default/explicit denylist files and list."""
+    terms: list[str] = []
+    seen: set[str] = set()
+    default_path = default_privacy_denylist_path()
+    if default_path.is_file() and not default_path.is_symlink():
+        _read_denylist_file(default_path, seen, terms)
+    if denylist_path is not None:
+        explicit_path = Path(denylist_path).expanduser().resolve()
+        if not explicit_path.is_file() or explicit_path.is_symlink():
+            raise BundleVerificationError(f"Privacy denylist file not found or invalid: {explicit_path}")
+        if explicit_path != default_path:
+            _read_denylist_file(explicit_path, seen, terms)
+    for item in denylist or ():
+        s = str(item).strip()
+        if s and s.lower() not in seen:
+            seen.add(s.lower())
+            terms.append(s)
+    return terms
 
 
 def _now_iso() -> str:
@@ -115,7 +170,31 @@ def _find_secret_hits(text: str) -> list[str]:
     return hits
 
 
-def _scan_text_safety(rel_path: str, text: str, *, check_suspicious: bool = False) -> list[str]:
+def _scan_privacy_leaks(rel_path: str, text: str, *, denylist_terms: list[str] | None = None) -> list[str]:
+    """Fail-closed scanner for host absolute paths, email addresses, and user privacy denylist terms."""
+    errs: list[str] = []
+    for lineno, line in enumerate((text or "").splitlines(), start=1):
+        for label, rx in _PRIVACY_PATTERNS:
+            for m in rx.finditer(line):
+                tok = m.group(0)
+                if _PRIVACY_PLACEHOLDER_RE.search(tok):
+                    continue
+                errs.append(f"Privacy firewall blocked {label} in {rel_path} (L{lineno})")
+        low = line.lower()
+        for term in denylist_terms or ():
+            if term.lower() in low:
+                errs.append(f"Privacy firewall blocked denylisted term in {rel_path} (L{lineno})")
+    return errs
+
+
+def _scan_text_safety(
+    rel_path: str,
+    text: str,
+    *,
+    check_suspicious: bool = False,
+    check_privacy: bool = False,
+    denylist_terms: list[str] | None = None,
+) -> list[str]:
     errs: list[str] = []
     shits = _find_secret_hits(text)
     if shits:
@@ -124,6 +203,8 @@ def _scan_text_safety(rel_path: str, text: str, *, check_suspicious: bool = Fals
         for rx in _SUSPICIOUS_PATTERNS:
             if rx.search(text):
                 errs.append(f"Suspicious supply-chain pattern ({rx.pattern}) in {rel_path}")
+    if check_privacy:
+        errs.extend(_scan_privacy_leaks(rel_path, text, denylist_terms=denylist_terms))
     return errs
 
 
@@ -267,29 +348,66 @@ def build_person_bundle_files(
     workspace_root: Path | None = None,
     extra_skill_dirs: list[Path] | None = None,
     allow_skill_scripts: bool = False,
+    denylist: list[str] | tuple[str, ...] | None = None,
+    denylist_path: Path | None = None,
 ) -> tuple[dict[str, bytes], dict[str, Any], list[str]]:
     """Build in-memory deterministic bundle file map + MANIFEST dict (does not mutate disk)."""
+    denylist_terms = (
+        load_privacy_denylist(denylist=denylist, denylist_path=denylist_path) if public else []
+    )
+
     files_bytes: dict[str, bytes] = {}
     person_doc, stripped_mounts = _sanitize_person_yaml(rt, public=public)
-    person_yaml_bytes = yaml.safe_dump(person_doc, sort_keys=False, allow_unicode=True).encode("utf-8")
-    files_bytes["PERSON.yaml"] = person_yaml_bytes
+    person_yaml_text = yaml.safe_dump(person_doc, sort_keys=False, allow_unicode=True)
+    if public:
+        errs = _scan_text_safety(
+            "PERSON.yaml",
+            person_yaml_text,
+            check_suspicious=False,
+            check_privacy=True,
+            denylist_terms=denylist_terms,
+        )
+        if errs:
+            raise BundleVerificationError("; ".join(errs))
+    files_bytes["PERSON.yaml"] = person_yaml_text.encode("utf-8")
 
     cal_doc, sanitized_cal = _sanitize_calibration(rt, public=public)
-    files_bytes["calibration.json"] = (json.dumps(cal_doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    cal_json_text = json.dumps(cal_doc, indent=2, ensure_ascii=False) + "\n"
+    if public:
+        errs = _scan_text_safety(
+            "calibration.json",
+            cal_json_text,
+            check_suspicious=False,
+            check_privacy=True,
+            denylist_terms=denylist_terms,
+        )
+        if errs:
+            raise BundleVerificationError("; ".join(errs))
+    files_bytes["calibration.json"] = cal_json_text.encode("utf-8")
 
     selected_cards, omitted_private, omitted_inactive = _select_bundle_cards(rt, public=public)
     manifest_cards: list[dict[str, Any]] = []
+    stripped_project_origins = 0
     for card in sorted(selected_cards, key=lambda c: c.id):
         rel = f"cards/{card.id}.md"
         _validate_rel_posix_path(rel)
         card_src = rt.cards_dir / f"{card.id}.md"
-        if card_src.is_file() and not card_src.is_symlink():
+        if public and card.project_origin:
+            stripped_project_origins += 1
+            cbytes = _serialize_card(dc_replace(card, project_origin="")).encode("utf-8")
+        elif card_src.is_file() and not card_src.is_symlink():
             cbytes = card_src.read_bytes()
         else:
             cbytes = _serialize_card(card).encode("utf-8")
         if public:
             ctext = cbytes.decode("utf-8", errors="replace")
-            errs = _scan_text_safety(rel, ctext, check_suspicious=False)
+            errs = _scan_text_safety(
+                rel,
+                ctext,
+                check_suspicious=False,
+                check_privacy=True,
+                denylist_terms=denylist_terms,
+            )
             if errs:
                 raise BundleVerificationError("; ".join(errs))
         files_bytes[rel] = cbytes
@@ -325,6 +443,8 @@ def build_person_bundle_files(
                         bundle_rel,
                         fbytes.decode("utf-8", errors="replace"),
                         check_suspicious=True,
+                        check_privacy=public,
+                        denylist_terms=denylist_terms,
                     )
                     if errs:
                         raise BundleVerificationError("; ".join(errs))
@@ -361,6 +481,7 @@ def build_person_bundle_files(
         "files": file_hashes,
         "redacted": {
             "stripped_knowledge_mounts": stripped_mounts,
+            "stripped_project_origins": stripped_project_origins,
             "omitted_private_cards": omitted_private,
             "omitted_inactive_cards": omitted_inactive,
             "sanitized_calibration_history": sanitized_cal,
@@ -380,6 +501,8 @@ def pack_person(
     workspace_root: Path | None = None,
     extra_skill_dirs: list[Path] | None = None,
     allow_skill_scripts: bool = False,
+    denylist: list[str] | tuple[str, ...] | None = None,
+    denylist_path: Path | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
     """Pack a Person into a self-contained directory or deterministic `.person.tar.gz` bundle."""
@@ -403,6 +526,8 @@ def pack_person(
         workspace_root=workspace_root,
         extra_skill_dirs=extra_skill_dirs,
         allow_skill_scripts=allow_skill_scripts,
+        denylist=denylist,
+        denylist_path=denylist_path,
     )
     manifest_bytes = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
@@ -643,6 +768,8 @@ def export_person(
     workspace_root: Path | None = None,
     extra_skill_dirs: list[Path] | None = None,
     endpoint_url: str = "",
+    denylist: list[str] | tuple[str, ...] | None = None,
+    denylist_path: Path | None = None,
 ) -> dict[str, Any]:
     """Compile a Person into a host-native standalone artifact (no `porg` required to consume).
 
@@ -657,6 +784,9 @@ def export_person(
     if tgt not in EXPORT_TARGETS:
         raise ValueError(f"Unsupported export target {target!r} (expected one of {', '.join(EXPORT_TARGETS)})")
 
+    denylist_terms = (
+        load_privacy_denylist(denylist=denylist, denylist_path=denylist_path) if public else []
+    )
     cards, omitted_private, omitted_inactive = _select_bundle_cards(rt, public=public)
     top_cards = cards[: max(0, int(max_cards))]
     resolved_skills, missing_skills = _resolve_person_skills(
@@ -675,6 +805,8 @@ def export_person(
         include_skills=False,
         workspace_root=workspace_root,
         extra_skill_dirs=extra_skill_dirs,
+        denylist=denylist,
+        denylist_path=denylist_path,
     )
     bundle_sha = manifest["bundle_sha256"]
 
@@ -811,6 +943,17 @@ def export_person(
         }
         content = json.dumps(card_payload, indent=2, ensure_ascii=False) + "\n"
         suggested_filename = f"{rt.spec.person_id}.agent.json"
+
+    if public:
+        errs = _scan_text_safety(
+            f"export:{tgt}",
+            content,
+            check_suspicious=False,
+            check_privacy=True,
+            denylist_terms=denylist_terms,
+        )
+        if errs:
+            raise BundleVerificationError("; ".join(errs))
 
     return {
         "status": "exported",

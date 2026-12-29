@@ -19,7 +19,7 @@ Start the full **4-stage Mission Studio & Live Dashboard** (**Build Team → Goa
 ```bash
 porg up                                        # interactive 4-step Web Mission Studio + Live Dashboard
 porg up "Fix Django ORM bug" --yes --rounds 2  # non-interactive: staff -> compile -> verify -> run autonomously
-porg up "Audit FastAPI auth" --pull github:shangliy/persona-pool/rev_code --web
+porg up "Audit FastAPI auth" --pull github:<owner>/<pool>/rev_code --web
 ```
 
 `persona-org` distills every lower-level building block into clean orthogonal verbs (all legacy v0.1 aliases remain 100% supported):
@@ -166,7 +166,7 @@ porg people graduate prof_zhang --to-skill raw-log-audit # graduate verified per
 porg people pack rev_code --out ./rev_code.person.tar.gz       # pack Person + skills + MANIFEST.json (strips private mounts/history)
 porg people verify ./rev_code.person.tar.gz                    # verify file SHA-256, dual skill hashes & supply-chain rules
 porg people export rev_code --to claude --out .claude/agents/rev_code.md  # targets: prompt | skill | claude | cursor | a2a
-porg people pull github:shangliy/persona-pool/rev_code         # install Person + bundled skills + rebuild FTS5 in 1 command
+porg people pull github:<owner>/<pool>/rev_code         # install Person + bundled skills + rebuild FTS5 in 1 command
 ```
 
 ## Five Built-In Flagship Scenarios

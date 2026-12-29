@@ -693,7 +693,7 @@ def render_mission_studio_html(*, csrf_token: str) -> str:
         <div class="card" style="margin-top:12px;">
           <div class="mono" style="font-size:12px; color:var(--accent-2); margin-bottom:6px;">PULL PERSON FROM GITHUB / BUNDLE</div>
           <div class="row">
-            <input id="inp-pull-src" placeholder="github:shangliy/persona-pool/rev_code" style="flex:1;" />
+            <input id="inp-pull-src" placeholder="github:<owner>/<pool>/rev_code" style="flex:1;" />
             <button class="btn" id="btn-pull">Pull</button>
           </div>
         </div>
@@ -1006,7 +1006,7 @@ function renderState() {{
         ${{(p.skills || []).map(sk => `<span class="pill pass">${{esc(sk)}}</span>`).join('')}}
       </div>
     </div>
-  `).join('') || '<div class="muted">No People in pool yet — create one or pull from github:shangliy/persona-pool/rev_code.</div>';
+  `).join('') || '<div class="muted">No People in pool yet — create one or pull from github:<owner>/<pool>/rev_code.</div>';
 
   // Seed Stage 2 fields if empty
   const gEl = document.getElementById('inp-goal');
