@@ -1070,10 +1070,27 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
         return "\n".join(lines)
 
     if kind == "evolve-outcome":
-        return (
-            f"Recorded objective outcome `{payload['outcome_id']}` [{payload['result'].upper()}] (source={payload['source']})\n"
-            f"  Summary: {payload['summary']}"
-        )
+        lines = [
+            f"Recorded objective outcome `{payload['outcome_id']}` [{payload['result'].upper()}] (source={payload['source']})",
+            f"  Summary: {payload['summary']}",
+        ]
+        ref = payload.get("growth_reflection")
+        if isinstance(ref, dict):
+            n_props = len(ref.get("new_proposals") or [])
+            lines.append(f"  GrowthDirector: [{ref.get('status')}] {n_props} new proposal(s)")
+        if payload.get("growth_reflection_error"):
+            lines.append(f"  Reflection error: {payload['growth_reflection_error']}")
+        safe = payload.get("auto_applied_safe")
+        if isinstance(safe, dict):
+            lines.append(
+                f"  Safe auto-approved: {safe.get('applied_count', 0)} applied | "
+                f"{safe.get('skipped_hitl_count', 0)} held for HITL"
+            )
+            for err in safe.get("errors") or []:
+                lines.append(f"  Safe apply error ({err.get('proposal_id')}): {err.get('error')}")
+        if payload.get("auto_apply_safe_error"):
+            lines.append(f"  Safe auto-approve error: {payload['auto_apply_safe_error']}")
+        return "\n".join(lines)
 
     if kind == "evolve-reflect":
         props = payload.get("new_proposals") or []
@@ -1085,6 +1102,27 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
             lines.append(f"  Note: {payload['reason']}")
         for p in props:
             lines.append(f"    * [{p['proposal_id']}] {p['kind']} -> `{p['target_id']}`: {p['evidence']}")
+        if isinstance(payload.get("auto_applied"), dict):
+            aa = payload["auto_applied"]
+            lines.append(f"  Auto-approved all: {aa.get('applied_count', 0)} applied ({len(aa.get('errors') or [])} errors)")
+        if isinstance(payload.get("auto_applied_safe"), dict):
+            safe = payload["auto_applied_safe"]
+            lines.append(
+                f"  Safe auto-approved: {safe.get('applied_count', 0)} applied | "
+                f"{safe.get('skipped_hitl_count', 0)} held for HITL"
+            )
+            for err in safe.get("errors") or []:
+                lines.append(f"  Safe apply error ({err.get('proposal_id')}): {err.get('error')}")
+        return "\n".join(lines)
+
+    if kind == "evolve-install-hooks":
+        lines = [
+            f"Evolution Hooks [{payload.get('status')}] ({payload.get('repo_root')})",
+        ]
+        for tgt in payload.get("installed") or []:
+            lines.append(f"  Installed [{tgt}]: {(payload.get('paths') or {}).get(tgt)}")
+        for tgt in payload.get("skipped") or []:
+            lines.append(f"  Up-to-date [{tgt}]: {(payload.get('paths') or {}).get(tgt)} (pass --force to overwrite)")
         return "\n".join(lines)
 
     if kind == "evolve-growth":

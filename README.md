@@ -104,17 +104,17 @@ workflow = Loop(name="fix_cycle", max_rounds=3, human_gate=["APPROVE_MERGE"], st
 # 1. Auto-synthesize & compile a verified org.py (automatically embeds Gate(...) for software/RSI domains):
 porg new "Fix Django ORM annotation bug" --synth --dest ./fix-orm
 
-# 2. Run a deterministic gate standalone or inside the workflow loop:
+# 2. Run a deterministic gate standalone or inside the workflow loop (auto-reflects on finish; add --auto-approve-safe to auto-apply Person cards only):
 porg --workspace ./fix-orm run --gate verify_gate
-porg --workspace ./fix-orm run --loop --rounds 2
+porg --workspace ./fix-orm run --loop --rounds 2 --auto-approve-safe
 
 # 3. Trace-driven organization evolution & Global Background GrowthDirector (People + Skills + Org):
 porg --workspace ./fix-orm evolve diagnose
-porg --workspace ./fix-orm evolve outcome --result fail --summary "Missed token refresh race" --missed "Missing lock on refresh swap"
-porg --workspace ./fix-orm evolve reflect                       # attribute Prediction vs Reality -> Person cards / Skill graduation / org.py
-porg evolve growth --approve-all                                # apply verified upgrades (Prune-before-Promote)
+porg --workspace ./fix-orm evolve outcome --result fail --summary "Missed token refresh race" --missed "Missing lock on refresh swap" --auto-approve-safe
+porg evolve growth --approve-safe                               # apply low-risk Person memory cards; keep Skill/org upgrades for HITL
 porg evolve growth --report                                     # generate shareable Proof-of-Growth dossier
-porg evolve watch --roots ~/projects --interval 5               # always-on background GrowthDirector daemon
+porg evolve install-hooks --target all                          # install non-destructive Git post-merge + GitHub Actions Evolution Audit
+porg evolve watch --root ~/projects --interval 5 --auto-approve-safe  # always-on background GrowthDirector daemon
 
 # 4. Zero-dependency verifiable ERC adapters (ERC-8434 AID / ERC-8338 dual-hash skills / ERC-8419 KYA / ERC-8414+8471 receipts):
 porg people export rev_code --to erc8434 --out rev_code.erc8434.json
