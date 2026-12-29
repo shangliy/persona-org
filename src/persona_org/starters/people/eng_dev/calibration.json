@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "person_id": "eng_dev",
+  "persona": "engineer",
+  "total_steps": 0,
+  "projects_worked": [],
+  "total_cost_usd": 0.0,
+  "total_tokens": 0,
+  "verdict_counts": {},
+  "validator_failures": 0,
+  "prose_only_rebuttals": 0,
+  "human_approvals": 0,
+  "human_overrides": 0,
+  "recent_history": [],
+  "updated_at": "2026-12-29T00:00:00+00:00"
+}

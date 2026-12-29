@@ -40,6 +40,7 @@ from .people import PeopleRegistry, VALID_CARD_KINDS
 from .portable import (
     EXPORT_TARGETS,
     export_person,
+    install_starter_pack,
     pack_person,
     pull_person,
     verify_person_bundle,
@@ -373,6 +374,14 @@ def build_parser() -> argparse.ArgumentParser:
     ppl_pull.add_argument("--skills-dir", type=Path, default=None)
     ppl_pull.add_argument("--allow-skill-scripts", action="store_true")
     ppl_pull.add_argument("--force", action="store_true")
+
+    ppl_init = ppl_sub.add_parser(
+        "init-starters",
+        help="Install the 3 built-in privacy-verified starter People (rev_code, eng_dev, prof_paper) + starter Skills",
+    )
+    ppl_init.add_argument("--scope", choices=("global", "local"), default="global")
+    ppl_init.add_argument("--skills-dir", type=Path, default=None)
+    ppl_init.add_argument("--force", action="store_true", help="Overwrite existing People with the same person_id")
 
     # 5. `porg evolve`: Trace-driven diagnosis, AST org.py mutation & Pareto OrgArchive
     p_evo = sub.add_parser(
@@ -1264,6 +1273,16 @@ def main(argv: list[str] | None = None) -> int:
                     allow_skill_scripts=args.allow_skill_scripts,
                 )
                 return _emit(res, pretty_kind="people-pull", as_json=args.as_json)
+            if args.ppl_action == "init-starters":
+                if args.scope == "local":
+                    reg_ppl = PeopleRegistry(ws_ppl)
+                res = install_starter_pack(
+                    registry=reg_ppl,
+                    scope=args.scope,
+                    skills_dest_dir=args.skills_dir,
+                    force=args.force,
+                )
+                return _emit(res)
 
         ws, resolved_wd = resolve_workspace_and_workdir(
             args.workspace, getattr(args, "work_dir", None)
