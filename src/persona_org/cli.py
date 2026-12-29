@@ -31,6 +31,7 @@ from .dx import (
     run_doctor,
     start_project,
 )
+from .growth import GrowthDaemon, GrowthDirector, record_outcome
 from .mcp_server import PersonaMCPServer
 from .mission import MissionRunner, prepare_mission, serve_mission_studio
 from .org_dsl import compile_org_source, decompile_project_to_org_py
@@ -392,6 +393,28 @@ def build_parser() -> argparse.ArgumentParser:
     evo_fr.add_argument("--domain", default=None)
     evo_ls = evo_sub.add_parser("list", help="List archived org.py blueprints")
     evo_ls.add_argument("--domain", default=None)
+    evo_out = evo_sub.add_parser("outcome", help="Record an objective real-world Outcome receipt (pass/fail/partial) for GrowthDirector")
+    evo_out.add_argument("--result", choices=("pass", "fail", "partial"), required=True)
+    evo_out.add_argument("--summary", required=True)
+    evo_out.add_argument("--source", default="operator")
+    evo_out.add_argument("--missed", action="append", default=[], help="Missed defect/issue (repeatable)")
+    evo_out.add_argument("--fp", dest="false_positives", action="append", default=[], help="False positive raised by critic (repeatable)")
+    evo_out.add_argument("--tags", default="")
+    evo_ref = evo_sub.add_parser("reflect", help="Run Global GrowthDirector reflection on current workspace traces & outcomes")
+    evo_ref.add_argument("--force", action="store_true")
+    evo_ref.add_argument("--auto-approve", action="store_true", help="Immediately apply generated growth proposals")
+    evo_gr = evo_sub.add_parser("growth", help="Inspect/approve/reject global Growth Proposals or print Proof-of-Growth report")
+    evo_gr.add_argument("--status", choices=("pending", "approved", "rejected"), default=None)
+    evo_gr.add_argument("--approve", default=None, help="Approve & apply a specific proposal_id")
+    evo_gr.add_argument("--approve-all", action="store_true", help="Approve & apply all pending growth proposals")
+    evo_gr.add_argument("--reject", default=None, help="Reject a specific proposal_id")
+    evo_gr.add_argument("--report", action="store_true", help="Print shareable Proof-of-Growth Markdown report")
+    evo_gr.add_argument("--note", default="Approved via porg evolve growth")
+    evo_w = evo_sub.add_parser("watch", help="Run always-on background GrowthDirector daemon watching workspaces for completed missions & outcomes")
+    evo_w.add_argument("--roots", default=None, help="Comma-separated workspace/parent directories to watch (defaults to cwd)")
+    evo_w.add_argument("--interval", type=float, default=5.0, help="Polling interval in seconds")
+    evo_w.add_argument("--once", action="store_true", help="Run a single sweep and exit")
+    evo_w.add_argument("--auto-approve", action="store_true", help="Automatically apply new growth proposals")
 
     # 6. `porg mcp`: MCP server + coding-agent host setup
     p_mcp = sub.add_parser("mcp", help="Run zero-dep JSON-RPC 2.0 MCP stdio server (or `--setup-all-hosts` to install Agent Skills)")
@@ -922,7 +945,50 @@ def main(argv: list[str] | None = None) -> int:
             if sub_act == "frontier":
                 rows = arc.pareto_frontier(domain=args.domain)
                 return _emit({"frontier": rows, "count": len(rows)})
+            if sub_act == "growth":
+                gd = GrowthDirector()
+                if args.approve:
+                    return _emit(gd.apply_proposal(args.approve, note=args.note), as_json=args.as_json)
+                if args.approve_all:
+                    return _emit(gd.approve_all_pending(note=args.note), as_json=args.as_json)
+                if args.reject:
+                    return _emit(gd.reject_proposal(args.reject, note=args.note), as_json=args.as_json)
+                if args.report:
+                    return _emit(gd.growth_report(), pretty_kind="evolve-growth", as_json=args.as_json)
+                props = gd.list_proposals(status=args.status)
+                return _emit({"proposals": props, "count": len(props)}, pretty_kind="evolve-growth", as_json=args.as_json)
+            if sub_act == "watch":
+                raw_roots = [r.strip() for r in (args.roots or "").split(",") if r.strip()]
+                roots = [Path(r) for r in raw_roots] if raw_roots else [Path.cwd()]
+                daemon = GrowthDaemon(roots, interval_sec=args.interval, auto_approve=args.auto_approve)
+                if args.once:
+                    swept = daemon.sweep_once()
+                    return _emit({"status": "swept", "workspaces": swept, "count": len(swept)}, as_json=args.as_json)
+                print(
+                    f"porg evolve watch · Global GrowthDirector running (roots={[str(r) for r in daemon.watch_roots]}, interval={daemon.interval_sec}s, Ctrl-C to stop)",
+                    flush=True,
+                )
+                daemon.serve_forever()
+                return 0
             ws_o, wd_o = resolve_workspace_and_workdir(args.workspace, None)
+            if sub_act == "outcome":
+                res = record_outcome(
+                    ws_o if (ws_o / "teams").is_dir() else wd_o,
+                    result=args.result,
+                    summary=args.summary,
+                    source=args.source,
+                    missed_issues=args.missed,
+                    false_positives=args.false_positives,
+                    tags=[t.strip() for t in (args.tags or "").split(",") if t.strip()],
+                )
+                return _emit(res, pretty_kind="evolve-outcome", as_json=args.as_json)
+            if sub_act == "reflect":
+                target_ws = ws_o if (ws_o / "teams").is_dir() else wd_o
+                gd = GrowthDirector()
+                res = gd.reflect(target_ws, force=args.force)
+                if args.auto_approve and res.get("new_proposals"):
+                    res["auto_applied"] = gd.approve_all_pending(note="Auto-approved via porg evolve reflect")
+                return _emit(res, pretty_kind="evolve-reflect", as_json=args.as_json)
             sched_o = TaskScheduler(wd_o, workspace_root=ws_o, team_name=args.team)
             if sub_act == "diagnose":
                 return _emit(diagnose_project_org(sched_o))

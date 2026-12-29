@@ -92,11 +92,13 @@ porg new "Fix Django ORM annotation bug" --synth --dest ./fix-orm
 porg --workspace ./fix-orm run --gate verify_gate
 porg --workspace ./fix-orm run --loop --rounds 2
 
-# 3. Trace-driven organization evolution: diagnose real failures -> AST-verified org.py mutation -> Pareto archive:
+# 3. Trace-driven organization evolution & Global Background GrowthDirector (People + Skills + Org):
 porg --workspace ./fix-orm evolve diagnose
-porg --workspace ./fix-orm evolve mutate --gate-cmd "pytest -q" --apply
-porg --workspace ./fix-orm evolve record --org-id fix-orm-v2 --score 0.92
-porg evolve frontier
+porg --workspace ./fix-orm evolve outcome --result fail --summary "Missed token refresh race" --missed "Missing lock on refresh swap"
+porg --workspace ./fix-orm evolve reflect                       # attribute Prediction vs Reality -> Person cards / Skill graduation / org.py
+porg evolve growth --approve-all                                # apply verified upgrades (Prune-before-Promote)
+porg evolve growth --report                                     # generate shareable Proof-of-Growth dossier
+porg evolve watch --roots ~/projects --interval 5               # always-on background GrowthDirector daemon
 ```
 
 ## Empirical Verification on Official `SWE-bench Verified` (Held-Out, Zero-Leakage)

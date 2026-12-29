@@ -705,6 +705,18 @@ class PersonRuntime:
             self.reindex()
         return candidates
 
+    def evict_card(self, card_id: str, *, reason: str = "") -> PersonCard:
+        """Mark a single active card as `evicted` and reindex FTS5 (used by Prune-before-Promote)."""
+        for c in self.list_cards(include_inactive=False):
+            if c.id == card_id:
+                c.status = "evicted"
+                if reason and not c.invalidated_if:
+                    c.invalidated_if = reason.strip()
+                (self.cards_dir / f"{c.id}.md").write_text(_serialize_card(c), encoding="utf-8")
+                self.reindex()
+                return c
+        raise ValueError(f"Active card {card_id!r} not found on person {self.spec.person_id!r}")
+
     # --- Cross-project Calibration Dossier ---
 
     def load_calibration(self) -> dict[str, Any]:
