@@ -643,11 +643,16 @@ def synthesize_org(
     domain: str | None = None,
     budget_usd: float = 25.0,
     archive: OrgArchive | None = None,
+    role_overrides: dict[str, str] | None = None,
+    skill_overrides: dict[str, list[str]] | None = None,
+    gate_cmd: str | None = None,
+    max_rounds: int = 3,
 ) -> dict[str, Any]:
     """Synthesize an optimal minimal, statically-verified `org.py` grounded in calibrated global People, Skills, Providers, and Org Pareto Archive."""
     tmpl, dom = infer_template_for_goal(idea, domain_hint=domain)
     reg_ppl = PeopleRegistry(workspace_root)
     all_people = reg_ppl.list_all(include_inactive=False)
+    people_by_id = {p["person_id"]: p for p in all_people}
     avail_skills = discover_skills(workspace_root)
     arc = archive or OrgArchive()
     pareto_refs = arc.pareto_frontier(domain=dom)[:2]
@@ -728,16 +733,33 @@ def synthesize_org(
     r_role, r_default_id, r_pref_sk = cfg["referee"]
     a_role, a_default_id, a_pref_sk = cfg["advisor"]
 
-    # Zero-copy recruitment of highest-fit calibrated existing People (task relevance + Bayesian calibration)
-    b_pick = _pick_best_person(all_people, b_role, task_text=idea, domain=dom, preferred_skills=b_pref_sk, registry=reg_ppl)
-    r_pick = _pick_best_person(all_people, r_role, task_text=idea, domain=dom, preferred_skills=r_pref_sk, registry=reg_ppl)
-    a_pick = _pick_best_person(all_people, a_role, task_text=idea, domain=dom, preferred_skills=a_pref_sk, registry=reg_ppl)
+    overrides = role_overrides or {}
 
-    b_id = b_pick["person_id"] if b_pick else b_default_id
-    r_id = r_pick["person_id"] if r_pick else r_default_id
-    a_id = a_pick["person_id"] if a_pick else a_default_id
+    def _resolve_slot_pick(slot_key: str, persona_role: str, pref_sk: list[str]) -> tuple[dict[str, Any] | None, str | None]:
+        explicit_id = overrides.get(slot_key) or overrides.get(persona_role)
+        if explicit_id:
+            explicit_id = str(explicit_id).strip()
+            return people_by_id.get(explicit_id), explicit_id
+        picked = _pick_best_person(
+            all_people, persona_role, task_text=idea, domain=dom, preferred_skills=pref_sk, registry=reg_ppl
+        )
+        return picked, (picked["person_id"] if picked else None)
 
-    def _merge_skills(recruited: dict[str, Any] | None, preset_sk: list[str]) -> list[str]:
+    # Zero-copy recruitment of highest-fit calibrated existing People (or explicit user selection)
+    b_pick, b_explicit = _resolve_slot_pick("builder", b_role, b_pref_sk)
+    r_pick, r_explicit = _resolve_slot_pick("critic", r_role, r_pref_sk)
+    a_pick, a_explicit = _resolve_slot_pick("advisor", a_role, a_pref_sk)
+
+    b_id = b_explicit or b_default_id
+    r_id = r_explicit or r_default_id
+    a_id = a_explicit or a_default_id
+
+    sk_ov = skill_overrides or {}
+
+    def _merge_skills(slot_key: str, persona_role: str, recruited: dict[str, Any] | None, preset_sk: list[str]) -> list[str]:
+        if slot_key in sk_ov or persona_role in sk_ov:
+            raw_list = sk_ov.get(slot_key) if slot_key in sk_ov else sk_ov.get(persona_role)
+            return [str(s).strip() for s in (raw_list or ()) if str(s).strip()]
         merged: list[str] = []
         seen: set[str] = set()
         for sk in (recruited.get("skills") or []) if recruited else []:
@@ -752,9 +774,9 @@ def synthesize_org(
                 seen.add(s)
         return merged
 
-    b_skills = _merge_skills(b_pick, b_pref_sk)
-    r_skills = _merge_skills(r_pick, r_pref_sk)
-    a_skills = _merge_skills(a_pick, a_pref_sk)
+    b_skills = _merge_skills("builder", b_role, b_pick, b_pref_sk)
+    r_skills = _merge_skills("critic", r_role, r_pick, r_pref_sk)
+    a_skills = _merge_skills("advisor", a_role, a_pick, a_pref_sk)
 
     b_prov_arg = f", provider={p_builder_prov!r}" if p_builder_prov else ""
     r_prov_arg = f", provider={p_critic_prov!r}" if p_critic_prov else ""
@@ -785,20 +807,26 @@ def synthesize_org(
         else:
             lines.append(f"{sname} = Slot({sname!r}, {spath!r}, write=[builder], read=[advisor], blind_hidden=True)")
 
-    use_gate = dom in ("coding-software", "software-dev", "rsi-benchmark")
+    resolved_gate_cmd: str | None
+    if gate_cmd is not None:
+        resolved_gate_cmd = gate_cmd.strip() or None
+    else:
+        resolved_gate_cmd = "pytest -q" if dom in ("coding-software", "software-dev", "rsi-benchmark") else None
+    use_gate = bool(resolved_gate_cmd)
     if use_gate:
         lines.extend(
             [
                 "gate_report = Slot('gate_report', 'gate_report.json', read=[builder, advisor, critic], format='json')",
-                "verify_gate = Gate('verify_gate', cmd='pytest -q', require_non_empty_diff=True, output_slot=gate_report)",
+                f"verify_gate = Gate('verify_gate', cmd={resolved_gate_cmd!r}, require_non_empty_diff=True, output_slot=gate_report)",
             ]
         )
 
+    rounds_val = max(1, int(max_rounds))
     lines.extend(
         [
             "",
             "# 3. Anti-sycophancy execution loop with deterministic gate & HITL sign-off",
-            f"workflow = Loop(name='main_cycle', max_rounds=3, human_gate={cfg['human_gate']!r}, steps=[",
+            f"workflow = Loop(name='main_cycle', max_rounds={rounds_val}, human_gate={cfg['human_gate']!r}, steps=[",
             f"    critic.blind_review(reads=[{', '.join(blind_reads)}]),",
             f"    advisor.verdict(reads=[{', '.join(all_reads)}, 'decisions']),",
             f"    builder.evidence_rebuttal(reads=[{', '.join(all_reads)}, 'decisions'], must_modify=[{primary_slot}]),",

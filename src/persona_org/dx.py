@@ -1002,6 +1002,73 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
             f"  Active assignments: {json.dumps(payload['assignments'], ensure_ascii=False)}"
         )
 
+    if kind == "people-pack":
+        sk = ", ".join(payload.get("skills_bundled") or []) or "(none)"
+        miss = ", ".join(payload.get("missing_skills") or [])
+        lines = [
+            f"Packed Person `{payload['person_id']}` ({payload['visibility']}, {payload['format']})",
+            f"  Output:   {payload['out_path']}",
+            f"  SHA-256:  {payload['bundle_sha256']}",
+            f"  Contents: {payload['files_count']} files | {payload['cards_count']} cards | skills={sk}",
+        ]
+        if miss:
+            lines.append(f"  Missing:  {miss}")
+        return "\n".join(lines)
+
+    if kind == "people-verify":
+        status = "PASS" if payload.get("ok") else "FAIL"
+        lines = [
+            f"Verify Person Bundle [{status}]: {payload.get('person_id') or '(unknown)'}",
+            f"  Path:    {payload.get('bundle_path')}",
+            f"  SHA-256: {payload.get('bundle_sha256') or 'N/A'} | files={payload.get('files_count', 0)}",
+        ]
+        for err in payload.get("errors") or []:
+            lines.append(f"  ERROR:   {err}")
+        for warn in payload.get("warnings") or []:
+            lines.append(f"  WARN:    {warn}")
+        return "\n".join(lines)
+
+    if kind == "people-export":
+        if payload.get("out_path"):
+            return (
+                f"Exported Person `{payload['person_id']}` -> `{payload['target']}` ({payload['bytes']} bytes)\n"
+                f"  File:    {payload['out_path']}\n"
+                f"  SHA-256: {payload['bundle_sha256']}"
+            )
+        return str(payload.get("content") or "").rstrip("\n")
+
+    if kind == "people-pull":
+        sk = ", ".join(payload.get("skills_installed") or []) or "(none)"
+        skipped = ", ".join(payload.get("skills_skipped_existing") or [])
+        lines = [
+            f"Pulled Person `{payload['person_id']}` ({payload['display_name']}, persona={payload['persona']})",
+            f"  Source:   {payload.get('source')}",
+            f"  Dest:     {payload['scope']} ({payload['root_dir']})",
+            f"  SHA-256:  {payload.get('bundle_sha256')}",
+            f"  Contents: {payload['cards_installed']} cards | skills installed={sk}",
+        ]
+        if skipped:
+            lines.append(f"  Skipped existing skills: {skipped}")
+        return "\n".join(lines)
+
+    if kind == "up":
+        ver = payload.get("verification") or {}
+        ver_status = "PASS" if ver.get("ok") else "FAIL"
+        run = payload.get("run_result") or {}
+        lines = [
+            f"Mission `{payload.get('project_id')}` [{payload.get('status')}] (domain={payload.get('domain')})",
+            f"  Workspace: {payload.get('project_dir')}",
+            f"  Goal:      {payload.get('goal')}",
+            f"  Verify:    {ver_status} ({len(ver.get('checks') or [])} checks, {len(ver.get('errors') or [])} errors, {len(ver.get('warnings') or [])} warnings)",
+        ]
+        for chk in ver.get("checks") or []:
+            lines.append(f"    [{str(chk.get('status') or '').upper():<4}] {chk.get('label')}: {chk.get('detail')}")
+        if run:
+            lines.append(f"  Run:       status={run.get('status')} | board={payload.get('board_path')}")
+        if payload.get("dashboard_url"):
+            lines.append(f"  Dashboard: {payload['dashboard_url']}")
+        return "\n".join(lines)
+
     if kind == "compile":
         lines = [
             f"Compiled org.py -> `{payload['project_id']}` ({payload['team']})",

@@ -12,16 +12,25 @@ uv tool install git+https://github.com/shangliy/persona-org.git && porg mcp --se
 
 This installs `porg` / `persona-org` globally and registers `SKILL.md` for **Antigravity (`~/.agents/skills/`)**, **Claude Code (`~/.claude/skills/`)**, and **Codex (`~/.codex/skills/`)** in one shot.
 
-### Step 2: Six Orthogonal Primary Commands (`porg --help`)
+### Step 2: One-Command Launch (`porg up`) or Primary Commands (`porg --help`)
 
-`persona-org` v0.2 distills the entire organization lifecycle into **6 clean verbs** (all legacy v0.1 aliases such as `start`, `go`, `board`, `synth`, `compile`, `inbox`, `approve` remain 100% supported):
+Start the full **4-stage Mission Studio & Live Dashboard** (**Build Team → Goal & Blueprint `org.py` → Verify → Autonomous Run + Live Kanban UI**) in a single command:
+
+```bash
+porg up                                        # interactive 4-step Web Mission Studio + Live Dashboard
+porg up "Fix Django ORM bug" --yes --rounds 2  # non-interactive: staff -> compile -> verify -> run autonomously
+porg up "Audit FastAPI auth" --pull github:shangliy/persona-pool/rev_code --web
+```
+
+`persona-org` distills every lower-level building block into clean orthogonal verbs (all legacy v0.1 aliases remain 100% supported):
 
 | Command | Purpose | Examples |
 | :--- | :--- | :--- |
+| **`porg up`** | 1-command Mission Studio & Live Dashboard (Build Team → Blueprint → Verify → Autonomous Run) | `porg up` · `porg up "Fix bug" --yes --web` · `porg up --pull github:...` |
 | **`porg new`** | Create / synthesize / compile / decompile a project (`org.py` → `PROJECT.yaml` + `TEAM.yaml`) | `porg new "Fix Django ORM bug" --synth` · `porg new --from org.py` · `porg new --decompile` |
 | **`porg run`** | Run an organization loop, a single persona turn, or a native deterministic **`Gate`** | `porg run --loop --rounds 2` · `porg run --gate verify_gate` |
 | **`porg status`** | Inspect Kanban board (`--web` / `--watch`), deterministic next action (`--next`), HITL `--inbox`/`--approve`, or `--doctor` | `porg status --web` · `porg status --next --json` · `porg status --approve --all` |
-| **`porg people`** | Manage reusable global People (`Person = new Persona()`), FTS5 memory, and Skills (`equip` / `graduate`) | `porg people create ...` · `porg people graduate ...` · `porg people skills` |
+| **`porg people`** | Manage reusable People, FTS5 memory, Skills (`equip`/`graduate`), and portable bundles (`pack`/`verify`/`export`/`pull`) | `porg people pull github:...` · `porg people export rev_code --to claude` |
 | **`porg evolve`** | Trace-driven organization evolution: diagnose execution bottlenecks, AST-verify `org.py` mutations, archive Pareto frontier | `porg evolve diagnose` · `porg evolve mutate --apply` · `porg evolve frontier` |
 | **`porg mcp`** | Run stdio JSON-RPC 2.0 MCP server or install agent skills across coding-agent hosts | `porg mcp` · `porg mcp --setup-all-hosts` |
 
@@ -150,6 +159,12 @@ porg people evolve prof_zhang --stale-days 30 --apply
 porg skills                                              # inspect all cross-host discoverable skills
 porg people equip prof_zhang pub-figures                 # equip an existing Antigravity/Claude/Codex skill
 porg people graduate prof_zhang --to-skill raw-log-audit # graduate verified personal cards into a shared SKILL.md
+
+# Portable Person Bundles (MANIFEST.json + SHA-256, public/private isolation) & zero-porg export:
+porg people pack rev_code --out ./rev_code.person.tar.gz       # pack Person + skills + MANIFEST.json (strips private mounts/history)
+porg people verify ./rev_code.person.tar.gz                    # verify file SHA-256, dual skill hashes & supply-chain rules
+porg people export rev_code --to claude --out .claude/agents/rev_code.md  # targets: prompt | skill | claude | cursor | a2a
+porg people pull github:shangliy/persona-pool/rev_code         # install Person + bundled skills + rebuild FTS5 in 1 command
 ```
 
 ## Five Built-In Flagship Scenarios

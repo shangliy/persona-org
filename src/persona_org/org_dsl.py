@@ -888,6 +888,11 @@ def compile_org_source(
                 encoding="utf-8",
             )
 
+        effective_verdicts = list(p.verdicts)
+        if p.role_type == "advisor":
+            for hg in ir.loop.human_gate:
+                if hg not in effective_verdicts:
+                    effective_verdicts.append(hg)
         fm: dict[str, Any] = {
             "schema_version": 2,
             "name": p.role,
@@ -920,7 +925,7 @@ def compile_org_source(
             },
             "decision_contract": {
                 "output_format": "json",
-                "verdicts": list(p.verdicts),
+                "verdicts": effective_verdicts,
                 "required_fields": list(p.required_fields),
                 "validators": list(step_validators[p.role]),
                 "veto_power": p.role_type in ("referee", "advisor"),
