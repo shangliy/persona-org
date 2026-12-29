@@ -9,7 +9,8 @@
 
 When multi-agent prompts share a chat thread, critics rubber-stamp broken diffs (**71.4% sycophancy rate** in our held-out SWE-bench Verified audit). `persona-org` compiles a ~25-line Python org (`org.py`) into **physically isolated blind critics, deterministic execution `Gate(...)` checks, hard USD budget caps, and a background `GrowthDirector`** that evolves your People and Skills from real-world outcomes — usable inside **Claude Code, Cursor, Codex, Antigravity, or any terminal**.
 
-> **Technical Report:** Read [`docs/TECHNICAL_REPORT.md`](docs/TECHNICAL_REPORT.md) (with vector architecture & empirical figures) or compile the arXiv-ready LaTeX source in [`docs/arxiv/main.tex`](docs/arxiv/main.tex).
+> **Technical Report:** Read [`docs/TECHNICAL_REPORT.md`](docs/TECHNICAL_REPORT.md) (with vector architecture & empirical figures) or compile the arXiv-ready LaTeX source in [`docs/arxiv/main.tex`](docs/arxiv/main.tex).  
+> **4-Domain Runnable Showcase (Zero API Keys):** Run `python3 examples/showcase/run_showcase.py` — see [`examples/showcase/`](examples/showcase/) (Security PR Audit, Academic Paper Forensics, Anti-Slop GTM Copy, and Background Growth + Verifiable ERC Receipts).
 
 ---
 

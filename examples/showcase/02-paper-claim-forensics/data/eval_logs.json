@@ -1,0 +1,14 @@
+{
+  "benchmark": "MiniRAG-Eval-v1",
+  "seeds": 3,
+  "baseline_b": {
+    "mean_f1": 71.8,
+    "ci95": [70.4, 73.2]
+  },
+  "our_method": {
+    "mean_f1": 73.0,
+    "ci95": [71.1, 74.9]
+  },
+  "delta_f1": 1.2,
+  "ci_overlaps": true
+}
