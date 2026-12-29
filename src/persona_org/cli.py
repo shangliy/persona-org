@@ -141,13 +141,16 @@ def _build_provider_resolver(
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from . import __version__
+
     ap = argparse.ArgumentParser(
         prog="porg",
         description=(
-            "persona-org v0.2 — Org-as-Code (`org.py`) multi-agent OS with blind isolation, "
+            f"persona-org v{__version__} — Org-as-Code (`org.py`) multi-agent OS with blind isolation, "
             "deterministic Gate(...) checks, People FTS5 memory, and trace-driven evolution."
         ),
     )
+    ap.add_argument("-V", "--version", action="version", version=f"persona-org {__version__}")
     ap.add_argument("--workspace", type=Path, default=None, help="Workspace root containing org.py / PROJECT.yaml / teams/ (auto-detected upward)")
     ap.add_argument("--team", default=None, help="Team name under teams/<team>/TEAM.yaml (auto-detected if omitted)")
     ap.add_argument("--providers-config", type=Path, default=None, help="Optional providers.yaml path")
@@ -871,6 +874,8 @@ def main(argv: list[str] | None = None) -> int:
                     res["compiled"] = compile_org_source(res["org_py"], args.dest, people_scope=args.people_scope, force=args.force)
                 if args.as_json:
                     return _emit(res)
+                if args.dest and isinstance(res.get("compiled"), dict):
+                    return _emit(res["compiled"], pretty_kind="compile", as_json=False)
                 print(res["org_py"], end="")
                 return 0
             res = quick_new_project(

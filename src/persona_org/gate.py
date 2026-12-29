@@ -231,9 +231,16 @@ def run_gate(
             failures.append(f"GIT_DIFF_ERROR: {exc}")
         else:
             if proc_diff.returncode != 0:
-                failures.append(
-                    f"GIT_DIFF_ERROR (rc={proc_diff.returncode}): {(proc_diff.stderr or proc_diff.stdout).strip()[:400]}"
-                )
+                raw_err = (proc_diff.stderr or proc_diff.stdout).strip()
+                if "not a git repository" in raw_err.lower():
+                    failures.append(
+                        f"GIT_DIFF_ERROR (rc={proc_diff.returncode}): Workspace '{cwd_path}' is not a git repository. "
+                        "Run `git init` (or set `require_non_empty_diff=False` in Gate) before running diff-based checks."
+                    )
+                else:
+                    failures.append(
+                        f"GIT_DIFF_ERROR (rc={proc_diff.returncode}): {raw_err[:400]}"
+                    )
             else:
                 diff_text = proc_diff.stdout
                 diff_bytes = len(diff_text.encode("utf-8"))

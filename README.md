@@ -2,6 +2,11 @@
 
 **Stop AI reviewers from rubber-stamping their own code.**
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](pyproject.toml)
+[![Core Deps: PyYAML Only](https://img.shields.io/badge/core%20deps-PyYAML%20only-brightgreen.svg)](pyproject.toml)
+[![Version: 0.3.0](https://img.shields.io/badge/version-0.3.0-blue.svg)](pyproject.toml)
+
 When multi-agent prompts share a chat thread, critics rubber-stamp broken diffs (**71.4% sycophancy rate** in our held-out SWE-bench Verified audit). `persona-org` compiles a ~25-line Python org (`org.py`) into **physically isolated blind critics, deterministic execution `Gate(...)` checks, hard USD budget caps, and a background `GrowthDirector`** that evolves your People and Skills from real-world outcomes — usable inside **Claude Code, Cursor, Codex, Antigravity, or any terminal**.
 
 ---
@@ -35,7 +40,7 @@ porg up "Fix Django ORM bug" --yes --rounds 2  # non-interactive: staff -> compi
 porg up "Audit FastAPI auth" --pull github:<owner>/<pool>/rev_code --web
 ```
 
-`persona-org` distills every lower-level building block into clean orthogonal verbs (all legacy v0.1 aliases remain 100% supported):
+`persona-org` v0.3 distills every lower-level building block into clean orthogonal verbs (all legacy v0.1 aliases remain 100% supported):
 
 | Command | Purpose | Examples |
 | :--- | :--- | :--- |
@@ -228,7 +233,7 @@ persona-org --workspace ./my-rsi-project project activate
 git clone https://github.com/shangliy/persona-org.git
 cd persona-org
 pip install -e .
-porg setup-agent --all-hosts   # installs Skill to Claude Code, Antigravity & Codex + prints MCP config
+porg mcp --setup-all-hosts     # installs Skill to Claude Code, Antigravity & Codex + prints MCP config
 
 # Optional 100+ provider LiteLLM extra:
 pip install -e ".[litellm]"
