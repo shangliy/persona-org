@@ -173,7 +173,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_up.add_argument("--budget", type=float, default=25.0, help="Hard USD budget cap")
     p_up.add_argument("--rounds", type=int, default=3, help="Max autonomous loop rounds")
     p_up.add_argument("--gate-cmd", default=None, help="Optional deterministic Gate command (e.g. 'pytest -q')")
-    p_up.add_argument("--pull", action="append", default=[], help="Pull Person (+ skills) before staffing (e.g. github:shangliy/persona-pool/rev_code)")
+    p_up.add_argument("--pull", action="append", default=[], help="Pull Person (+ skills) before staffing (e.g. github:<owner>/<pool>/rev_code)")
     p_up.add_argument("--assign", default=None, help="Explicit role=person_id overrides (comma-separated)")
     p_up.add_argument("--provider", default="auto")
     p_up.add_argument("--provider-map", default=None)
@@ -345,6 +345,7 @@ def build_parser() -> argparse.ArgumentParser:
     ppl_pack.add_argument("--include-private", action="store_true", help="Include local mounts, private cards, and raw history")
     ppl_pack.add_argument("--no-skills", action="store_true", help="Do not bundle referenced skills/")
     ppl_pack.add_argument("--allow-skill-scripts", action="store_true", help="Allow trusted skills containing script files")
+    ppl_pack.add_argument("--denylist", type=Path, default=None, help="Optional privacy denylist file (one forbidden term per line)")
     ppl_pack.add_argument("--force", action="store_true")
 
     ppl_ver = ppl_sub.add_parser("verify", help="Verify MANIFEST.json SHA-256 integrity and supply-chain safety of a Person Bundle")
@@ -361,12 +362,13 @@ def build_parser() -> argparse.ArgumentParser:
     ppl_exp.add_argument("--include-private", action="store_true")
     ppl_exp.add_argument("--max-cards", type=int, default=8)
     ppl_exp.add_argument("--endpoint-url", default="", help="Optional endpoint URL for --to a2a")
+    ppl_exp.add_argument("--denylist", type=Path, default=None, help="Optional privacy denylist file (one forbidden term per line)")
 
     ppl_pull = ppl_sub.add_parser(
         "pull",
         help="Install a Person (+ skills) from github:owner/repo/person_id, local bundle, pool dir, or https:// URL",
     )
-    ppl_pull.add_argument("source", help="e.g. github:shangliy/persona-pool/rev_code, ./rev_code.person.tar.gz, or https://...")
+    ppl_pull.add_argument("source", help="e.g. github:<owner>/<pool>/rev_code, ./rev_code.person.tar.gz, or https://...")
     ppl_pull.add_argument("--scope", choices=("global", "local"), default="global")
     ppl_pull.add_argument("--skills-dir", type=Path, default=None)
     ppl_pull.add_argument("--allow-skill-scripts", action="store_true")
@@ -1217,6 +1219,7 @@ def main(argv: list[str] | None = None) -> int:
                     include_skills=not args.no_skills,
                     workspace_root=ws_ppl if has_ppl_ws else None,
                     allow_skill_scripts=args.allow_skill_scripts,
+                    denylist_path=args.denylist,
                     force=args.force,
                 )
                 return _emit(res, pretty_kind="people-pack", as_json=args.as_json)
@@ -1240,6 +1243,7 @@ def main(argv: list[str] | None = None) -> int:
                     max_cards=args.max_cards,
                     workspace_root=ws_ppl if has_ppl_ws else None,
                     endpoint_url=args.endpoint_url,
+                    denylist_path=args.denylist,
                 )
                 if args.out is not None:
                     out_file = args.out.expanduser().resolve()

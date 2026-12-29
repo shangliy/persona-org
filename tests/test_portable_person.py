@@ -253,3 +253,147 @@ def test_pull_from_bundle_and_pool_dir_and_cli_roundtrip(tmp_path: Path, monkeyp
     exp_json = json.loads(capsys.readouterr().out)
     assert Path(exp_json["out_path"]).is_file()
     assert "tools: Read, Grep, Glob" in claude_file.read_text(encoding="utf-8")
+
+
+def test_privacy_firewall_strips_project_origin_and_allows_placeholders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PERSONA_ORG_HOME", str(tmp_path / "clean_home"))
+    reg, pool_home = _make_sample_pool(tmp_path)
+    rt = reg.require("rev_alpha")
+
+    rt.add_card(
+        card_id="rev-03-origin",
+        title="Cite example paths safely",
+        body=(
+            "Use placeholder paths like /home/user/repo/app.py or C:\\Users\\alice\\demo "
+            "and placeholder emails like reviewer@example.com in public examples."
+        ),
+        kind="lesson",
+        general=True,
+        project_origin="internal-paper-codename-xyz",
+    )
+
+    dir_out = tmp_path / "public_bundle"
+    res = pack_person(rt, dir_out, fmt="dir", public=True, extra_skill_dirs=[pool_home / "skills"])
+    assert res["redacted"]["stripped_project_origins"] == 1
+
+    # Bundled card has project_origin stripped, while source card on disk stays intact
+    bundled_card = (dir_out / "cards" / "rev-03-origin.md").read_text(encoding="utf-8")
+    assert "internal-paper-codename-xyz" not in bundled_card
+    assert "project_origin: ''" in bundled_card or 'project_origin: ""' in bundled_card
+    source_card = (rt.cards_dir / "rev-03-origin.md").read_text(encoding="utf-8")
+    assert "internal-paper-codename-xyz" in source_card
+
+    # --include-private preserves project_origin for personal backups
+    priv_out = tmp_path / "private_bundle"
+    res_priv = pack_person(rt, priv_out, fmt="dir", public=False, extra_skill_dirs=[pool_home / "skills"])
+    assert res_priv["redacted"]["stripped_project_origins"] == 0
+    assert "internal-paper-codename-xyz" in (priv_out / "cards" / "rev-03-origin.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "leak_snippet,expected_kind",
+    [
+        ("See /home/jdoe/Documents/Notes/PrivateVault/kb/card.md", "host-unix-path"),
+        ("Check /Users/jdoe/Desktop/private.pdf", "host-unix-path"),
+        ("Mirror at /home/antigravity/private-pool/people", "host-unix-path"),
+        (r"Opened C:\Users\jdoe\Documents\secret.docx", "host-win-path"),
+        ("Contact founder@secret-startup.io directly", "email-address"),
+    ],
+)
+def test_privacy_firewall_blocks_host_paths_and_emails_in_pack_and_export(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    leak_snippet: str,
+    expected_kind: str,
+) -> None:
+    monkeypatch.setenv("PERSONA_ORG_HOME", str(tmp_path / "clean_home"))
+    reg, pool_home = _make_sample_pool(tmp_path)
+    rt = reg.require("rev_alpha")
+    rt.add_card(
+        card_id="rev-leak",
+        title="Accidental leak card",
+        body=leak_snippet,
+        kind="lesson",
+        general=True,
+    )
+
+    with pytest.raises(BundleVerificationError, match=expected_kind):
+        pack_person(rt, tmp_path / "blocked.person.tar.gz", public=True, extra_skill_dirs=[pool_home / "skills"])
+
+    with pytest.raises(BundleVerificationError, match=expected_kind):
+        export_person(rt, target="skill", public=True, extra_skill_dirs=[pool_home / "skills"])
+
+    # Private backup mode still succeeds
+    ok_priv = pack_person(rt, tmp_path / "priv.person.tar.gz", public=False, extra_skill_dirs=[pool_home / "skills"])
+    assert ok_priv["visibility"] == "private"
+
+
+def test_privacy_firewall_blocks_skill_trait_and_denylist_terms_via_env_and_cli(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    org_home = tmp_path / "org_home"
+    people_dir = org_home / "people"
+    skills_dir = org_home / "skills"
+    people_dir.mkdir(parents=True)
+    skills_dir.mkdir(parents=True)
+    monkeypatch.setenv("PERSONA_ORG_HOME", str(org_home))
+
+    sk = skills_dir / "clean-skill"
+    sk.mkdir()
+    (sk / "SKILL.md").write_text(
+        "---\nname: clean-skill\ndescription: Clean public checklist.\n---\n\nMentions ProjectStealth99 internally.\n",
+        encoding="utf-8",
+    )
+
+    reg = PeopleRegistry(global_dir=people_dir)
+    rt = reg.create(
+        "auditor_pub",
+        persona="blind_reviewer",
+        display_name="Public Auditor",
+        traits=["Inspects diffs objectively."],
+        skills=["clean-skill"],
+        scope="global",
+    )
+
+    # 1. Explicit denylist blocks skill leak in both pack and export
+    dl_file = tmp_path / "custom_deny.txt"
+    dl_file.write_text("# Private codenames\n\nprojectstealth99\n", encoding="utf-8")
+
+    with pytest.raises(BundleVerificationError, match="denylisted term"):
+        pack_person(rt, tmp_path / "blocked_pack.person.tar.gz", public=True, denylist_path=dl_file)
+
+    with pytest.raises(BundleVerificationError, match="denylisted term"):
+        export_person(rt, target="prompt", public=True, denylist_path=dl_file)
+
+    # 2. Missing explicit denylist_path fails closed
+    with pytest.raises(BundleVerificationError, match="denylist file not found"):
+        pack_person(rt, tmp_path / "missing_dl.person.tar.gz", public=True, denylist_path=tmp_path / "nope.txt")
+
+    # 3. CLI --denylist blocks both pack and export
+    assert cli_main(["people", "pack", "auditor_pub", "--out", str(tmp_path / "cli_b.person.tar.gz"), "--denylist", str(dl_file), "--json"]) == 1
+    capsys.readouterr()
+    assert cli_main(["people", "export", "auditor_pub", "--to", "claude", "--denylist", str(dl_file), "--json"]) == 1
+    capsys.readouterr()
+
+    # 4. Default $PERSONA_ORG_HOME/privacy_denylist.txt automatically protects PERSON.yaml traits too
+    (sk / "SKILL.md").write_text(
+        "---\nname: clean-skill\ndescription: Clean public checklist.\n---\n\nAlways verify claims.\n",
+        encoding="utf-8",
+    )
+    (org_home / "privacy_denylist.txt").write_text("AcmeSecretLab\n", encoding="utf-8")
+    rt2 = reg.create(
+        "trait_leaker",
+        persona="blind_reviewer",
+        display_name="Trait Leaker",
+        traits=["Trained at AcmeSecretLab on private benchmarks."],
+        scope="global",
+    )
+    with pytest.raises(BundleVerificationError, match="denylisted term"):
+        pack_person(rt2, tmp_path / "trait_blocked.person.tar.gz", public=True)
+
+    # Clean person still packs & exports fine with active global privacy_denylist.txt
+    assert cli_main(["people", "pack", "auditor_pub", "--out", str(tmp_path / "cli_ok.person.tar.gz"), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "packed"
+
