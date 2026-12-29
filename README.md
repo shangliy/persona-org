@@ -112,6 +112,12 @@ porg --workspace ./fix-orm evolve reflect                       # attribute Pred
 porg evolve growth --approve-all                                # apply verified upgrades (Prune-before-Promote)
 porg evolve growth --report                                     # generate shareable Proof-of-Growth dossier
 porg evolve watch --roots ~/projects --interval 5               # always-on background GrowthDirector daemon
+
+# 4. Zero-dependency verifiable ERC adapters (ERC-8434 AID / ERC-8338 dual-hash skills / ERC-8419 KYA / ERC-8414+8471 receipts):
+porg people export rev_code --to erc8434 --out rev_code.erc8434.json
+porg people verify rev_code.erc8434.json
+porg --workspace ./fix-orm evolve receipt --task-id bounty-42 --out receipt.json
+porg evolve receipt --verify receipt.json
 ```
 
 ## Empirical Verification on Official `SWE-bench Verified` (Held-Out, Zero-Leakage)
