@@ -26,7 +26,7 @@ from .growth import GrowthDirector, record_outcome
 from .org_dsl import compile_org_source, parse_org_dsl
 from .org_synth import synthesize_org
 from .people import PeopleRegistry
-from .portable import pull_person
+from .portable import install_starter_pack, pull_person
 from .project import infer_template_for_goal
 from .providers import DryRunProvider, ProviderError, ProviderRegistry
 from .scheduler import TaskScheduler
@@ -304,12 +304,17 @@ def prepare_mission(
     dom = domain or inferred_dom
     target_dir = (dest or (Path.cwd() / slugify(idea_clean))).expanduser().resolve()
 
-    # Stage 1: Optional pull from external pool/bundles before synthesis
+    # Stage 1: Cold-start starter seeding (when pool is empty) + optional pull from external bundles
+    starters_seeded: list[str] = []
+    reg_stage1 = PeopleRegistry(target_dir if people_scope == "local" else None)
+    if not pull_sources and not reg_stage1.list_all(include_inactive=True):
+        seed_res = install_starter_pack(registry=reg_stage1, scope="global", force=False)
+        starters_seeded = list(seed_res.get("people_installed") or [])
+
     pulled: list[dict[str, Any]] = []
     if pull_sources:
-        reg_pull = PeopleRegistry(target_dir if people_scope == "local" else None)
         for src in pull_sources:
-            pulled.append(pull_person(src, registry=reg_pull, scope=people_scope, force=True))
+            pulled.append(pull_person(src, registry=reg_stage1, scope=people_scope, force=True))
 
     # Stage 2: Synthesize (or accept edited) org.py and compile into target_dir
     if org_py_source and org_py_source.strip():
@@ -357,6 +362,7 @@ def prepare_mission(
         "project_dir": str(target_dir),
         "domain": dom,
         "goal": idea_clean,
+        "starters_seeded": starters_seeded,
         "pulled_people": pulled,
         "org_py": synth["org_py"],
         "compiled": compiled,
@@ -1361,6 +1367,11 @@ def serve_mission_studio(
         raise ValueError(
             f"Refusing to bind mission studio to non-local host {host!r} without allow_non_local=True"
         )
+
+    # Cold-start: ensure a brand-new user sees 3 sanitized starter personas immediately in Stage 1
+    reg_studio = PeopleRegistry()
+    if not reg_studio.list_all(include_inactive=True):
+        install_starter_pack(registry=reg_studio, scope="global", force=False)
 
     csrf_token = secrets.token_hex(24)
     state_lock = threading.Lock()

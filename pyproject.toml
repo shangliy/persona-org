@@ -47,6 +47,10 @@ where = ["src"]
 persona_org = [
     "skills/*",
     "skills/**/*",
+    "starters/**/*",
+    "starters/people/*/*",
+    "starters/people/*/cards/*.md",
+    "starters/skills/*/*",
     "templates/**/*",
     "templates/**/**/*",
     "templates/**/**/**/*",

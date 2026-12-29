@@ -1225,3 +1225,66 @@ def pull_person(
     res["source"] = str(local_path)
     res["bundle_sha256"] = v["bundle_sha256"]
     return res
+
+
+STARTERS_DIR = Path(__file__).resolve().parent / "starters"
+
+
+def list_starter_people() -> list[str]:
+    """Return sorted person_ids bundled in the built-in public starter pack."""
+    p_root = STARTERS_DIR / "people"
+    if not p_root.is_dir():
+        return []
+    return sorted(
+        d.name for d in p_root.iterdir() if d.is_dir() and (d / "PERSON.yaml").is_file()
+    )
+
+
+def install_starter_pack(
+    *,
+    registry: PeopleRegistry | None = None,
+    scope: str = "global",
+    skills_dest_dir: Path | None = None,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Install the built-in sanitized Starter Pack (People + Skills) without overwriting existing People unless `force=True`."""
+    reg = registry or PeopleRegistry()
+    installed_people: list[str] = []
+    skipped_people: list[str] = []
+    installed_skills: list[str] = []
+    skipped_skills: list[str] = []
+    seen_inst_sk: set[str] = set()
+    seen_skip_sk: set[str] = set()
+
+    existing_ids = {str(p["person_id"]) for p in reg.list_all(include_inactive=True)}
+    for pid in list_starter_people():
+        if pid in existing_ids and not force:
+            skipped_people.append(pid)
+            continue
+        entries, _ = _pack_from_pool_dir(STARTERS_DIR, pid, allow_skill_scripts=False)
+        res = _install_bundle_entries(
+            entries,
+            registry=reg,
+            scope=scope,
+            skills_dest_dir=skills_dest_dir,
+            force=force,
+        )
+        installed_people.append(pid)
+        for sk in res.get("skills_installed") or []:
+            if sk not in seen_inst_sk:
+                seen_inst_sk.add(sk)
+                installed_skills.append(sk)
+        for sk in res.get("skills_skipped_existing") or []:
+            if sk not in seen_skip_sk and sk not in seen_inst_sk:
+                seen_skip_sk.add(sk)
+                skipped_skills.append(sk)
+
+    return {
+        "status": "installed" if installed_people else "up_to_date",
+        "scope": scope,
+        "people_installed": installed_people,
+        "people_skipped": skipped_people,
+        "skills_installed": installed_skills,
+        "skills_skipped": skipped_skills,
+    }
+

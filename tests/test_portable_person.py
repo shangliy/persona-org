@@ -397,3 +397,56 @@ def test_privacy_firewall_blocks_skill_trait_and_denylist_terms_via_env_and_cli(
     assert cli_main(["people", "pack", "auditor_pub", "--out", str(tmp_path / "cli_ok.person.tar.gz"), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "packed"
 
+
+def test_starter_pack_install_cli_and_cold_start_autoseed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from persona_org import install_starter_pack, list_starter_people, prepare_mission
+
+    assert sorted(list_starter_people()) == ["eng_dev", "prof_paper", "rev_code"]
+
+    # 1. Explicit install + idempotent re-run does not overwrite customized person
+    home1 = tmp_path / "home1"
+    monkeypatch.setenv("PERSONA_ORG_HOME", str(home1))
+    assert cli_main(["people", "init-starters", "--json"]) == 0
+    res1 = json.loads(capsys.readouterr().out)
+    assert res1["status"] == "installed"
+    assert sorted(res1["people_installed"]) == ["eng_dev", "prof_paper", "rev_code"]
+    assert sorted(res1["skills_installed"]) == ["cold-diff-audit", "paper-blind-audit"]
+
+    # Re-running skips existing people cleanly
+    res2 = install_starter_pack()
+    assert res2["status"] == "up_to_date"
+    assert res2["people_installed"] == []
+    assert sorted(res2["people_skipped"]) == ["eng_dev", "prof_paper", "rev_code"]
+
+    # Every starter person passes public privacy firewall pack + verify + export
+    reg1 = PeopleRegistry()
+    for pid in res1["people_installed"]:
+        rt = reg1.require(pid)
+        arc = tmp_path / f"{pid}.person.tar.gz"
+        pack_person(rt, arc, public=True)
+        v = verify_person_bundle(arc)
+        assert v["ok"], f"{pid} verify failed: {v['errors']}"
+        exp = export_person(rt, target="claude", public=True)
+        assert exp["status"] == "exported"
+
+    # 2. Brand-new empty PERSONA_ORG_HOME auto-seeds starters during prepare_mission (`porg up`)
+    home2 = tmp_path / "home2"
+    monkeypatch.setenv("PERSONA_ORG_HOME", str(home2))
+    proj_dir = tmp_path / "cold_start_proj"
+    mres = prepare_mission(
+        "Fix off-by-one pagination bug in API",
+        dest=proj_dir,
+        domain="coding-software",
+        has_dry_run=True,
+    )
+    assert mres["status"] == "VERIFIED"
+    assert sorted(mres["starters_seeded"]) == ["eng_dev", "prof_paper", "rev_code"]
+    all_ids = {p["person_id"] for p in PeopleRegistry().list_all()}
+    assert {"eng_dev", "prof_paper", "rev_code"}.issubset(all_ids)
+    assert "'eng_dev'" in mres["org_py"] and "'rev_code'" in mres["org_py"]
+
+

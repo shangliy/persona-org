@@ -1,20 +1,33 @@
 # `persona-org` (`porg`)
 
-Turn a single idea into a self-running multi-persona organization (**Research/Paper**, **Software Dev**, **GTM/Brand**, **Content Creation**, **RSI/Benchmarks**) with **acceptance-criteria confirmation, strict blind-critic isolation, hard budget caps, and a live Kanban status board** — usable inside **Claude Code, Antigravity, Codex, Cursor, or any terminal**.
+**Stop AI reviewers from rubber-stamping their own code.**
 
-## 1-Minute Zero-Friction Workflow (Claude Code / Antigravity / Codex)
+When multi-agent prompts share a chat thread, critics rubber-stamp broken diffs (**71.4% sycophancy rate** in our held-out SWE-bench Verified audit). `persona-org` compiles a ~25-line Python org (`org.py`) into **physically isolated blind critics, deterministic execution `Gate(...)` checks, hard USD budget caps, and a background `GrowthDirector`** that evolves your People and Skills from real-world outcomes — usable inside **Claude Code, Cursor, Codex, Antigravity, or any terminal**.
 
-### Step 1: Copy ONE command to install & register the Agent Skill
+---
+
+## Try It in 10 Seconds (Zero Install)
+
+Want to feel the difference before installing a CLI? Drop our sanitized starter **Blind Code Reviewer** (`rev_code`, read-only tools, evidence-anchored P0 blockers) straight into your existing coding agent:
+
+- **Claude Code**: copy [`tryouts/claude/rev_code.md`](tryouts/claude/rev_code.md) → `.claude/agents/rev_code.md`
+- **Cursor**: copy [`tryouts/cursor/rev_code.mdc`](tryouts/cursor/rev_code.mdc) → `.cursor/rules/rev_code.mdc`
+- **Antigravity / Codex / Any Skill Host**: copy [`tryouts/skills/rev_code-SKILL.md`](tryouts/skills/rev_code-SKILL.md) (or Academic Blind Referee [`tryouts/skills/prof_paper-SKILL.md`](tryouts/skills/prof_paper-SKILL.md))
+
+See [`tryouts/README.md`](tryouts/README.md) for 1-line `curl` install commands.
+
+---
+
+## Full Multi-Agent Team in 60 Seconds (`porg up`)
+
+### Step 1: Install `porg` & register the Agent Skill
 ```bash
 uv tool install git+https://github.com/shangliy/persona-org.git && porg mcp --setup-all-hosts
 ```
-*(Or with pip: `pip install git+https://github.com/shangliy/persona-org.git && porg mcp --setup-all-hosts`)*
+*(Or with pip: `pip install git+https://github.com/shangliy/persona-org.git && porg mcp --setup-all-hosts` — once published to PyPI: `uvx persona-org up` / `pip install persona-org`)*
 
-This installs `porg` / `persona-org` globally and registers `SKILL.md` for **Antigravity (`~/.agents/skills/`)**, **Claude Code (`~/.claude/skills/`)**, and **Codex (`~/.codex/skills/`)** in one shot.
-
-### Step 2: One-Command Launch (`porg up`) or Primary Commands (`porg --help`)
-
-Start the full **4-stage Mission Studio & Live Dashboard** (**Build Team → Goal & Blueprint `org.py` → Verify → Autonomous Run + Live Kanban UI**) in a single command:
+### Step 2: Launch the 4-Stage Mission Studio & Live Dashboard
+On first run with an empty pool, `porg up` **automatically seeds 3 sanitized starter People** (`rev_code`, `eng_dev`, `prof_paper`) + 2 pure-Markdown Skills (`cold-diff-audit`, `paper-blind-audit`) so you start with a working team immediately (or run `porg people init-starters` anytime):
 
 ```bash
 porg up                                        # interactive 4-step Web Mission Studio + Live Dashboard
@@ -30,20 +43,15 @@ porg up "Audit FastAPI auth" --pull github:<owner>/<pool>/rev_code --web
 | **`porg new`** | Create / synthesize / compile / decompile a project (`org.py` → `PROJECT.yaml` + `TEAM.yaml`) | `porg new "Fix Django ORM bug" --synth` · `porg new --from org.py` · `porg new --decompile` |
 | **`porg run`** | Run an organization loop, a single persona turn, or a native deterministic **`Gate`** | `porg run --loop --rounds 2` · `porg run --gate verify_gate` |
 | **`porg status`** | Inspect Kanban board (`--web` / `--watch`), deterministic next action (`--next`), HITL `--inbox`/`--approve`, or `--doctor` | `porg status --web` · `porg status --next --json` · `porg status --approve --all` |
-| **`porg people`** | Manage reusable People, FTS5 memory, Skills (`equip`/`graduate`), and portable bundles (`pack`/`verify`/`export`/`pull`) | `porg people pull github:...` · `porg people export rev_code --to claude` |
-| **`porg evolve`** | Trace-driven organization evolution: diagnose execution bottlenecks, AST-verify `org.py` mutations, archive Pareto frontier | `porg evolve diagnose` · `porg evolve mutate --apply` · `porg evolve frontier` |
+| **`porg people`** | Manage reusable People, starter pack (`init-starters`), FTS5 memory, Skills, and privacy-verified bundles (`pack`/`verify`/`export`/`pull`) | `porg people init-starters` · `porg people export rev_code --to claude` |
+| **`porg evolve`** | Trace-driven evolution + always-on background `GrowthDirector` (`outcome`/`reflect`/`growth`/`watch`) | `porg evolve diagnose` · `porg evolve outcome ...` · `porg evolve watch` |
 | **`porg mcp`** | Run stdio JSON-RPC 2.0 MCP server or install agent skills across coding-agent hosts | `porg mcp` · `porg mcp --setup-all-hosts` |
 
-Or simply tell your coding agent (**Claude Code / Antigravity / Codex**) after chatting a few rounds to shape your idea:
+Or simply tell your coding agent (**Claude Code / Antigravity / Codex**) after chatting a few rounds:
 > *"Use `persona-org` to start this idea: write a paper on ..."*
 
-Your coding agent will automatically:
-1. Run `porg new "<idea>" --synth` (or `porg start "<idea>" --auto-staff`) to scaffold `org.py`, `PROJECT.yaml`, starter artifacts, and `BOARD.md`.
-2. **Confirm Acceptance Criteria** with you first (one-click in chat).
-3. **Auto-launch all persona agents** (`reviewer` / `professor` / `phd_student` or `blind_reviewer` / `architect` / `engineer`) with zero manual setup, pausing only at HITL approval gates.
-
-### Step 3: Watch live progress on the Kanban Board
-Every step automatically refreshes `BOARD.md` in your project directory, and you can open the live **Looseleaf Paper-and-Ink Web Kanban UI** or terminal watcher anytime:
+### Step 3: Watch Live Progress & Approve HITL Gates
+Every step refreshes `BOARD.md` automatically, and you can open the local **Looseleaf Web Kanban UI** anytime:
 ```bash
 porg status --web     # Local live Kanban at http://127.0.0.1:8765 (auto-refreshes + 1-click HITL Approve)
 porg status --watch   # Live terminal status dashboard
@@ -136,7 +144,7 @@ Project  (Goal & Budget)   -> Criteria confirmation, hard USD/token caps, live K
 # Instantiate concrete individuals from Persona classes (stored globally in ~/.persona-org/people/ by default, or --scope local)
 porg people create prof_zhang --persona professor --name "Prof. Zhang" \
   --provider openai --trait "Prioritize zero-GPU falsifiable audits before new training runs." \
-  --mount ~/Documents/SecondBrain/kb/cards
+  --mount ~/notes/kb/cards
 porg people create rev_strict --persona reviewer --name "Reviewer Strict" --provider anthropic
 
 # Assign concrete people to the current PROJECT.yaml (shown live on BOARD.md & porg board --web)
