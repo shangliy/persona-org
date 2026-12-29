@@ -40,6 +40,13 @@ from .dx import (
     start_project,
 )
 from .gate import GateExecutionError, GateSpec, record_gate_decision, run_gate
+from .growth import (
+    GrowthDaemon,
+    GrowthDirector,
+    default_growth_dir,
+    read_outcomes,
+    record_outcome,
+)
 from .mcp_server import PersonaMCPServer
 from .memory import MemoryManager
 from .mission import (
@@ -167,6 +174,8 @@ __all__ = [
     "GateExecutionError",
     "GateSpec",
     "GraderTamperError",
+    "GrowthDaemon",
+    "GrowthDirector",
     "HeldOutFirewall",
     "HeldOutLeakageError",
     "LiteLLMProvider",
@@ -216,6 +225,7 @@ __all__ = [
     "create_split_manifest",
     "decompile_project_to_org_py",
     "default_global_people_dir",
+    "default_growth_dir",
     "default_org_archive_dir",
     "default_org_skills_dir",
     "describe_templates",
@@ -248,7 +258,9 @@ __all__ = [
     "prepare_mission",
     "pull_person",
     "quick_new_project",
+    "read_outcomes",
     "record_gate_decision",
+    "record_outcome",
     "render_board_html",
     "render_board_markdown",
     "render_board_terminal",

@@ -1069,6 +1069,33 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
             lines.append(f"  Dashboard: {payload['dashboard_url']}")
         return "\n".join(lines)
 
+    if kind == "evolve-outcome":
+        return (
+            f"Recorded objective outcome `{payload['outcome_id']}` [{payload['result'].upper()}] (source={payload['source']})\n"
+            f"  Summary: {payload['summary']}"
+        )
+
+    if kind == "evolve-reflect":
+        props = payload.get("new_proposals") or []
+        lines = [
+            f"GrowthDirector Reflect `{payload.get('project_id')}` [{payload.get('status')}]",
+            f"  New proposals: {len(props)} | Card feedback applied: {len(payload.get('card_feedback_applied') or [])}",
+        ]
+        if payload.get("reason"):
+            lines.append(f"  Note: {payload['reason']}")
+        for p in props:
+            lines.append(f"    * [{p['proposal_id']}] {p['kind']} -> `{p['target_id']}`: {p['evidence']}")
+        return "\n".join(lines)
+
+    if kind == "evolve-growth":
+        if payload.get("markdown"):
+            return str(payload["markdown"]).rstrip("\n")
+        props = payload.get("proposals") or []
+        lines = [f"Global Growth Proposals ({len(props)}):"]
+        for p in props:
+            lines.append(f"  - [{p['status'].upper():<8}] {p['proposal_id']} | {p['kind']} -> `{p['target_id']}` | {p['evidence']}")
+        return "\n".join(lines)
+
     if kind == "compile":
         lines = [
             f"Compiled org.py -> `{payload['project_id']}` ({payload['team']})",

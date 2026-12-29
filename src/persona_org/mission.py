@@ -22,6 +22,7 @@ import yaml
 
 from .board import collect_board_data, write_board_markdown
 from .dx import approve_inbox_items, pick_primary_route, run_doctor, slugify
+from .growth import GrowthDirector, record_outcome
 from .org_dsl import compile_org_source, parse_org_dsl
 from .org_synth import synthesize_org
 from .people import PeopleRegistry
@@ -499,6 +500,13 @@ class MissionRunner:
                     }
                 )
             self._log("finish", f"Loop ended with status={final_status}.")
+            try:
+                ref = GrowthDirector().reflect(root)
+                n_prop = len(ref.get("new_proposals") or [])
+                if n_prop:
+                    self._log("growth", f"GrowthDirector generated {n_prop} new growth proposal(s) ({ref['status']}).")
+            except Exception:
+                pass
             return res
         except ProviderError as exc:
             write_board_markdown(sched)
@@ -830,6 +838,44 @@ def render_mission_studio_html(*, csrf_token: str) -> str:
       </div>
     </div>
 
+    <div class="panel" style="margin-bottom:16px; border-color:var(--ok);">
+      <div class="between">
+        <div>
+          <h2 style="margin:0; color:var(--ok);">Global Growth Director · Background Meta-Coach</h2>
+          <div class="muted" id="growth-stats-text">0 upgrades applied · 0 disconfirmed predictions · 0 pending</div>
+        </div>
+        <div class="row">
+          <button class="btn" id="btn-growth-reflect">Reflect Now</button>
+          <button class="btn ok" id="btn-growth-approve-all">Approve All Growth</button>
+        </div>
+      </div>
+      <div class="grid-2" style="margin-top:12px;">
+        <div class="card">
+          <div class="mono" style="font-size:12px; color:var(--accent-2); margin-bottom:6px;">LOG REAL-WORLD OUTCOME (PREDICTION VS REALITY)</div>
+          <div class="grid-2" style="gap:8px;">
+            <div>
+              <label>Result</label>
+              <select id="out-result">
+                <option value="pass">pass (verified win)</option>
+                <option value="fail">fail (missed defect / rejected)</option>
+                <option value="partial">partial (mixed feedback)</option>
+              </select>
+            </div>
+            <div><label>Source</label><input id="out-source" value="pr-review" /></div>
+          </div>
+          <label>Outcome Summary</label><input id="out-summary" placeholder="e.g. Production caught race condition in token refresh" />
+          <label>Missed Issue / False Positive (optional)</label><input id="out-missed" placeholder="e.g. Missing lock around refresh token swap" />
+          <div class="row" style="margin-top:10px;">
+            <button class="btn primary" id="btn-log-outcome">Log Outcome &amp; Reflect</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="mono" style="font-size:12px; color:var(--accent); margin-bottom:6px;">PENDING GROWTH PROPOSALS (PERSON / SKILL / ORG)</div>
+          <div id="growth-proposals" style="display:grid; gap:8px; max-height:240px; overflow-y:auto;"></div>
+        </div>
+      </div>
+    </div>
+
     <div class="panel">
       <h2>Kanban Decision Flow</h2>
       <div id="live-kanban" class="grid-3"></div>
@@ -1066,6 +1112,41 @@ function renderState() {{
       `<div>[${{esc(e.at.slice(11, 19))}}] <span style="color:var(--accent)">${{esc(e.kind)}}</span>: ${{esc(e.message)}}</div>`
     ).join('');
   }}
+
+  const g = STATE.growth;
+  if (g) {{
+    document.getElementById('growth-stats-text').textContent =
+      `${{g.approved_count || 0}} upgrades applied · ${{g.disconfirmed_predictions_count || 0}} disconfirmed predictions · ${{g.pending_count || 0}} pending`;
+    const props = g.pending_proposals || [];
+    document.getElementById('growth-proposals').innerHTML = props.map(pr => `
+      <div style="padding:8px; border-radius:8px; background:var(--inset); border:1px solid var(--border); font-size:12px;">
+        <div class="between">
+          <strong class="mono" style="color:var(--ok);">${{esc(pr.kind)}} → ${{esc(pr.target_id)}}</strong>
+          <div class="row">
+            <button class="btn ok" style="padding:4px 8px;" data-growth-approve="${{esc(pr.proposal_id)}}">Approve</button>
+            <button class="btn danger" style="padding:4px 8px;" data-growth-reject="${{esc(pr.proposal_id)}}">Reject</button>
+          </div>
+        </div>
+        <div class="muted" style="margin-top:4px;">${{esc(pr.evidence)}}</div>
+        ${{pr.payload && pr.payload.evict_card_id ? `<div class="muted mono" style="color:var(--warn);">Prunes old card: ${{esc(pr.payload.evict_card_id)}}</div>` : ''}}
+      </div>
+    `).join('') || '<div class="muted">No pending proposals. Log an objective outcome or complete a gated run to evolve People &amp; Skills.</div>';
+
+    document.querySelectorAll('[data-growth-approve]').forEach(btn => btn.addEventListener('click', async () => {{
+      try {{
+        await apiPost('/api/growth/resolve', {{ proposal_id: btn.dataset.growthApprove, action: 'approve' }});
+        showToast('Applied growth upgrade ' + btn.dataset.growthApprove);
+        await refreshState();
+      }} catch (e) {{ showToast('Approve failed: ' + e.message); }}
+    }}));
+    document.querySelectorAll('[data-growth-reject]').forEach(btn => btn.addEventListener('click', async () => {{
+      try {{
+        await apiPost('/api/growth/resolve', {{ proposal_id: btn.dataset.growthReject, action: 'reject' }});
+        showToast('Rejected ' + btn.dataset.growthReject);
+        await refreshState();
+      }} catch (e) {{ showToast('Reject failed: ' + e.message); }}
+    }}));
+  }}
 }}
 
 async function refreshState() {{
@@ -1208,6 +1289,41 @@ document.getElementById('btn-approve-all').addEventListener('click', async () =>
   }} catch (e) {{ showToast('Approve failed: ' + e.message); }}
 }});
 
+document.getElementById('btn-log-outcome').addEventListener('click', async () => {{
+  const summary = document.getElementById('out-summary').value.trim();
+  if (!summary) return showToast('Enter an objective outcome summary.');
+  const missed = document.getElementById('out-missed').value.trim();
+  try {{
+    const res = await apiPost('/api/outcome', {{
+      result: document.getElementById('out-result').value,
+      source: document.getElementById('out-source').value.trim() || 'operator',
+      summary: summary,
+      missed_issues: missed ? [missed] : [],
+    }});
+    document.getElementById('out-summary').value = '';
+    document.getElementById('out-missed').value = '';
+    const n = (res.reflection && res.reflection.new_proposals && res.reflection.new_proposals.length) || 0;
+    showToast(`Outcome logged · GrowthDirector generated ${{n}} proposal(s)`);
+    await refreshState();
+  }} catch (e) {{ showToast('Outcome failed: ' + e.message); }}
+}});
+
+document.getElementById('btn-growth-reflect').addEventListener('click', async () => {{
+  try {{
+    const res = await apiPost('/api/growth/reflect', {{ force: true }});
+    showToast(`Reflect [${{res.status}}]: ${{(res.new_proposals || []).length}} new proposal(s)`);
+    await refreshState();
+  }} catch (e) {{ showToast('Reflect failed: ' + e.message); }}
+}});
+
+document.getElementById('btn-growth-approve-all').addEventListener('click', async () => {{
+  try {{
+    const res = await apiPost('/api/growth/resolve', {{ approve_all: true, action: 'approve' }});
+    showToast(`Applied ${{res.applied_count || 0}} growth upgrade(s) to People/Skills!`);
+    await refreshState();
+  }} catch (e) {{ showToast('Approve all failed: ' + e.message); }}
+}});
+
 (async () => {{
   await refreshState();
   if (STATE && STATE.stage) setStep(STATE.stage);
@@ -1309,6 +1425,11 @@ def serve_mission_studio(
                 board_data = collect_board_data(sched)
             except Exception:
                 board_data = None
+        growth_data = None
+        try:
+            growth_data = GrowthDirector().growth_report()
+        except Exception:
+            growth_data = None
         with state_lock:
             return {
                 "stage": studio_ctx["stage"],
@@ -1319,6 +1440,7 @@ def serve_mission_studio(
                 "verification": studio_ctx["verification"],
                 "runner": mission_runner.snapshot(),
                 "board": board_data,
+                "growth": growth_data,
             }
 
     class StudioHandler(BaseHTTPRequestHandler):
@@ -1548,8 +1670,55 @@ def serve_mission_studio(
                         note=str(body.get("note") or "Approved via porg up Mission Studio"),
                     )
                     write_board_markdown(sched)
+                    try:
+                        GrowthDirector().reflect(ws)
+                    except Exception:
+                        pass
                     if body.get("resume") and not mission_runner.snapshot()["is_running"]:
                         mission_runner.start_background(ws, rounds=int(studio_ctx["draft"].get("max_rounds") or 2))
+                    self._send(200, json.dumps(res, ensure_ascii=False).encode("utf-8"), "application/json")
+                    return
+
+                if self.path == "/api/outcome":
+                    ws = _current_ws()
+                    if ws is None:
+                        raise ValueError("No active workspace")
+                    out_rec = record_outcome(
+                        ws,
+                        result=str(body.get("result") or "pass"),
+                        summary=str(body.get("summary") or "").strip(),
+                        source=str(body.get("source") or "operator"),
+                        missed_issues=list(body.get("missed_issues") or []),
+                        false_positives=list(body.get("false_positives") or []),
+                        tags=list(body.get("tags") or []),
+                    )
+                    ref = GrowthDirector().reflect(ws, force=True)
+                    self._send(
+                        200,
+                        json.dumps({"outcome": out_rec, "reflection": ref}, ensure_ascii=False).encode("utf-8"),
+                        "application/json",
+                    )
+                    return
+
+                if self.path == "/api/growth/reflect":
+                    ws = _current_ws()
+                    if ws is None:
+                        raise ValueError("No active workspace")
+                    ref = GrowthDirector().reflect(ws, force=bool(body.get("force", True)))
+                    self._send(200, json.dumps(ref, ensure_ascii=False).encode("utf-8"), "application/json")
+                    return
+
+                if self.path == "/api/growth/resolve":
+                    gd = GrowthDirector()
+                    action = str(body.get("action") or "approve").strip().lower()
+                    note = str(body.get("note") or "Resolved via Mission Studio")
+                    if body.get("approve_all"):
+                        res = gd.approve_all_pending(note=note)
+                    else:
+                        pid = str(body.get("proposal_id") or "").strip()
+                        if not pid:
+                            raise ValueError("Specify `proposal_id` or `approve_all: true`")
+                        res = gd.reject_proposal(pid, note=note) if action == "reject" else gd.apply_proposal(pid, note=note)
                     self._send(200, json.dumps(res, ensure_ascii=False).encode("utf-8"), "application/json")
                     return
 
