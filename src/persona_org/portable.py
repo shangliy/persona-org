@@ -46,7 +46,7 @@ from .skills_engine import SkillDoc, default_org_skills_dir, discover_skills
 from .spec import canonical_sha256, check_answer_guard
 
 BUNDLE_SCHEMA_VERSION = "persona-org/person-bundle/v1"
-EXPORT_TARGETS = ("prompt", "skill", "claude", "cursor", "a2a")
+EXPORT_TARGETS = ("prompt", "skill", "claude", "cursor", "a2a", "erc8434")
 MAX_REMOTE_BUNDLE_BYTES = 10 * 1024 * 1024  # 10 MiB hard cap
 
 _FORBIDDEN_SKILL_EXTS = frozenset({".sh", ".py", ".js", ".cjs", ".mjs", ".exe", ".bin", ".so", ".dylib"})
@@ -783,6 +783,18 @@ def export_person(
     tgt = str(target or "").strip().lower()
     if tgt not in EXPORT_TARGETS:
         raise ValueError(f"Unsupported export target {target!r} (expected one of {', '.join(EXPORT_TARGETS)})")
+    if tgt == "erc8434":
+        from .erc import export_erc8434_aid
+
+        return export_erc8434_aid(
+            rt,
+            public=public,
+            workspace_root=workspace_root,
+            extra_skill_dirs=extra_skill_dirs,
+            endpoint_url=endpoint_url,
+            denylist=denylist,
+            denylist_path=denylist_path,
+        )
 
     denylist_terms = (
         load_privacy_denylist(denylist=denylist, denylist_path=denylist_path) if public else []

@@ -39,6 +39,14 @@ from .dx import (
     scaffold_starter_artifacts,
     start_project,
 )
+from .erc import (
+    ERC_AID_SCHEMA_VERSION,
+    ERC_RECEIPT_SCHEMA_VERSION,
+    build_erc8414_task_receipt,
+    export_erc8434_aid,
+    verify_erc8414_task_receipt,
+    verify_erc8434_aid,
+)
 from .gate import GateExecutionError, GateSpec, record_gate_decision, run_gate
 from .growth import (
     GrowthDaemon,
@@ -172,6 +180,8 @@ __all__ = [
     "DEFAULT_SLOT_DEFINITIONS",
     "DOMAIN_BLUEPRINTS",
     "DryRunProvider",
+    "ERC_AID_SCHEMA_VERSION",
+    "ERC_RECEIPT_SCHEMA_VERSION",
     "EXPORT_TARGETS",
     "GeminiProvider",
     "GoalNotConfirmedError",
@@ -216,6 +226,7 @@ __all__ = [
     "__version__",
     "approve_inbox_items",
     "audit_harness_diff",
+    "build_erc8414_task_receipt",
     "build_goal_prompt",
     "build_person_bundle_files",
     "check_answer_guard",
@@ -239,6 +250,7 @@ __all__ = [
     "discover_teams",
     "estimate_tokens",
     "evolve_org_py",
+    "export_erc8434_aid",
     "export_person",
     "find_workspace_root",
     "generate_project_yaml",
@@ -288,6 +300,8 @@ __all__ = [
     "start_project",
     "synthesize_org",
     "validate_organization",
+    "verify_erc8414_task_receipt",
+    "verify_erc8434_aid",
     "verify_mission",
     "verify_person_bundle",
     "verify_split_manifest",

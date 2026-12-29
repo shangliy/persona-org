@@ -31,6 +31,11 @@ from .dx import (
     run_doctor,
     start_project,
 )
+from .erc import (
+    build_erc8414_task_receipt,
+    verify_erc8414_task_receipt,
+    verify_erc8434_aid,
+)
 from .growth import GrowthDaemon, GrowthDirector, record_outcome
 from .mcp_server import PersonaMCPServer
 from .mission import MissionRunner, prepare_mission, serve_mission_studio
@@ -426,6 +431,16 @@ def build_parser() -> argparse.ArgumentParser:
     evo_w.add_argument("--interval", type=float, default=5.0, help="Polling interval in seconds")
     evo_w.add_argument("--once", action="store_true", help="Run a single sweep and exit")
     evo_w.add_argument("--auto-approve", action="store_true", help="Automatically apply new growth proposals")
+    evo_rcpt = evo_sub.add_parser(
+        "receipt",
+        help="Generate or verify an offline ERC-8414 / ERC-8471 Task Completion & Dispute Evidence Receipt",
+    )
+    evo_rcpt.add_argument("--task-id", default="", help="Optional external task/bounty identifier")
+    evo_rcpt.add_argument("--reward", default="", help="Optional reward hint (e.g. '50 USDC')")
+    evo_rcpt.add_argument("--out", type=Path, default=None, help="Write receipt JSON to file")
+    evo_rcpt.add_argument("--denylist", type=Path, default=None, help="Optional privacy denylist file")
+    evo_rcpt.add_argument("--include-private", action="store_true", help="Disable public privacy firewall scan")
+    evo_rcpt.add_argument("--verify", dest="verify_path", type=Path, default=None, help="Verify an existing receipt JSON offline")
 
     # 6. `porg mcp`: MCP server + coding-agent host setup
     p_mcp = sub.add_parser("mcp", help="Run zero-dep JSON-RPC 2.0 MCP stdio server (or `--setup-all-hosts` to install Agent Skills)")
@@ -981,7 +996,26 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 daemon.serve_forever()
                 return 0
+            if sub_act == "receipt" and getattr(args, "verify_path", None) is not None:
+                res = verify_erc8414_task_receipt(args.verify_path)
+                return _emit(res, code=0 if res["ok"] else 1, as_json=args.as_json)
             ws_o, wd_o = resolve_workspace_and_workdir(args.workspace, None)
+            if sub_act == "receipt":
+                target_ws = ws_o if (ws_o / "PROJECT.yaml").is_file() else wd_o
+                res = build_erc8414_task_receipt(
+                    target_ws,
+                    task_id=args.task_id,
+                    reward_hint=args.reward,
+                    public=not args.include_private,
+                    denylist_path=args.denylist,
+                )
+                if args.out is not None:
+                    out_file = args.out.expanduser().resolve()
+                    out_file.parent.mkdir(parents=True, exist_ok=True)
+                    out_file.write_text(res["content"], encoding="utf-8")
+                    res = {k: v for k, v in res.items() if k != "content"}
+                    res["out_path"] = str(out_file)
+                return _emit(res, as_json=args.as_json)
             if sub_act == "outcome":
                 res = record_outcome(
                     ws_o if (ws_o / "teams").is_dir() else wd_o,
@@ -1233,6 +1267,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return _emit(res, pretty_kind="people-pack", as_json=args.as_json)
             if args.ppl_action == "verify":
+                if args.bundle_path.is_file() and args.bundle_path.suffix.lower() == ".json":
+                    res = verify_erc8434_aid(args.bundle_path)
+                    return _emit(res, code=0 if res["ok"] else 1, as_json=args.as_json)
                 res = verify_person_bundle(
                     args.bundle_path,
                     allow_skill_scripts=args.allow_skill_scripts,
