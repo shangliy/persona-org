@@ -579,7 +579,7 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
                 "command": (
                     f"porg --workspace {sched.workspace_root} go --rounds 1"
                     if "confirm_goal" in sched.team.task_routes
-                    else f"porg --workspace {sched.workspace_root} start \"{sched.project.spec.goal['statement']}\" --dir {sched.workspace_root} --yes"
+                    else f"porg --workspace {sched.workspace_root} project activate --yes"
                 ),
             }
         if gstatus == "confirmed":
@@ -1124,6 +1124,9 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
         for tgt in payload.get("skipped") or []:
             lines.append(f"  Up-to-date [{tgt}]: {(payload.get('paths') or {}).get(tgt)} (pass --force to overwrite)")
         return "\n".join(lines)
+
+    if kind == "schema":
+        return str(payload.get("markdown") or "").rstrip("\n")
 
     if kind == "evolve-growth":
         if payload.get("markdown"):

@@ -1,5 +1,11 @@
 """persona-org: Declarative multi-agent persona organization with isolated blackboards, HITL gates, and multi-provider adapters."""
 
+from .ablation import (
+    audit_prose_bloat,
+    blind_ablation_candidates,
+    evaluate_blinded_ablation,
+    strip_identifying_metadata,
+)
 from .billing import (
     DEFAULT_PRICING_PER_1M,
     TokenUsage,
@@ -47,7 +53,13 @@ from .erc import (
     verify_erc8414_task_receipt,
     verify_erc8434_aid,
 )
-from .gate import GateExecutionError, GateSpec, record_gate_decision, run_gate
+from .gate import (
+    GateExecutionError,
+    GateSpec,
+    record_gate_decision,
+    run_gate,
+    verify_execution_proven_findings,
+)
 from .growth import (
     GrowthDaemon,
     GrowthDirector,
@@ -129,6 +141,13 @@ from .providers import (
     ProviderRegistry,
     SubagentBridgeProvider,
 )
+from .replay import (
+    build_workspace_replay_scenario,
+    export_replay_html,
+    list_replay_scenarios,
+    render_replay_html,
+    serve_replay_studio,
+)
 from .rsi_archive import (
     GraderTamperError,
     HeldOutFirewall,
@@ -139,6 +158,7 @@ from .rsi_archive import (
     verify_split_manifest,
 )
 from .scheduler import TaskScheduler
+from .schema_doc import SCHEMA_TARGETS, list_schema_targets, render_schema_doc
 from .sdk import PersonaOrg
 from .skills_engine import (
     SkillDoc,
@@ -218,6 +238,7 @@ __all__ = [
     "ProviderError",
     "ProviderRegistry",
     "SAFE_AUTO_APPLY_KINDS",
+    "SCHEMA_TARGETS",
     "SkillDoc",
     "SlotDefinition",
     "SlotVerifierRegistry",
@@ -229,9 +250,12 @@ __all__ = [
     "__version__",
     "approve_inbox_items",
     "audit_harness_diff",
+    "audit_prose_bloat",
+    "blind_ablation_candidates",
     "build_erc8414_task_receipt",
     "build_goal_prompt",
     "build_person_bundle_files",
+    "build_workspace_replay_scenario",
     "check_answer_guard",
     "collect_board_data",
     "collect_inbox",
@@ -252,9 +276,11 @@ __all__ = [
     "discover_skills",
     "discover_teams",
     "estimate_tokens",
+    "evaluate_blinded_ablation",
     "evolve_org_py",
     "export_erc8434_aid",
     "export_person",
+    "export_replay_html",
     "find_workspace_root",
     "generate_project_yaml",
     "graduate_cards_to_skill",
@@ -263,6 +289,8 @@ __all__ = [
     "install_evolution_hooks",
     "install_starter_pack",
     "lint_prose_anti_slop",
+    "list_replay_scenarios",
+    "list_schema_targets",
     "list_starter_people",
     "list_templates",
     "load_memory_file",
@@ -289,6 +317,8 @@ __all__ = [
     "render_board_markdown",
     "render_board_terminal",
     "render_mission_studio_html",
+    "render_replay_html",
+    "render_schema_doc",
     "resolve_effective_skills",
     "resolve_pricing_with_status",
     "run_doctor",
@@ -301,11 +331,14 @@ __all__ = [
     "select_skills_progressive",
     "serve_board_web",
     "serve_mission_studio",
+    "serve_replay_studio",
     "start_project",
+    "strip_identifying_metadata",
     "synthesize_org",
     "validate_organization",
     "verify_erc8414_task_receipt",
     "verify_erc8434_aid",
+    "verify_execution_proven_findings",
     "verify_mission",
     "verify_person_bundle",
     "verify_split_manifest",

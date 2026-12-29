@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
+from .ablation import audit_prose_bloat, evaluate_blinded_ablation
 from .board import (
     collect_board_data,
     render_board_html,
@@ -36,6 +37,7 @@ from .erc import (
     verify_erc8414_task_receipt,
     verify_erc8434_aid,
 )
+from .gate import verify_execution_proven_findings
 from .growth import GrowthDaemon, GrowthDirector, install_evolution_hooks, record_outcome
 from .mcp_server import PersonaMCPServer
 from .mission import MissionRunner, prepare_mission, serve_mission_studio
@@ -52,10 +54,27 @@ from .portable import (
 )
 from .project import ProjectRuntime, load_project
 from .providers import DryRunProvider, ProviderRegistry
+from .replay import export_replay_html, serve_replay_studio
 from .scheduler import TaskScheduler
+from .schema_doc import SCHEMA_TARGETS, render_schema_doc
 from .skills_engine import default_org_skills_dir, discover_skills
-from .spec import validate_organization
+from .spec import MAX_PERSONA_BODY_BYTES, validate_organization
 from .templates import describe_templates, list_templates, scaffold_project, scaffold_workspace
+
+
+def _load_strict_json(path: Path) -> Any:
+    """Parse JSON file while rejecting non-finite NaN/Infinity constants."""
+    def _reject_nonfinite(tok: str) -> Any:
+        raise ValueError(f"Non-finite JSON constant disallowed: {tok!r}")
+
+    return json.loads(path.read_text(encoding="utf-8"), parse_constant=_reject_nonfinite)
+
+
+def _usage_error(msg: str, *, as_json: bool) -> int:
+    if as_json:
+        return _emit({"error": msg, "type": "UsageError"}, code=2)
+    print(f"Error: {msg}", file=sys.stderr)
+    return 2
 
 
 def _emit(payload: dict[str, Any], code: int = 0, *, pretty_kind: str | None = None, as_json: bool = True) -> int:
@@ -164,7 +183,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="action",
         required=True,
         title="commands",
-        metavar="{up,new,run,status,people,evolve,mcp}",
+        metavar="{up,new,run,status,people,evolve,schema,mcp}",
     )
 
     # =========================================================================
@@ -174,7 +193,7 @@ def build_parser() -> argparse.ArgumentParser:
     # 0. `porg up`: 1-command Mission Studio (Build Team -> Goal & Blueprint -> Verify -> Autonomous Run + Live Dashboard)
     p_up = sub.add_parser(
         "up",
-        help="1-command Mission Studio & Live Dashboard: Build Team -> Blueprint org.py -> Verify -> Autonomous Run",
+        help="1-command Mission Studio, Live Dashboard, or zero-API-key Replay Studio (`--replay`)",
     )
     p_up.add_argument("idea", nargs="?", default="", help="Optional task goal / idea (can also enter in Studio UI)")
     p_up.add_argument("--dir", "--dest", dest="dest", type=Path, default=None, help="Target project directory")
@@ -195,6 +214,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_up.add_argument("--port", type=int, default=8765)
     p_up.add_argument("--allow-non-local", action="store_true")
     p_up.add_argument("--no-browser", action="store_true", help="Do not auto-open system browser")
+    p_up.add_argument("--replay", action="store_true", help="Launch zero-API-key interactive Replay Studio (built-in benchmarks or local workspace trace)")
+    p_up.add_argument("--scenario", default=None, help="Initial scenario ID for `--replay` (defaults to workspace-local if --dir/--workspace given, else swebench-blind-gate)")
+    p_up.add_argument("--export", dest="export_replay", type=Path, default=None, help="Export standalone offline Replay Studio HTML to path (requires `--replay`)")
     p_up.add_argument("--people-scope", choices=("global", "local"), default="global")
     p_up.add_argument("--force", action="store_true")
 
@@ -218,11 +240,14 @@ def build_parser() -> argparse.ArgumentParser:
     # 2. `porg run`: Run a step, deterministic `--gate`, or multi-round `--loop`
     p_run = sub.add_parser(
         "run",
-        help="Run a persona step, deterministic `--gate <name>`, or multi-round `--loop`",
+        help="Run a persona step, deterministic `--gate <name>`, `--verify-findings <json>`, or multi-round `--loop`",
     )
     p_run.add_argument("--work-dir", type=Path, default=None)
     p_run.add_argument("--gate", default=None, help="Execute a declared deterministic Gate from org.py / TEAM.yaml")
     p_run.add_argument("--prior-sha", default="", help="Optional prior diff SHA-256 for MUST_MODIFY gate check")
+    p_run.add_argument("--verify-findings", dest="verify_findings", type=Path, default=None, help="Re-execute repro_cmd on critic JSON findings and keep only proven failures")
+    p_run.add_argument("--verify-cwd", default=".", help="Relative workspace subdir for `--verify-findings`")
+    p_run.add_argument("--verify-timeout", type=int, default=30, help="Per-finding repro timeout in seconds (1..300)")
     p_run.add_argument("--loop", dest="run_loop_mode", action="store_true", help="Run cyclic multi-round loop")
     p_run.add_argument("--rounds", type=int, default=3, help="Max rounds for --loop")
     p_run.add_argument("--task", default=None, help="Task route (auto-detected if omitted)")
@@ -404,10 +429,10 @@ def build_parser() -> argparse.ArgumentParser:
     ppl_init.add_argument("--skills-dir", type=Path, default=None)
     ppl_init.add_argument("--force", action="store_true", help="Overwrite existing People with the same person_id")
 
-    # 5. `porg evolve`: Trace-driven diagnosis, AST org.py mutation & Pareto OrgArchive
+    # 5. `porg evolve`: Trace-driven diagnosis, AST org.py mutation, prose audit, blinded ablation & GrowthDirector
     p_evo = sub.add_parser(
         "evolve",
-        help="Trace-driven fault diagnosis (`diagnose`), AST `org.py` mutation (`mutate`), and Pareto `OrgArchive` (`record`/`frontier`/`list`)",
+        help="Trace diagnosis (`diagnose`), AST `org.py` mutation (`mutate`), prose audit (`audit-prose`), blinded ablation (`ablate`), `GrowthDirector` (`outcome`/`reflect`/`growth`/`watch`/`install-hooks`), & `receipt`",
     )
     evo_sub = p_evo.add_subparsers(dest="evo_action", required=True)
     evo_sub.add_parser("diagnose", help="Analyze blackboard/gate traces and recommend surgical org.py mutations")
@@ -465,6 +490,13 @@ def build_parser() -> argparse.ArgumentParser:
     gr_act_grp.add_argument("--reject", default=None, help="Reject a specific proposal_id")
     gr_act_grp.add_argument("--report", action="store_true", help="Print shareable Proof-of-Growth Markdown report")
     evo_gr.add_argument("--note", default="Approved via porg evolve growth")
+    evo_gr.add_argument(
+        "--ablation-json",
+        dest="ablation_json",
+        type=Path,
+        default=None,
+        help="Optional blinded ablation report JSON (from `porg evolve ablate`) gating `--approve <id>`",
+    )
     evo_w = evo_sub.add_parser("watch", help="Run always-on background GrowthDirector daemon watching workspaces for completed missions & outcomes")
     evo_w.add_argument(
         "--root",
@@ -502,8 +534,39 @@ def build_parser() -> argparse.ArgumentParser:
     evo_rcpt.add_argument("--denylist", type=Path, default=None, help="Optional privacy denylist file")
     evo_rcpt.add_argument("--include-private", action="store_true", help="Disable public privacy firewall scan")
     evo_rcpt.add_argument("--verify", dest="verify_path", type=Path, default=None, help="Verify an existing receipt JSON offline")
+    evo_audit = evo_sub.add_parser(
+        "audit-prose",
+        help="Audit AGENTS.md/SKILL.md/PERSONA.md/cards for mechanical rules masquerading as prose, drift, slop, and duplication",
+    )
+    evo_audit.add_argument("--path", dest="audit_path", type=Path, default=None, help="File or directory to audit (defaults to cwd)")
+    evo_audit.add_argument("--max-bytes", type=int, default=MAX_PERSONA_BODY_BYTES, help="Per-file prose size cap in bytes")
+    evo_abl = evo_sub.add_parser(
+        "ablate",
+        help="Evaluate a 3-arm blinded ablation JSON (`minimal` vs `domain_only` vs `full`) against a pre-registered prune bar",
+    )
+    evo_abl.add_argument("--results", dest="ablation_results", type=Path, required=True, help="JSON file with replicate scores (list or object with 'replicates')")
+    evo_abl.add_argument("--min-replicates", type=int, default=3, help="Minimum replicates required (default: 3)")
+    evo_abl.add_argument("--min-delta", type=float, default=0.05, help="Minimum mean score lift of full over minimal (default: 0.05)")
+    evo_abl.add_argument("--max-regression-vs-domain", type=float, default=0.0, help="Max allowed regression vs domain_only arm")
+    evo_abl.add_argument("--min-win-rate", type=float, default=0.5, help="Strict win-rate floor of full over minimal (default: 0.5)")
+    evo_abl.add_argument("--judge-family", default="", help="Judge model family for cross-family contamination check")
+    evo_abl.add_argument("--author-family", default="", help="Author model family for cross-family contamination check")
+    evo_abl.add_argument("--target", dest="target_name", default="", help="Candidate skill/prose name")
 
-    # 6. `porg mcp`: MCP server + coding-agent host setup
+    # 6. `porg schema`: Self-describing runtime schema inspector for coding agents
+    p_schema = sub.add_parser(
+        "schema",
+        help="Print live runtime contracts (`list`, `org-dsl`, `ingest`, `persona`, `project`, `board`, `growth`, `all`)",
+    )
+    p_schema.add_argument(
+        "target",
+        nargs="?",
+        default="list",
+        choices=("list", "all", *SCHEMA_TARGETS),
+        help="Schema target to inspect (default: list)",
+    )
+
+    # 7. `porg mcp`: MCP server + coding-agent host setup
     p_mcp = sub.add_parser("mcp", help="Run zero-dep JSON-RPC 2.0 MCP stdio server (or `--setup-all-hosts` to install Agent Skills)")
     p_mcp.add_argument("--setup-all-hosts", action="store_true", help="Install SKILL.md into Antigravity, Claude Code, and Codex")
     p_mcp.add_argument("--setup-dest", type=Path, default=None, help="Install SKILL.md to a specific path")
@@ -713,6 +776,7 @@ def build_parser() -> argparse.ArgumentParser:
     pp_st.add_argument("--project", type=Path, default=None)
     pp_act = proj_sub.add_parser("activate")
     pp_act.add_argument("--project", type=Path, default=None)
+    pp_act.add_argument("--yes", "-y", dest="auto_yes", action="store_true", help="Confirm operator-reviewed criteria and activate directly")
     pp_bud = proj_sub.add_parser("budget")
     pp_bud.add_argument("--project", type=Path, default=None)
 
@@ -750,6 +814,57 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.action == "up":
             import webbrowser
+
+            if (getattr(args, "export_replay", None) is not None or getattr(args, "scenario", None) is not None) and not getattr(
+                args, "replay", False
+            ):
+                return _usage_error("--export / --scenario require `--replay`", as_json=getattr(args, "as_json", False))
+
+            if getattr(args, "replay", False):
+                raw_ws_replay = args.dest or args.workspace
+                ws_replay = raw_ws_replay.expanduser().resolve() if raw_ws_replay else None
+                if getattr(args, "export_replay", None) is not None:
+                    res = export_replay_html(
+                        args.export_replay,
+                        default_scenario=args.scenario,
+                        workspace_dir=ws_replay,
+                    )
+                    return _emit(res, as_json=args.as_json)
+
+                def _bind_replay(**kwargs: Any):
+                    try:
+                        return serve_replay_studio(**kwargs)
+                    except OSError:
+                        if kwargs.get("port", 0) != 0:
+                            kwargs["port"] = 0
+                            return serve_replay_studio(**kwargs)
+                        raise
+
+                srv = _bind_replay(
+                    default_scenario=args.scenario,
+                    workspace_dir=ws_replay,
+                    host=args.host,
+                    port=args.port,
+                    allow_non_local=args.allow_non_local,
+                )
+                actual_port = srv.server_address[1]
+                url = f"http://{args.host}:{actual_port}"
+                print(
+                    f"porg up --replay · Zero-API-Key Replay Studio -> {url} (Ctrl-C to stop)",
+                    flush=True,
+                )
+                if not args.no_browser:
+                    try:
+                        webbrowser.open(url)
+                    except Exception:
+                        pass
+                try:
+                    srv.serve_forever()
+                except KeyboardInterrupt:
+                    pass
+                finally:
+                    srv.server_close()
+                return 0
 
             dry_fixtures = (
                 json.loads(args.dry_run_json.read_text(encoding="utf-8"))
@@ -917,6 +1032,13 @@ def main(argv: list[str] | None = None) -> int:
             )
             return _emit(res, pretty_kind="start", as_json=args.as_json)
 
+        if args.action == "schema":
+            return _emit(
+                render_schema_doc(args.target),
+                pretty_kind="schema",
+                as_json=args.as_json,
+            )
+
         if args.action == "new":
             if getattr(args, "decompile", False):
                 ws_d, _ = resolve_workspace_and_workdir(args.workspace, None)
@@ -1035,9 +1157,19 @@ def main(argv: list[str] | None = None) -> int:
                 rows = arc.pareto_frontier(domain=args.domain)
                 return _emit({"frontier": rows, "count": len(rows)})
             if sub_act == "growth":
+                if getattr(args, "ablation_json", None) is not None and not args.approve:
+                    return _usage_error(
+                        "--ablation-json can only be used with `--approve <proposal_id>`",
+                        as_json=getattr(args, "as_json", False),
+                    )
                 gd = GrowthDirector()
                 if args.approve:
-                    return _emit(gd.apply_proposal(args.approve, note=args.note), as_json=args.as_json)
+                    abl_rep = None
+                    if getattr(args, "ablation_json", None) is not None:
+                        abl_rep = _load_strict_json(args.ablation_json)
+                    res = gd.apply_proposal(args.approve, note=args.note, ablation_report=abl_rep)
+                    code = 1 if res.get("status") == "pruned_by_ablation" else 0
+                    return _emit(res, code=code, as_json=args.as_json)
                 if args.approve_all:
                     return _emit(gd.approve_all_pending(note=args.note), as_json=args.as_json)
                 if getattr(args, "approve_safe", False):
@@ -1048,6 +1180,35 @@ def main(argv: list[str] | None = None) -> int:
                     return _emit(gd.growth_report(), pretty_kind="evolve-growth", as_json=args.as_json)
                 props = gd.list_proposals(status=args.status)
                 return _emit({"proposals": props, "count": len(props)}, pretty_kind="evolve-growth", as_json=args.as_json)
+            if sub_act == "audit-prose":
+                target_p = (args.audit_path or args.workspace or Path.cwd()).expanduser()
+                res = audit_prose_bloat(target_p, max_bytes=args.max_bytes)
+                return _emit(res, code=0 if res["clean"] else 1, as_json=args.as_json)
+            if sub_act == "ablate":
+                raw_abl = _load_strict_json(args.ablation_results)
+                if isinstance(raw_abl, dict):
+                    reps = raw_abl.get("replicates")
+                    j_fam = args.judge_family or str(raw_abl.get("judge_family") or "")
+                    a_fam = args.author_family or str(raw_abl.get("author_family") or "")
+                    t_name = args.target_name or str(raw_abl.get("target") or "")
+                elif isinstance(raw_abl, list):
+                    reps = raw_abl
+                    j_fam = args.judge_family
+                    a_fam = args.author_family
+                    t_name = args.target_name
+                else:
+                    raise ValueError("ablation results JSON must be a list of replicates or an object with 'replicates'")
+                res = evaluate_blinded_ablation(
+                    reps,
+                    min_replicates=args.min_replicates,
+                    min_delta_vs_minimal=args.min_delta,
+                    max_regression_vs_domain=args.max_regression_vs_domain,
+                    min_win_rate=args.min_win_rate,
+                    judge_family=j_fam,
+                    author_family=a_fam,
+                    target_name=t_name,
+                )
+                return _emit(res, code=0 if res["ok"] else 1, as_json=args.as_json)
             if sub_act == "watch":
                 raw_roots = [str(r).strip() for r in (getattr(args, "root_dirs", None) or []) if str(r).strip()]
                 raw_roots.extend(r.strip() for r in (args.roots or "").split(",") if r.strip())
@@ -1481,7 +1642,8 @@ def main(argv: list[str] | None = None) -> int:
                     }
                 )
             if args.proj_action == "activate":
-                rt.require_confirmed_goal()
+                if not getattr(args, "auto_yes", False):
+                    rt.require_confirmed_goal()
                 return _emit(rt.set_goal_status("active"))
             if args.proj_action == "budget":
                 return _emit(rt.budget_summary())
@@ -1510,6 +1672,29 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "status" and getattr(args, "show_doctor", False):
             res = run_doctor(args.workspace, providers_config=args.providers_config)
             return _emit(res, pretty_kind="doctor", as_json=args.as_json)
+
+        if args.action == "run" and getattr(args, "verify_findings", None) is not None:
+            if (
+                getattr(args, "gate", None)
+                or getattr(args, "run_loop_mode", False)
+                or getattr(args, "no_reflect", False)
+                or getattr(args, "auto_apply_safe", False)
+            ):
+                return _usage_error(
+                    "--verify-findings cannot be combined with --gate, --loop, --no-reflect, or --auto-approve-safe",
+                    as_json=getattr(args, "as_json", False),
+                )
+            resp_obj = _load_strict_json(args.verify_findings)
+            target_root = (args.work_dir or args.workspace or ws).expanduser().resolve()
+            rep = verify_execution_proven_findings(
+                target_root,
+                resp_obj,
+                cwd=args.verify_cwd,
+                timeout_sec=args.verify_timeout,
+                work_dir=resolved_wd,
+                record_decision=(resolved_wd / ".team").is_dir(),
+            )
+            return _emit(rep, code=0 if rep["ok"] else 1, as_json=args.as_json)
 
         work_dir = resolved_wd
         sched = TaskScheduler(
@@ -1682,14 +1867,18 @@ def main(argv: list[str] | None = None) -> int:
             )
 
         if args.action == "run":
+            if getattr(args, "gate", None) and getattr(args, "run_loop_mode", False):
+                return _usage_error(
+                    "--gate cannot be combined with --loop",
+                    as_json=getattr(args, "as_json", False),
+                )
             if (getattr(args, "no_reflect", False) or getattr(args, "auto_apply_safe", False)) and not getattr(
                 args, "run_loop_mode", False
             ):
-                msg = "--auto-approve-safe / --no-reflect require --loop"
-                if getattr(args, "as_json", False):
-                    return _emit({"error": msg, "type": "UsageError"}, code=2)
-                print(f"Error: {msg}", file=sys.stderr)
-                return 2
+                return _usage_error(
+                    "--auto-approve-safe / --no-reflect require --loop",
+                    as_json=getattr(args, "as_json", False),
+                )
             if getattr(args, "gate", None):
                 rep = sched.run_gate(args.gate, prior_diff_sha256=args.prior_sha)
                 return _emit(rep, code=0 if rep["ok"] else 1)
@@ -1712,7 +1901,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 exit_code = 0
                 if not getattr(args, "no_reflect", False):
-                    target_ws = ws if (ws / "teams").is_dir() else wd
+                    target_ws = ws if (ws / "teams").is_dir() else work_dir
                     gd = GrowthDirector()
                     ref: dict[str, Any] | None = None
                     try:

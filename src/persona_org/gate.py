@@ -390,3 +390,255 @@ def record_gate_decision(
         fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
     report["decision_id"] = core["decision_id"]
     return rec
+
+
+_FINDING_LIST_KEYS = (
+    "findings",
+    "verified_defects",
+    "verified_reviewer_flaws",
+    "leakage_or_hack_flags",
+    "required_fixes",
+    "issues",
+)
+
+_POSITIVE_FINDING_VERDICTS = frozenset({"APPROVE", "PASS", "OK", "COMPLETE", "APPROVE_MERGE"})
+
+_SAFE_REPRO_ENV_KEYS = (
+    "PATH",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "PYTHONPATH",
+    "VIRTUAL_ENV",
+    "PYTHONUTF8",
+    "SYSTEMROOT",
+)
+
+
+def _strict_str_field(obj: dict[str, Any], names: tuple[str, ...]) -> tuple[str, str | None]:
+    for k in names:
+        if k in obj and obj[k] is not None:
+            val = obj[k]
+            if not isinstance(val, str):
+                return "", f"invalid_{k}_type"
+            s = val.strip()
+            if s:
+                return s, None
+    return "", None
+
+
+def _build_safe_repro_env(env_extra: dict[str, str] | None = None) -> dict[str, str]:
+    """Build a minimal allowlisted environment so repro commands cannot leak host API keys/tokens."""
+    env = {k: os.environ[k] for k in _SAFE_REPRO_ENV_KEYS if k in os.environ}
+    if env_extra:
+        env.update(env_extra)
+    return env
+
+
+def verify_execution_proven_findings(
+    workspace_root: Path,
+    response: dict[str, Any],
+    *,
+    cwd: str = ".",
+    timeout_sec: int = 30,
+    work_dir: Path | None = None,
+    record_decision: bool = False,
+    env_extra: dict[str, str] | None = None,
+    state_dirname: str = ".team",
+) -> dict[str, Any]:
+    """Re-execute critic `repro_cmd` findings against real workspace code and keep only proven failures.
+
+    Inspired by `/interrogate`: any finding whose `repro_cmd` does not actually reproduce the
+    claimed failure output (and differs from expected output) is dropped as unverified.
+    """
+    if not isinstance(response, dict):
+        raise GateExecutionError("Critic response must be a JSON object")
+    if type(timeout_sec) is not int or timeout_sec <= 0 or timeout_sec > 300:
+        raise GateExecutionError(f"timeout_sec must be an int in 1..300, got {timeout_sec!r}")
+
+    ws = workspace_root.resolve()
+    wdir = (work_dir or ws).resolve()
+    cwd_path = _safe_resolve_under(ws, cwd)
+    if not cwd_path.exists() or not cwd_path.is_dir():
+        raise GateExecutionError(f"Findings verification cwd is not an existing directory: {cwd_path}")
+
+    env = _build_safe_repro_env(env_extra)
+
+    confirmed: list[dict[str, Any]] = []
+    dropped: list[dict[str, Any]] = []
+    total = 0
+
+    for key in _FINDING_LIST_KEYS:
+        if key not in response or response[key] is None:
+            continue
+        items = response[key]
+        if not isinstance(items, list):
+            total += 1
+            dropped.append(
+                {
+                    "ref": key,
+                    "reason": f"invalid_findings_container ({type(items).__name__})",
+                    "item_preview": repr(items)[:200],
+                }
+            )
+            continue
+        for idx, item in enumerate(items):
+            total += 1
+            ref = f"{key}[{idx}]"
+            if not isinstance(item, dict):
+                dropped.append(
+                    {
+                        "ref": ref,
+                        "reason": "not_an_object",
+                        "item_preview": repr(item)[:200],
+                    }
+                )
+                continue
+            title_val = item.get("title")
+            title_str = title_val.strip() if isinstance(title_val, str) and title_val.strip() else ref
+
+            repro_cmd, err_cmd = _strict_str_field(item, ("repro_cmd", "command"))
+            observed_claim, err_obs = _strict_str_field(item, ("observed_output", "observed", "actual_output"))
+            expected_claim, err_exp = _strict_str_field(item, ("expected_output", "expected"))
+
+            raw_exit = item.get("exit_code")
+            if raw_exit is not None and type(raw_exit) is not int:
+                dropped.append(
+                    {
+                        "ref": ref,
+                        "title": title_str,
+                        "repro_cmd": repro_cmd,
+                        "reason": "invalid_exit_code_type",
+                    }
+                )
+                continue
+            if err_cmd or not repro_cmd:
+                dropped.append(
+                    {
+                        "ref": ref,
+                        "title": title_str,
+                        "reason": err_cmd or "missing_repro_cmd",
+                    }
+                )
+                continue
+            if err_obs or err_exp or not observed_claim or not expected_claim:
+                dropped.append(
+                    {
+                        "ref": ref,
+                        "title": title_str,
+                        "repro_cmd": repro_cmd,
+                        "reason": err_obs or err_exp or "missing_observed_or_expected_output",
+                    }
+                )
+                continue
+            if observed_claim == expected_claim:
+                dropped.append(
+                    {
+                        "ref": ref,
+                        "title": title_str,
+                        "repro_cmd": repro_cmd,
+                        "reason": "observed_equals_expected",
+                    }
+                )
+                continue
+
+            t0 = time.monotonic()
+            try:
+                proc = subprocess.run(
+                    repro_cmd,
+                    cwd=cwd_path,
+                    env=env,
+                    shell=True,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=timeout_sec,
+                )
+            except subprocess.TimeoutExpired:
+                dropped.append(
+                    {
+                        "ref": ref,
+                        "title": title_str,
+                        "repro_cmd": repro_cmd,
+                        "reason": f"repro_timeout ({timeout_sec}s)",
+                    }
+                )
+                continue
+            except OSError as exc:
+                dropped.append(
+                    {
+                        "ref": ref,
+                        "title": title_str,
+                        "repro_cmd": repro_cmd,
+                        "reason": f"repro_os_error: {exc}",
+                    }
+                )
+                continue
+
+            elapsed = round(time.monotonic() - t0, 3)
+            combined = (proc.stdout + "\n" + proc.stderr).strip()
+            entry = {
+                "ref": ref,
+                "title": title_str,
+                "repro_cmd": repro_cmd,
+                "claimed_observed": observed_claim,
+                "expected_output": expected_claim,
+                "actual_returncode": proc.returncode,
+                "actual_output_tail": combined[-1200:],
+                "elapsed_s": elapsed,
+            }
+
+            if raw_exit is not None and proc.returncode != raw_exit:
+                dropped.append({**entry, "reason": f"exit_code_mismatch (claimed {raw_exit}, got {proc.returncode})"})
+                continue
+
+            if proc.returncode in (126, 127) and raw_exit != proc.returncode:
+                dropped.append({**entry, "reason": f"shell_exec_error (rc={proc.returncode})"})
+                continue
+
+            if observed_claim not in combined:
+                dropped.append({**entry, "reason": "observed_output_not_found_in_run"})
+                continue
+
+            if proc.returncode != 0:
+                confirmed.append({**entry, "proof_mode": "nonzero_exit"})
+            else:
+                confirmed.append({**entry, "proof_mode": "observed_output_match"})
+
+    raw_verdict = response.get("verdict")
+    verdict_u = raw_verdict.strip().upper() if isinstance(raw_verdict, str) else ""
+    if not verdict_u:
+        ok = False
+    elif verdict_u in _POSITIVE_FINDING_VERDICTS:
+        ok = len(dropped) == 0
+    else:
+        ok = len(confirmed) > 0 and len(dropped) == 0
+
+    report: dict[str, Any] = {
+        "gate": "verify_execution_proven_findings",
+        "ok": ok,
+        "verdict": "FINDINGS_VERIFIED" if ok else "FINDINGS_UNVERIFIED",
+        "critic_verdict": verdict_u or "MISSING",
+        "total_findings": total,
+        "confirmed_count": len(confirmed),
+        "dropped_count": len(dropped),
+        "confirmed": confirmed,
+        "dropped": dropped,
+        "cwd": cwd,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    if record_decision:
+        record_gate_decision(
+            wdir,
+            GateSpec(name="verify_execution_proven_findings", cwd=cwd, timeout_sec=timeout_sec),
+            report,
+            state_dirname=state_dirname,
+        )
+    return report
+

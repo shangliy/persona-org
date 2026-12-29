@@ -20,7 +20,9 @@ VALID_OUTPUT_FORMATS = frozenset({"json", "markdown_bundle"})
 VALID_PROTOCOLS = frozenset(
     {"HANDOFF", "VERDICT", "BLIND_REVIEW", "EVIDENCE_REBUTTAL", "GATE", "TOURNAMENT_JUDGE"}
 )
-VALID_VALIDATORS = frozenset({"evidence_anchor_required", "epistemic_tags", "prose_anti_slop"})
+VALID_VALIDATORS = frozenset(
+    {"evidence_anchor_required", "epistemic_tags", "prose_anti_slop", "execution_proven"}
+)
 
 MAX_PERSONA_BODY_BYTES = 8192
 
