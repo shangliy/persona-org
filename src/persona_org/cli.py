@@ -36,7 +36,7 @@ from .erc import (
     verify_erc8414_task_receipt,
     verify_erc8434_aid,
 )
-from .growth import GrowthDaemon, GrowthDirector, record_outcome
+from .growth import GrowthDaemon, GrowthDirector, install_evolution_hooks, record_outcome
 from .mcp_server import PersonaMCPServer
 from .mission import MissionRunner, prepare_mission, serve_mission_studio
 from .org_dsl import compile_org_source, decompile_project_to_org_py
@@ -236,6 +236,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--model", default=None)
     p_run.add_argument("--base-url", default=None)
     p_run.add_argument("--dry-run-json", type=Path, default=None)
+    run_evo_grp = p_run.add_mutually_exclusive_group()
+    run_evo_grp.add_argument(
+        "--no-reflect",
+        action="store_true",
+        help="Skip automatic GrowthDirector reflection after --loop finishes",
+    )
+    run_evo_grp.add_argument(
+        "--auto-approve-safe",
+        "--auto-apply-safe",
+        dest="auto_apply_safe",
+        action="store_true",
+        help="Auto-approve safe Person memory card proposals after --loop reflection (Skill/org upgrades remain HITL)",
+    )
 
     # 3. `porg status`: Unified board / next / inbox / approve / doctor
     p_stat = sub.add_parser(
@@ -419,21 +432,66 @@ def build_parser() -> argparse.ArgumentParser:
     evo_out.add_argument("--missed", action="append", default=[], help="Missed defect/issue (repeatable)")
     evo_out.add_argument("--fp", dest="false_positives", action="append", default=[], help="False positive raised by critic (repeatable)")
     evo_out.add_argument("--tags", default="")
+    out_evo_grp = evo_out.add_mutually_exclusive_group()
+    out_evo_grp.add_argument(
+        "--no-reflect",
+        action="store_true",
+        help="Record outcome only without triggering immediate GrowthDirector reflection",
+    )
+    out_evo_grp.add_argument(
+        "--auto-approve-safe",
+        "--auto-apply-safe",
+        dest="auto_apply_safe",
+        action="store_true",
+        help="Auto-approve safe Person memory card proposals after reflection (Skill/org upgrades remain HITL)",
+    )
     evo_ref = evo_sub.add_parser("reflect", help="Run Global GrowthDirector reflection on current workspace traces & outcomes")
     evo_ref.add_argument("--force", action="store_true")
-    evo_ref.add_argument("--auto-approve", action="store_true", help="Immediately apply generated growth proposals")
+    ref_evo_grp = evo_ref.add_mutually_exclusive_group()
+    ref_evo_grp.add_argument("--auto-approve", action="store_true", help="Immediately apply all generated growth proposals")
+    ref_evo_grp.add_argument(
+        "--auto-approve-safe",
+        "--auto-apply-safe",
+        dest="auto_apply_safe",
+        action="store_true",
+        help="Immediately apply safe Person memory card proposals only (Skill/org remain HITL)",
+    )
     evo_gr = evo_sub.add_parser("growth", help="Inspect/approve/reject global Growth Proposals or print Proof-of-Growth report")
     evo_gr.add_argument("--status", choices=("pending", "approved", "rejected"), default=None)
-    evo_gr.add_argument("--approve", default=None, help="Approve & apply a specific proposal_id")
-    evo_gr.add_argument("--approve-all", action="store_true", help="Approve & apply all pending growth proposals")
-    evo_gr.add_argument("--reject", default=None, help="Reject a specific proposal_id")
-    evo_gr.add_argument("--report", action="store_true", help="Print shareable Proof-of-Growth Markdown report")
+    gr_act_grp = evo_gr.add_mutually_exclusive_group()
+    gr_act_grp.add_argument("--approve", default=None, help="Approve & apply a specific proposal_id")
+    gr_act_grp.add_argument("--approve-all", action="store_true", help="Approve & apply all pending growth proposals")
+    gr_act_grp.add_argument("--approve-safe", action="store_true", help="Approve & apply safe Person memory card proposals only (Skill/org remain HITL)")
+    gr_act_grp.add_argument("--reject", default=None, help="Reject a specific proposal_id")
+    gr_act_grp.add_argument("--report", action="store_true", help="Print shareable Proof-of-Growth Markdown report")
     evo_gr.add_argument("--note", default="Approved via porg evolve growth")
     evo_w = evo_sub.add_parser("watch", help="Run always-on background GrowthDirector daemon watching workspaces for completed missions & outcomes")
+    evo_w.add_argument(
+        "--root",
+        dest="root_dirs",
+        action="append",
+        default=[],
+        help="Workspace or parent directory to watch (repeatable; safe for paths containing commas)",
+    )
     evo_w.add_argument("--roots", default=None, help="Comma-separated workspace/parent directories to watch (defaults to cwd)")
     evo_w.add_argument("--interval", type=float, default=5.0, help="Polling interval in seconds")
     evo_w.add_argument("--once", action="store_true", help="Run a single sweep and exit")
-    evo_w.add_argument("--auto-approve", action="store_true", help="Automatically apply new growth proposals")
+    w_evo_grp = evo_w.add_mutually_exclusive_group()
+    w_evo_grp.add_argument("--auto-approve", action="store_true", help="Automatically apply all new growth proposals")
+    w_evo_grp.add_argument(
+        "--auto-approve-safe",
+        "--auto-apply-safe",
+        dest="auto_apply_safe",
+        action="store_true",
+        help="Automatically apply safe Person memory card proposals only (Skill/org remain HITL)",
+    )
+    evo_hooks = evo_sub.add_parser(
+        "install-hooks",
+        help="Install non-destructive Git post-merge and/or GitHub Actions auto-evolution hooks",
+    )
+    evo_hooks.add_argument("--target", choices=("git", "github-ci", "all"), default="all")
+    evo_hooks.add_argument("--dir", dest="repo_dir", type=Path, default=None, help="Target git repository root (defaults to cwd)")
+    evo_hooks.add_argument("--force", action="store_true", help="Update existing persona-org hook block / workflow file")
     evo_rcpt = evo_sub.add_parser(
         "receipt",
         help="Generate or verify an offline ERC-8414 / ERC-8471 Task Completion & Dispute Evidence Receipt",
@@ -982,6 +1040,8 @@ def main(argv: list[str] | None = None) -> int:
                     return _emit(gd.apply_proposal(args.approve, note=args.note), as_json=args.as_json)
                 if args.approve_all:
                     return _emit(gd.approve_all_pending(note=args.note), as_json=args.as_json)
+                if getattr(args, "approve_safe", False):
+                    return _emit(gd.approve_safe_pending(note=args.note), as_json=args.as_json)
                 if args.reject:
                     return _emit(gd.reject_proposal(args.reject, note=args.note), as_json=args.as_json)
                 if args.report:
@@ -989,9 +1049,15 @@ def main(argv: list[str] | None = None) -> int:
                 props = gd.list_proposals(status=args.status)
                 return _emit({"proposals": props, "count": len(props)}, pretty_kind="evolve-growth", as_json=args.as_json)
             if sub_act == "watch":
-                raw_roots = [r.strip() for r in (args.roots or "").split(",") if r.strip()]
+                raw_roots = [str(r).strip() for r in (getattr(args, "root_dirs", None) or []) if str(r).strip()]
+                raw_roots.extend(r.strip() for r in (args.roots or "").split(",") if r.strip())
                 roots = [Path(r) for r in raw_roots] if raw_roots else [Path.cwd()]
-                daemon = GrowthDaemon(roots, interval_sec=args.interval, auto_approve=args.auto_approve)
+                daemon = GrowthDaemon(
+                    roots,
+                    interval_sec=args.interval,
+                    auto_approve=args.auto_approve,
+                    auto_apply_safe=getattr(args, "auto_apply_safe", False),
+                )
                 if args.once:
                     swept = daemon.sweep_once()
                     return _emit({"status": "swept", "workspaces": swept, "count": len(swept)}, as_json=args.as_json)
@@ -1001,6 +1067,12 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 daemon.serve_forever()
                 return 0
+            if sub_act == "install-hooks":
+                tgt_choice = args.target
+                targets = ("git", "github-ci") if tgt_choice == "all" else (tgt_choice,)
+                repo_root = args.repo_dir or Path.cwd()
+                res = install_evolution_hooks(repo_root, targets=targets, force=args.force)
+                return _emit(res, pretty_kind="evolve-install-hooks", as_json=args.as_json)
             if sub_act == "receipt" and getattr(args, "verify_path", None) is not None:
                 res = verify_erc8414_task_receipt(args.verify_path)
                 return _emit(res, code=0 if res["ok"] else 1, as_json=args.as_json)
@@ -1022,8 +1094,9 @@ def main(argv: list[str] | None = None) -> int:
                     res["out_path"] = str(out_file)
                 return _emit(res, as_json=args.as_json)
             if sub_act == "outcome":
+                target_ws = ws_o if (ws_o / "teams").is_dir() else wd_o
                 res = record_outcome(
-                    ws_o if (ws_o / "teams").is_dir() else wd_o,
+                    target_ws,
                     result=args.result,
                     summary=args.summary,
                     source=args.source,
@@ -1031,14 +1104,55 @@ def main(argv: list[str] | None = None) -> int:
                     false_positives=args.false_positives,
                     tags=[t.strip() for t in (args.tags or "").split(",") if t.strip()],
                 )
-                return _emit(res, pretty_kind="evolve-outcome", as_json=args.as_json)
+                exit_code = 0
+                if not getattr(args, "no_reflect", False):
+                    gd = GrowthDirector()
+                    ref: dict[str, Any] | None = None
+                    try:
+                        ref = gd.reflect(target_ws, force=True)
+                        res["growth_reflection"] = ref
+                    except Exception as exc:
+                        err_msg = f"{type(exc).__name__}: {exc}"
+                        res["growth_reflection_error"] = err_msg
+                        print(f"Warning: GrowthDirector reflection failed ({err_msg})", file=sys.stderr)
+                        if getattr(args, "auto_apply_safe", False):
+                            exit_code = 1
+                    if ref is not None and getattr(args, "auto_apply_safe", False):
+                        pid = str(ref.get("project_id") or "").strip()
+                        if pid:
+                            try:
+                                safe_res = gd.approve_safe_pending(
+                                    note="Safe auto-applied via porg evolve outcome",
+                                    workspace_project_id=pid,
+                                )
+                                res["auto_applied_safe"] = safe_res
+                                if safe_res.get("errors"):
+                                    exit_code = 1
+                            except Exception as exc:
+                                err_msg = f"{type(exc).__name__}: {exc}"
+                                res["auto_apply_safe_error"] = err_msg
+                                print(f"Warning: safe auto-approve failed ({err_msg})", file=sys.stderr)
+                                exit_code = 1
+                return _emit(res, code=exit_code, pretty_kind="evolve-outcome", as_json=args.as_json)
             if sub_act == "reflect":
                 target_ws = ws_o if (ws_o / "teams").is_dir() else wd_o
                 gd = GrowthDirector()
                 res = gd.reflect(target_ws, force=args.force)
+                exit_code = 0
                 if args.auto_approve and res.get("new_proposals"):
                     res["auto_applied"] = gd.approve_all_pending(note="Auto-approved via porg evolve reflect")
-                return _emit(res, pretty_kind="evolve-reflect", as_json=args.as_json)
+                    if res["auto_applied"].get("errors"):
+                        exit_code = 1
+                elif getattr(args, "auto_apply_safe", False):
+                    pid = str(res.get("project_id") or "").strip()
+                    if pid:
+                        res["auto_applied_safe"] = gd.approve_safe_pending(
+                            note="Safe auto-applied via porg evolve reflect",
+                            workspace_project_id=pid,
+                        )
+                        if res["auto_applied_safe"].get("errors"):
+                            exit_code = 1
+                return _emit(res, code=exit_code, pretty_kind="evolve-reflect", as_json=args.as_json)
             sched_o = TaskScheduler(wd_o, workspace_root=ws_o, team_name=args.team)
             if sub_act == "diagnose":
                 return _emit(diagnose_project_org(sched_o))
@@ -1568,6 +1682,14 @@ def main(argv: list[str] | None = None) -> int:
             )
 
         if args.action == "run":
+            if (getattr(args, "no_reflect", False) or getattr(args, "auto_apply_safe", False)) and not getattr(
+                args, "run_loop_mode", False
+            ):
+                msg = "--auto-approve-safe / --no-reflect require --loop"
+                if getattr(args, "as_json", False):
+                    return _emit({"error": msg, "type": "UsageError"}, code=2)
+                print(f"Error: {msg}", file=sys.stderr)
+                return 2
             if getattr(args, "gate", None):
                 rep = sched.run_gate(args.gate, prior_diff_sha256=args.prior_sha)
                 return _emit(rep, code=0 if rep["ok"] else 1)
@@ -1580,16 +1702,45 @@ def main(argv: list[str] | None = None) -> int:
             )
             resolver = _build_provider_resolver(sched, ws, args)
             if getattr(args, "run_loop_mode", False):
-                return _emit(
-                    sched.run_loop(
-                        route,
-                        provider_resolver=resolver,
-                        task_prompt=prompt,
-                        max_rounds=args.rounds,
-                        domain=args.domain,
-                        context_tags=tags,
-                    )
+                loop_res = sched.run_loop(
+                    route,
+                    provider_resolver=resolver,
+                    task_prompt=prompt,
+                    max_rounds=args.rounds,
+                    domain=args.domain,
+                    context_tags=tags,
                 )
+                exit_code = 0
+                if not getattr(args, "no_reflect", False):
+                    target_ws = ws if (ws / "teams").is_dir() else wd
+                    gd = GrowthDirector()
+                    ref: dict[str, Any] | None = None
+                    try:
+                        ref = gd.reflect(target_ws)
+                        loop_res["growth_reflection"] = ref
+                    except Exception as exc:
+                        err_msg = f"{type(exc).__name__}: {exc}"
+                        loop_res["growth_reflection_error"] = err_msg
+                        print(f"Warning: GrowthDirector reflection failed ({err_msg})", file=sys.stderr)
+                        if getattr(args, "auto_apply_safe", False):
+                            exit_code = 1
+                    if ref is not None and getattr(args, "auto_apply_safe", False):
+                        pid = str(ref.get("project_id") or "").strip()
+                        if pid:
+                            try:
+                                safe_res = gd.approve_safe_pending(
+                                    note="Safe auto-applied via porg run --loop",
+                                    workspace_project_id=pid,
+                                )
+                                loop_res["auto_applied_safe"] = safe_res
+                                if safe_res.get("errors"):
+                                    exit_code = 1
+                            except Exception as exc:
+                                err_msg = f"{type(exc).__name__}: {exc}"
+                                loop_res["auto_apply_safe_error"] = err_msg
+                                print(f"Warning: safe auto-approve failed ({err_msg})", file=sys.stderr)
+                                exit_code = 1
+                return _emit(loop_res, code=exit_code)
             spec, _ = sched._resolve_persona_and_protocol(
                 route, args.persona, args.protocol
             )
@@ -1664,7 +1815,10 @@ def main(argv: list[str] | None = None) -> int:
 
         return _emit({"error": f"Unhandled action: {args.action}"}, code=2)
     except Exception as exc:
-        return _emit({"error": str(exc), "type": type(exc).__name__}, code=1)
+        if getattr(args, "as_json", False):
+            return _emit({"error": str(exc), "type": type(exc).__name__}, code=1)
+        print(f"Error ({type(exc).__name__}): {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

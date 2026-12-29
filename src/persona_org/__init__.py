@@ -51,7 +51,9 @@ from .gate import GateExecutionError, GateSpec, record_gate_decision, run_gate
 from .growth import (
     GrowthDaemon,
     GrowthDirector,
+    SAFE_AUTO_APPLY_KINDS,
     default_growth_dir,
+    install_evolution_hooks,
     read_outcomes,
     record_outcome,
 )
@@ -215,6 +217,7 @@ __all__ = [
     "ProviderAdapter",
     "ProviderError",
     "ProviderRegistry",
+    "SAFE_AUTO_APPLY_KINDS",
     "SkillDoc",
     "SlotDefinition",
     "SlotVerifierRegistry",
@@ -257,6 +260,7 @@ __all__ = [
     "graduate_cards_to_skill",
     "infer_template_for_goal",
     "install_agent_skill",
+    "install_evolution_hooks",
     "install_starter_pack",
     "lint_prose_anti_slop",
     "list_starter_people",
