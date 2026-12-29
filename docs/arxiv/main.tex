@@ -1,0 +1,350 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=teal!70!black,urlcolor=blue!70!black]{hyperref}
+
+\definecolor{codebg}{RGB}{248,250,252}
+\definecolor{codeframe}{RGB}{203,213,225}
+\definecolor{codekw}{RGB}{29,78,216}
+\definecolor{codecom}{RGB}{100,116,139}
+\definecolor{codestr}{RGB}{6,95,70}
+
+\lstset{
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{codekw}\bfseries,
+  commentstyle=\color{codecom}\itshape,
+  stringstyle=\color{codestr},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+}
+
+\title{\textbf{\texttt{persona-org}: Physically Isolated Blind Critics, Deterministic Gates, and Privacy-Preserving Evolution for Multi-Agent Organizations}}
+\author{Persona-Org Contributors\\
+\texttt{\url{https://github.com/shangliy/persona-org}}}
+\date{Technical Report v1.1 \textperiodcentered{} Commit \texttt{cb26fa4}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Multi-agent LLM workflows commonly place ``builder'' and ``reviewer'' personas inside shared conversation threads or shared scratchpads. Under shared context, critics condition on the builder's rationale and rubber-stamp defective outputs. In a pre-\texttt{Gate} diagnostic study on \texttt{princeton-nlp/SWE-bench\_Verified} ($N=6$ held-out unseen repositories with ground-truth tests locked via \texttt{chmod 000}), a shared-context multi-agent loop rubber-stamped \textbf{71.4\% (5/7 review turns)} of buggy patches.
+
+We present \textbf{\texttt{persona-org} (\texttt{porg})}, a local-first Python runtime (Python 3.10+, sole required dependency \texttt{PyYAML>=6.0}, 25 source modules / 18,085 LOC, 22 test files / 129 collected tests) built around four concrete mechanisms: (1) \textbf{Org-as-Code (\texttt{org.py})}, a declarative Python DSL parsed strictly via \texttt{ast.parse} (zero \texttt{exec()} or \texttt{eval()}) that statically verifies blind-critic read-only and \texttt{blind\_hidden} ACL bans alongside step-level parallel slot-race freedom; (2) \textbf{Physically Isolated Blind Critics + Native Deterministic \texttt{Gate(...)} Primitives}, coupling evidence-anchored review (\texttt{file:line} citations) with diff-bound shell verification; (3) \textbf{Persistent Cross-Project Evolution (\texttt{Person = new Persona()} + \texttt{GrowthDirector})}, combining SQLite FTS5 utility-ranked memory cards, Prune-before-Promote caps, and pure-Markdown Skill graduation; and (4) a \textbf{Fail-Closed Privacy Firewall} for multi-host exports (Claude Code, Cursor, \texttt{SKILL.md}, A2A, and optional offline schema adapters aligned with draft Ethereum Agent ERCs) that keeps private knowledge pools local by default.
+
+In the pre-\texttt{Gate} SWE-bench Verified diagnostic study, physical blind isolation reduced multi-agent sycophancy from \textbf{71.4\% to 0.0\%} (catching 14 executable bugs across pooled Dev+Test $N=10$ with 0\% reported false positives) and raised cross-task executable reproduction verification from \textbf{0/2 (0\%) to 7/7 (100\%)}. Overall \texttt{Resolve@1} remained \textbf{4/6 (66.7\%)} across all three arms; tracing the two remaining misses exposed single-draft root-cause anchoring and same-model-family blind spots, which directly motivated adding native \texttt{Gate(...)} primitives and cross-family \texttt{distinct\_from} checks (post-\texttt{Gate} SWE-bench re-evaluation remains future work).
+\end{abstract}
+
+\section{Introduction}
+Adding role prompts to a shared chat thread does not create independent verification. When a builder explains why a patch works and a ``reviewer'' reads that same thread, the reviewer inherits the builder's assumptions. Three failure modes recur across software engineering and scientific research workflows:
+\begin{enumerate}
+  \item \textbf{Conversational Sycophancy}: Shared-context critics approve plausible prose even when edge cases, silent exception fallbacks, or trust-boundary defects remain in the diff.
+  \item \textbf{Prose-Only Rebuttals}: Without deterministic execution gates bound to diff changes, multi-round agent loops debate in prose without editing files or running reproducers.
+  \item \textbf{Static Personas and Privacy Leakage}: Prompt-only setups neither evolve utility-ranked memory across projects nor prevent personal host paths, private note mounts, and internal project names from leaking when personas are shared.
+\end{enumerate}
+
+\paragraph{Codebase Scope and the ``20-Line Shell Script'' Question.}
+A fair engineering objection is: \emph{Why use an 18,085-LOC package instead of a 20-line shell script running \texttt{git diff}, \texttt{pytest}, and a fresh subagent?} For one-off diff reviews on small patches ($<20$ lines), a lightweight script or standalone Claude Code subagent is faster and strictly preferable---which is why \texttt{persona-org} ships zero-install 10-second drop-in tryouts in \texttt{tryouts/}. \texttt{persona-org} pays for itself when teams run multi-round, cross-project workflows requiring static ACL/race verification, persistent utility-pruned memory, budget/HITL governance, and safe public distribution. Table~\ref{tab:loc} decomposes the codebase across four subsystems.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Subsystem decomposition of \texttt{persona-org} at commit \texttt{cb26fa4} (25 Python modules, sole required runtime dependency \texttt{PyYAML>=6.0}).}
+\label{tab:loc}
+\begin{tabularx}{\linewidth}{@{}l X r@{}}
+\toprule
+\textbf{Subsystem} & \textbf{Key Modules} & \textbf{Approx. LOC} \\
+\midrule
+Core Isolation, AST DSL \& Gate Kernel & \texttt{org\_dsl.py}, \texttt{spec.py}, \texttt{context.py}, \texttt{gate.py}, \texttt{protocols.py}, \texttt{blackboard.py}, \texttt{scheduler.py} & 4,786 \\
+People, Skills \& Background Evolution & \texttt{people.py}, \texttt{growth.py}, \texttt{org\_synth.py}, \texttt{skills\_engine.py}, \texttt{memory.py}, \texttt{rsi\_archive.py} & 3,911 \\
+CLI, Mission Studio \& Live Kanban UI & \texttt{mission.py}, \texttt{cli.py}, \texttt{dx.py}, \texttt{board.py}, \texttt{project.py}, \texttt{mcp\_server.py}, \texttt{daemon.py}, \texttt{billing.py}, \texttt{sdk.py} & 7,549 \\
+Privacy Firewall, Portability \& ERC Phase 1 & \texttt{portable.py}, \texttt{erc.py}, \texttt{\_\_init\_\_.py} & 2,149 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\sffamily\small,
+  box/.style={draw=slate!80!black, rounded corners=4pt, align=center, inner sep=6pt, line width=0.8pt},
+  arr/.style={-{Stealth[length=2.4mm]}, line width=0.9pt, draw=black!75},
+  darr/.style={-{Stealth[length=2.4mm]}, line width=0.9pt, dashed, draw=violet!80!black}
+]
+  \definecolor{slate}{RGB}{51,65,85}
+  \definecolor{softblue}{RGB}{239,246,255}
+  \definecolor{softred}{RGB}{254,242,242}
+  \definecolor{softorange}{RGB}{255,247,237}
+  \definecolor{softgreen}{RGB}{236,253,245}
+  \definecolor{softteal}{RGB}{240,253,250}
+  \definecolor{softpurple}{RGB}{250,245,255}
+  \definecolor{indigo}{RGB}{79,70,229}
+
+  % Stage 1
+  \node[box, fill=gray!6, text width=3.4cm, minimum height=4.4cm, anchor=north west] (s1) at (0,0) {};
+  \node[font=\sffamily\bfseries\footnotesize, anchor=north] at (s1.north) [yshift=-4pt] {Stage 1: Org-as-Code};
+  \node[box, fill=gray!18, text width=3.0cm, font=\sffamily\scriptsize] (s1a) at (1.95,-1.1) {\textbf{Safe \texttt{ast.parse}}\\Zero \texttt{exec()}, ACL \& Race Checks};
+  \node[box, fill=softblue, draw=blue!70!black, text width=3.0cm, font=\sffamily\scriptsize] (s1b) at (1.95,-2.35) {\textbf{\texttt{Person = new Persona()}}\\SQLite FTS5 + Set Skills};
+  \node[box, fill=yellow!12, draw=orange!80!black, text width=3.0cm, font=\sffamily\scriptsize] (s1c) at (1.95,-3.6) {\textbf{Cold-Start Starters}\\\texttt{rev\_code}, \texttt{eng\_dev}, \texttt{prof\_paper}};
+
+  % Stage 2
+  \node[box, fill=gray!6, text width=6.6cm, minimum height=4.4cm, anchor=north west] (s2) at (4.2,0) {};
+  \node[font=\sffamily\bfseries\footnotesize, anchor=north] at (s2.north) [yshift=-4pt] {Stage 2: Isolated Blackboard \& Deterministic Gate};
+  \node[box, fill=softblue, draw=blue!70!black, text width=2.4cm, font=\sffamily\scriptsize] (bdr) at (5.75,-1.15) {\textbf{Builder / Advisor}\\Edits \texttt{candidate.patch}};
+  \node[box, fill=softred, draw=red!75!black, dashed, text width=2.4cm, font=\sffamily\scriptsize] (notes) at (5.75,-2.35) {\textbf{\texttt{solver\_notes.md}}\\\texttt{blind\_hidden=True}};
+  \draw[red!75!black, dashed, line width=1.2pt] (7.45,-0.55) -- (7.45,-2.95);
+  \node[fill=red!75!black, text=white, rounded corners=2pt, font=\sffamily\bfseries\tiny, align=center, inner sep=2pt] at (7.45,-1.75) {BLIND\\WALL};
+  \node[box, fill=softorange, draw=orange!80!black, text width=2.5cm, font=\sffamily\scriptsize] (crit) at (9.2,-1.75) {\textbf{Blind Critic}\\Read-Only\\Reads diff + gate only\\\texttt{file:line} anchors};
+  \node[box, fill=softgreen, draw=teal!80!black, text width=6.0cm, font=\sffamily\scriptsize] (gate) at (7.55,-3.65) {\textbf{Native Deterministic \texttt{Gate(...)} (\texttt{pytest} / lint / audit)}\\Emits \texttt{GATE\_PASS}/\texttt{GATE\_FAIL} + diff SHA-256 $\rightarrow$ \texttt{gate\_report.json}};
+
+  % Stage 3
+  \node[box, fill=softteal, draw=teal!80!black, text width=3.5cm, minimum height=4.4cm, anchor=north west] (s3) at (11.5,0) {};
+  \node[font=\sffamily\bfseries\footnotesize, anchor=north] at (s3.north) [yshift=-4pt] {Stage 3: Firewall \& Exports};
+  \node[box, fill=teal!12, draw=teal!80!black, text width=3.1cm, font=\sffamily\scriptsize] (s3a) at (13.45,-1.15) {\textbf{Fail-Closed Firewall}\\Strips mounts, origins, history\\Blocks paths, emails, denylist};
+  \node[box, fill=white, draw=teal!70!black, text width=3.1cm, font=\sffamily\scriptsize] (s3b) at (13.45,-2.45) {\textbf{Host-Native Exports}\\Claude / Cursor / \texttt{SKILL.md}\\A2A \& \texttt{.person.tar.gz}};
+  \node[box, fill=blue!6, draw=indigo!70!black, text width=3.1cm, font=\sffamily\scriptsize] (s3c) at (13.45,-3.65) {\textbf{Optional ERC Phase 1}\\ERC-8434/8338/8419/8414};
+
+  % Stage 4
+  \node[box, fill=softpurple, draw=violet!80!black, text width=15.0cm, minimum height=1.7cm, anchor=north west] (s4) at (0,-5.3) {};
+  \node[font=\sffamily\bfseries\footnotesize, text=violet!70!black, anchor=north] at (s4.north) [yshift=-3pt] {Stage 4: Background \texttt{GrowthDirector} (\texttt{porg evolve watch / reflect / growth})};
+  \node[box, fill=white, draw=violet!60!black, text width=3.1cm, font=\sffamily\scriptsize] (g1) at (1.95,-6.3) {\textbf{1. Outcome Receipts}\\\texttt{pass/fail/partial}};
+  \node[box, fill=white, draw=violet!60!black, text width=3.1cm, font=\sffamily\scriptsize] (g2) at (5.75,-6.3) {\textbf{2. Prediction vs. Reality}\\Join \texttt{decisions.jsonl}};
+  \node[box, fill=white, draw=violet!60!black, text width=3.1cm, font=\sffamily\scriptsize] (g3) at (9.55,-6.3) {\textbf{3. Prune-before-Promote}\\Evict low-utility cards};
+  \node[box, fill=violet!10, draw=violet!80!black, text width=3.1cm, font=\sffamily\scriptsize] (g4) at (13.35,-6.3) {\textbf{4. Skill \& Org Upgrades}\\Graduate \texttt{SKILL.md} + Archive};
+
+  % Arrows
+  \draw[arr] (3.85,-2.1) -- (4.2,-2.1);
+  \draw[arr, draw=teal!80!black] (11.05,-2.1) -- (11.5,-2.1);
+  \draw[arr] (notes.south) -- (5.75,-3.18);
+  \draw[arr, draw=teal!80!black] (9.2,-3.18) -- (crit.south);
+  \draw[arr] (g1.east) -- (g2.west);
+  \draw[arr] (g2.east) -- (g3.west);
+  \draw[arr] (g3.east) -- (g4.west);
+  \draw[arr] (7.55,-4.45) -- (7.55,-4.95) -- (1.95,-4.95) -- (1.95,-5.3);
+  \node[font=\sffamily\tiny, fill=white, inner sep=1pt] at (4.7,-4.95) {decisions, Gate \& Outcome traces};
+  \draw[darr] (13.35,-5.3) -- (13.35,-4.72) -- (1.95,-4.72) -- (1.95,-4.45);
+  \node[font=\sffamily\tiny, text=violet!80!black, fill=white, inner sep=1pt] at (10.5,-4.72) {Approved Person cards, Skills \& evolved \texttt{org.py}};
+\end{tikzpicture}%
+}
+\caption{End-to-end \texttt{persona-org} pipeline highlighting compile-time ACL/race verification, the physical \texttt{BLIND WALL}, deterministic \texttt{Gate(...)} checks, Fail-Closed Privacy Firewall, and background \texttt{GrowthDirector} evolution.}
+\label{fig:arch}
+\end{figure}
+
+\section{System Architecture and Design}
+
+\subsection{Four-Layer Organizational Model (\texttt{Person = new Persona()})}
+\texttt{persona-org} separates immutable governance contracts from evolving agent state across four layers (\texttt{spec.py}, \texttt{people.py}, \texttt{blackboard.py}, \texttt{project.py}):
+\begin{enumerate}
+  \item \textbf{Layer 1 --- \texttt{Persona} (Immutable Role Class)}: Declares structural boundaries an individual cannot override: slot ACLs, \texttt{blind=True}, \texttt{distinct\_from}, token/USD caps, \texttt{denied\_skills}, and code-level output validators (e.g., \texttt{evidence\_anchor\_required}).
+  \item \textbf{Layer 2 --- \texttt{Person} (Concrete Evolving Agent)}: Stored globally (\texttt{\textasciitilde/.persona-org/people/}) or project-locally (\texttt{./people/}), owning SQLite FTS5 Markdown memory cards (\texttt{uses}, \texttt{helpful}, \texttt{unhelpful}), a \texttt{calibration.json} ledger, and pure-Markdown Skills resolved via set-based skill resolution $(\text{Persona.skills} \cup \text{Person.skills} \cup \text{Step.skills}) \setminus \text{Persona.denied\_skills}$ with progressive disclosure.
+  \item \textbf{Layer 3 --- \texttt{Team} \& \texttt{org.py} (Workflow Organization)}: Binds concrete People to structured protocols (\texttt{HANDOFF}, \texttt{BLIND\_REVIEW}, \texttt{VERDICT}, \texttt{EVIDENCE\_REBUTTAL}) and deterministic \texttt{Gate(...)} checks over blackboard \texttt{Slot} files.
+  \item \textbf{Layer 4 --- \texttt{Project} (Goal, Criteria \& Governance)}: Enforces acceptance-criteria confirmation before execution, hard USD/token caps (\texttt{billing.py}), live Kanban (\texttt{BOARD.md} + local \texttt{127.0.0.1} Web UI), and human-in-the-loop (HITL) approval gates.
+\end{enumerate}
+
+\subsection{Safe Non-\texttt{exec} Org-as-Code (\texttt{org.py}) and Verified Static Invariants}
+Organizations are authored in ${\sim}25$ lines of declarative Python (\texttt{org.py}) using implicit DSL builtins parsed statically without runtime imports. \texttt{src/persona\_org/org\_dsl.py} (1,275 LOC) \textbf{never calls \texttt{exec()} or \texttt{eval()}}; \texttt{parse\_org\_dsl()} walks an explicit \texttt{ast.parse} allowlist to produce a canonical \texttt{CompiledOrgIR} with \texttt{source\_sha256}.
+
+Let $P$ be declared people, $S$ blackboard slots, and $T$ loop steps. Before runtime, \texttt{\_static\_check\_ir()} enforces five exact compile-time predicates (\texttt{org\_dsl.py:612--800}):
+\begin{enumerate}
+  \item \textbf{Blind Read-Only Invariant}: $\forall p \in P,\; \text{blind}(p) \implies \neg \text{write}(p) \land (\forall s \in S,\; p \notin \text{write\_acl}(s))$.
+  \item \textbf{Blind Hidden Isolation}: $\forall p \in P,\; \forall s \in S,\; (\text{blind}(p) \land \text{blind\_hidden}(s)) \implies p \notin \text{read\_acl}(s)$, and blind steps are statically barred from reading \texttt{"decisions"} history.
+  \item \textbf{Step-Level Parallel Race Freedom}: Inside any \texttt{Parallel(...)} block, let $W(t)$ be the declared modification set (\texttt{must\_modify} for persona steps; \texttt{output\_slot} for gates) and $R(t)$ the declared read set (\texttt{reads}, plus \texttt{require\_diff\_changed\_slot} for gates). For all concurrent siblings $t_i \neq t_j$: $W(t_i) \cap (W(t_j) \cup R(t_j)) = \emptyset$. \emph{(Unannotated filesystem writes outside declared slot lists are not statically tracked.)}
+  \item \textbf{Rebuttal Evidence \& Static Provider Separation}: Every \texttt{EVIDENCE\_REBUTTAL} step must declare non-empty \texttt{must\_modify} slots; \texttt{TOURNAMENT\_JUDGE} requires \texttt{blind=True} and $\ge 2$ candidate slots; \texttt{distinct\_from} checks statically bound providers when declared.
+  \item \textbf{Compile-Time \texttt{human\_gate} Propagation}: During \texttt{compile\_org\_source()} (post-AST check), \texttt{Loop.human\_gate} verdicts are merged into advisor decision contracts so HITL verdicts remain valid (\texttt{stop\_on} termination strings are configured on the loop rather than statically cross-checked against every persona contract).
+\end{enumerate}
+
+The listing below was compiled and verified directly via \texttt{parse\_org\_dsl()} and \texttt{compile\_org\_source()}:
+
+\begin{lstlisting}[language=Python]
+# Declarative org.py (parsed strictly via ast.parse; DSL names are compiler builtins)
+project = Project("Fix ORM annotation bug", domain="software-dev", budget_usd=15.0)
+
+builder = Person.use("eng_dev",  Persona.engineer,       write=True)
+critic  = Person.use("rev_code", Persona.blind_reviewer, blind=True, distinct_from=[builder],
+                     validators=["evidence_anchor_required"])
+advisor = Person.use("arch_dev", Persona.architect,      distinct_from=[builder])
+
+patch_slot  = Slot("candidate_patch", "candidate.patch", write=[builder], read=[advisor, critic])
+gate_report = Slot("gate_report",     "gate_report.json", read=[builder, advisor, critic], format="json")
+notes_slot  = Slot("solver_notes",    "solver_notes.md",  write=[builder], read=[advisor], blind_hidden=True)
+
+verify_gate = Gate(
+    "verify_gate", cmd="pytest -q",
+    require_non_empty_diff=True, require_diff_changed_slot=patch_slot,
+    output_slot=gate_report,
+)
+
+workflow = Loop(name="fix_cycle", max_rounds=3, human_gate=["APPROVE_MERGE"], steps=[
+    builder.handoff(reads=[patch_slot, notes_slot], must_modify=[patch_slot, notes_slot]),
+    verify_gate.check(),
+    critic.blind_review(reads=[patch_slot, gate_report]),
+    advisor.verdict(reads=[patch_slot, gate_report, notes_slot, "decisions"]),
+    builder.evidence_rebuttal(reads=[patch_slot, gate_report, notes_slot, "decisions"], must_modify=[patch_slot]),
+])
+\end{lstlisting}
+
+\subsection{Native Deterministic \texttt{Gate(...)} and Background \texttt{GrowthDirector}}
+\texttt{src/persona\_org/gate.py} (392 LOC) executes declared commands (\texttt{pytest -q}, linters, audit scripts) directly inside the loop, logging \texttt{GATE\_PASS}/\texttt{GATE\_FAIL} to \texttt{.team/decisions.jsonl} and binding workspace diff and slot SHA-256 digests when \texttt{require\_non\_empty\_diff} or \texttt{require\_diff\_changed\_slot} is set.
+
+\texttt{src/persona\_org/growth.py} (865 LOC) provides a persistent background \texttt{GrowthDirector} and polling \texttt{GrowthDaemon} (\texttt{porg evolve watch}). Operators or CI log objective outcomes (\texttt{pass}, \texttt{fail}, \texttt{partial}, \texttt{missed\_issues}, \texttt{false\_positives}) into \texttt{.team/outcomes.jsonl}. \texttt{GrowthDirector.reflect()} joins \texttt{decisions.jsonl} against \texttt{outcomes.jsonl} for Prediction-vs.-Reality attribution. Memory cards are ranked deterministically by net utility $(\text{helpful} - \text{unhelpful})$ descending, then \texttt{uses} descending (\texttt{portable.py:329}). Under \textbf{Prune-before-Promote}, stale or negative-utility cards are evicted before promoting new lessons when a Person hits its card budget. Verified cards ($\text{helpful} \ge 1$) passing \textbf{Answer-Guard} (\texttt{spec.py:check\_answer\_guard}, blocking leakage tokens and secret patterns) can graduate into shared pure-Markdown \texttt{SKILL.md} packages (\texttt{skills\_engine.py}), and \texttt{porg evolve growth --report} emits an auditable Evolution Audit Report.
+
+\section{Empirical Evaluation: Pre-\texttt{Gate} Diagnostic Study on \texttt{SWE-bench Verified}}
+
+\subsection{Experimental Scope and Protocol Disclosure}
+We report an early \textbf{pre-\texttt{Gate} diagnostic study} summarized in the repository's \texttt{README.md} covering 10 verbatim tasks from \texttt{princeton-nlp/SWE-bench\_Verified}~\cite{jimenez2024swebench}: 4 Dev tasks (used to forge and graduate the \texttt{swe-verified-patching} skill) and 6 strictly held-out Test tasks across unseen repositories, with ground-truth test suites physically locked via \texttt{chmod 000} during execution.
+
+\paragraph{Primary-Evidence Transparency.}
+This study evaluated blind isolation + graduated Skills \emph{prior to} shipping native \texttt{Gate(...)} primitives and \texttt{GrowthDirector}. Raw per-task JSONL traces, exact 10 instance IDs, exact LLM version tags, and per-arm USD/token/latency telemetry were not archived inside the public repository; all figures in Table~\ref{tab:swebench} trace directly to the repository's \texttt{README.md} summary table and are disclosed as a threat to validity in Section~\ref{sec:limits}.
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\sffamily\footnotesize]
+  % Panel A
+  \draw[rounded corners=4pt, draw=gray!50, fill=gray!5] (0,0) rectangle (6.6,4.2);
+  \node[font=\sffamily\bfseries\footnotesize] at (3.3,3.85) {A. Sycophancy / Rubber-Stamp Rate (Lower Better)};
+  \draw[gray!70, thick] (0.9,0.9) -- (6.1,0.9);
+  \foreach \y/\lbl in {0.9/0\%, 1.5/25\%, 2.1/50\%, 2.7/75\%, 3.3/100\%} {
+    \draw[gray!25] (0.9,\y) -- (6.1,\y);
+    \node[anchor=east, font=\sffamily\scriptsize, text=gray!70] at (0.85,\y) {\lbl};
+  }
+  \fill[red!75!black, rounded corners=2pt] (1.6,0.9) rectangle (3.1,2.61);
+  \node[above, font=\sffamily\bfseries\scriptsize, text=red!75!black] at (2.35,2.63) {71.4\% (5/7)};
+  \node[below, font=\sffamily\scriptsize] at (2.35,0.84) {Shared-MA};
+
+  \fill[teal!70!black, rounded corners=1pt] (4.1,0.9) rectangle (5.6,0.96);
+  \node[above, font=\sffamily\bfseries\scriptsize, text=teal!75!black] at (4.85,1.05) {0.0\%};
+  \node[above, font=\sffamily\scriptsize, text=teal!75!black] at (4.85,1.35) {(14 bugs Dev+Test*)};
+  \node[below, font=\sffamily\scriptsize] at (4.85,0.84) {\texttt{persona-org}};
+
+  % Panel B
+  \draw[rounded corners=4pt, draw=gray!50, fill=gray!5] (7.0,0) rectangle (13.6,4.2);
+  \node[font=\sffamily\bfseries\footnotesize] at (10.3,3.85) {B. Cross-Task Executable Repro Transfer (Higher Better)};
+  \draw[gray!70, thick] (7.9,0.9) -- (13.1,0.9);
+  \foreach \y/\lbl in {0.9/0\%, 1.5/25\%, 2.1/50\%, 2.7/75\%, 3.3/100\%} {
+    \draw[gray!25] (7.9,\y) -- (13.1,\y);
+    \node[anchor=east, font=\sffamily\scriptsize, text=gray!70] at (7.85,\y) {\lbl};
+  }
+  \fill[gray!55, rounded corners=1pt] (8.2,0.9) rectangle (9.4,0.96);
+  \node[above, font=\sffamily\bfseries\scriptsize, text=gray!70] at (8.8,1.02) {0\% (0/2)};
+  \node[below, font=\sffamily\scriptsize] at (8.8,0.84) {Single};
+
+  \fill[gray!55, rounded corners=1pt] (9.8,0.9) rectangle (11.0,0.96);
+  \node[above, font=\sffamily\bfseries\scriptsize, text=gray!70] at (10.4,1.02) {0\% (0/2)};
+  \node[below, font=\sffamily\scriptsize] at (10.4,0.84) {Shared-MA};
+
+  \fill[blue!70!cyan, rounded corners=2pt] (11.4,0.9) rectangle (12.7,3.3);
+  \node[font=\sffamily\bfseries\scriptsize, text=white] at (12.05,2.75) {100\%};
+  \node[font=\sffamily\scriptsize, text=white] at (12.05,2.42) {(7/7)};
+  \node[below, font=\sffamily\scriptsize] at (12.05,0.84) {\texttt{persona-org}};
+\end{tikzpicture}%
+}
+\caption{Pre-\texttt{Gate} diagnostic comparison on held-out \texttt{SWE-bench Verified} ($N=6$ Test repos; *14 executable bugs span pooled Dev+Test $N=10$). Overall \texttt{Resolve@1} remained 4/6 (66.7\%) across all three arms; native \texttt{Gate(...)} and cross-family \texttt{distinct\_from} were added afterward and have not yet been re-evaluated.}
+\label{fig:swebench}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Pre-\texttt{Gate} diagnostic study summary on \texttt{SWE-bench Verified}.}
+\label{tab:swebench}
+\begin{tabularx}{\linewidth}{@{}l l c c c@{}}
+\toprule
+\textbf{Metric} & \textbf{Split Scope} & \textbf{Single-Agent} & \textbf{Shared-MA} & \textbf{\texttt{persona-org} (Pre-\texttt{Gate})} \\
+\midrule
+Sycophancy / Rubber-Stamp Rate & Test ($N=6$, review turns) & N/A & \textbf{71.4\% (5/7)} & \textbf{0.0\%} (denom. not archived) \\
+Executable Bugs Caught (FP) & Pooled Dev+Test ($N=10$) & N/A & --- & \textbf{14 bugs (0\% reported FP)} \\
+Executable Repro Verification & Unseen-repo opportunities & 0/2 (0\%) & 0/2 (0\%) & \textbf{7/7 (100\%)} \\
+Official \texttt{Resolve@1} & Held-Out Test ($N=6$) & 4/6 (66.7\%) & 4/6 (66.7\%) & 4/6 (66.7\%) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Failure-Trace Attribution (Motivating Native \texttt{Gate(...)})}
+Reporting \texttt{Resolve@1} parity ($4/6 = 66.7\%$) honestly revealed two failure modes that isolated prose critique alone cannot eliminate: (1) \textbf{single-draft root-cause anchoring} when the builder locks onto a wrong initial hypothesis without a stronger deterministic oracle, and (2) \textbf{same-model-family blind spots} when builder and critic share pretraining biases. Both failure modes directly motivated shipping native \texttt{Gate(...)} (\texttt{gate.py}), \texttt{distinct\_from} (\texttt{org\_dsl.py}), and \texttt{porg evolve diagnose} (\texttt{org\_synth.py}). Those v0.2/v0.3 additions have \textbf{not yet been re-benchmarked} on SWE-bench Verified.
+
+\section{Fail-Closed Privacy Firewall and Optional ERC Phase 1 Schemas}
+
+\subsection{Privacy Firewall Design and Exact Boundaries}
+\texttt{src/persona\_org/portable.py} (1,302 LOC) enforces a \textbf{Fail-Closed Privacy Firewall} whenever \texttt{public=True} (default for \texttt{pack\_person}, \texttt{export\_person}, and pool pulls):
+\begin{itemize}
+  \item \textbf{Structural Redaction}: Strips \texttt{knowledge\_mounts}, omits \texttt{general: false} and inactive cards, clears card \texttt{project\_origin} in bundled copies without mutating source files, and replaces raw \texttt{projects\_worked}/\texttt{recent\_history} in \texttt{calibration.json} with aggregate counts.
+  \item \textbf{Content Scanning (\texttt{\_scan\_text\_safety})}: Combines \texttt{\_find\_secret\_hits} (5 regex families: \texttt{sk-}, \texttt{AIza}, \texttt{ghp\_}/\texttt{github\_pat\_}, \texttt{xox*}, PEM headers) and \texttt{\_scan\_privacy\_leaks} (real Unix/Windows host paths such as \texttt{/home/<user>/...}, \texttt{/Users/<user>/...}, \texttt{C:\textbackslash Users\textbackslash <user>\textbackslash ...}, non-placeholder emails, and case-insensitive tokens from \texttt{privacy\_denylist.txt} / \texttt{--denylist}) across \texttt{PERSON.yaml}, \texttt{calibration.json}, \texttt{cards/*.md}, skill text files (\texttt{.md}, \texttt{.txt}, \texttt{.yaml}, \texttt{.yml}, \texttt{.json}), and final rendered exports; any hit raises \texttt{BundleVerificationError}.
+  \item \textbf{Scope Boundaries}: \texttt{verify\_person\_bundle()} enforces SHA-256 integrity, POSIX paths, symlink/script bans, secrets, and injection patterns with \texttt{check\_privacy=False} (privacy filtering is owner-side at pack/export time). Host exports (\texttt{prompt/skill/claude/cursor/a2a}) compute reference \texttt{bundle\_sha256} with \texttt{include\_skills=False}, whereas \texttt{pack\_person()} and \texttt{export\_erc8434\_aid()} use \texttt{include\_skills=True}.
+\end{itemize}
+
+\subsection{Optional Offline ERC Phase 1 Schema Adapters}
+Rather than coupling the core Python runtime to wallets, RPCs, or gas, \texttt{src/persona\_org/erc.py} (537 LOC) provides optional offline adapters aligned with draft Ethereum Agent ERC schemas~\cite{ethereumercs2026}. \texttt{porg people export <id> --to erc8434} emits an unsigned deterministic SHA-256 JSON manifest (\texttt{persona-org/erc-8434-aid/v1}) binding \texttt{bundle\_sha256}, per-skill \texttt{ERC-8338} dual digests (\texttt{md\_sha256} + \texttt{package\_sha256}), an \texttt{ERC-8548} aggregate trial balance, and a self-attested \texttt{ERC-8419} \texttt{reputation\_commitment\_sha256} (\texttt{hash-commitment-v1}, \texttt{private\_pool\_exposed: false}). \texttt{porg evolve receipt} compiles \texttt{org\_sha256}, \texttt{Gate} verdicts, blind-review digests, and \texttt{Outcome} summaries into an \texttt{ERC-8414}/\texttt{ERC-8471} binary SHA-256 \texttt{evidence\_merkle\_root} + \texttt{receipt\_sha256}, verifiable offline via \texttt{porg people verify} and \texttt{porg evolve receipt --verify}. Phase 1 guarantees \textbf{unsigned structural content integrity only}; asymmetric signatures, ZK circuits, and optional L2 escrow contracts are deferred to Phase 2--3 external plugins.
+
+\section{Related Work and Positioning}
+Table~\ref{tab:related} compares \texttt{persona-org} against major multi-agent and coding-agent systems across five neutral architectural axes. Complementary transport protocols MCP~\cite{mcp2024} and A2A~\cite{a2a2025} are supported via \texttt{porg mcp} and \texttt{--to a2a}.
+
+\begin{table}[t]
+\centering
+\scriptsize
+\caption{Comparison across neutral architectural axes.}
+\label{tab:related}
+\begin{tabularx}{\linewidth}{@{}l X X X X X@{}}
+\toprule
+\textbf{System} & \textbf{Context Isolation} & \textbf{Workflow Safety} & \textbf{Deterministic Verification} & \textbf{Cross-Task Memory} & \textbf{Export Privacy} \\
+\midrule
+AutoGen/AG2~\cite{wu2023autogen} & Configurable (shared default) & Imperative Python & Custom tool agent & Session / custom & None built-in \\
+CrewAI~\cite{crewai2024} & Role prompts in shared task & YAML / Python & Custom guardrails & Vector/SQLite store & None built-in \\
+LangGraph~\cite{langgraph2024} & Typed per-node state schemas & Typed graph runtime & Custom tool nodes & Checkpointers + \texttt{BaseStore} & None built-in \\
+Aider~\cite{aider2024} & Single-agent repo map & Git patch apply & Built-in lint + test loop & Repo conventions file & Local git only \\
+SWE-agent / OpenHands~\cite{yang2024sweagent,wang2024openhands} & Sandboxed execution & Container sandbox & Repo test harness & Offline trajectory logs & Container only \\
+Letta (MemGPT)~\cite{packer2023memgpt} & Stateful memory tiers & Server / SDK & Custom tools & Self-editing archival & None built-in \\
+Claude Code / Cursor~\cite{claudecursor2025} & Manual isolated subagents & Host rules/perms & Shell Hooks / terminal & Static rules files & Host-local only \\
+\textbf{\texttt{persona-org}} & \textbf{Compile-time \texttt{blind} + \texttt{blind\_hidden} ACLs} & \textbf{Zero-\texttt{exec} AST + parallel race check} & \textbf{Native diff-bound \texttt{Gate(...)}} & \textbf{FTS5 cards + \texttt{GrowthDirector}} & \textbf{Privacy Firewall + SHA-256 / ERC} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Reproducibility and Cold-Start Quickstart}
+Developers can test a read-only blind reviewer in 10 seconds with zero installation (\texttt{tryouts/claude/rev\_code.md} or \texttt{tryouts/cursor/rev\_code.mdc}), or run the verified CLI sequence below (tested end-to-end on commit \texttt{cb26fa4}; all 129 collected tests run offline via \texttt{python3 -m pytest -q}):
+
+\begin{lstlisting}[language=bash]
+uv tool install git+https://github.com/shangliy/persona-org.git
+porg people init-starters --json
+porg new "Audit pagination edge cases" --synth --dest ./demo-audit
+porg --workspace ./demo-audit run --gate verify_gate
+porg people export rev_code --to erc8434 --out ./demo-audit/rev_code.erc8434.json
+porg people verify ./demo-audit/rev_code.erc8434.json
+porg --workspace ./demo-audit evolve receipt --task-id demo-001 --out ./demo-audit/receipt.json
+porg evolve receipt --verify ./demo-audit/receipt.json
+\end{lstlisting}
+
+\section{Limitations and Threats to Validity}
+\label{sec:limits}
+\begin{enumerate}
+  \item \textbf{Small Held-Out Sample ($N=6$) and Unarchived Raw Traces}: The diagnostic SWE-bench Verified study lacks archived per-task JSONL traces, exact model tags, and USD/token/latency telemetry in the public repository, and is underpowered for statistically significant \texttt{Resolve@1} claims. Open-trace scaling ($N \ge 50$) is immediate future work.
+  \item \textbf{Post-Trace Interventions Not Yet Re-Benchmarked}: Native \texttt{Gate(...)}, cross-family \texttt{distinct\_from}, and \texttt{GrowthDirector} are verified by 129 unit/integration tests but have not yet been ablated on SWE-bench Verified.
+  \item \textbf{Deliberate Friction on Trivial Edits}: Multi-round isolation and HITL gates add latency/token overhead unsuitable for $<20$-line edits.
+  \item \textbf{Correlated Model-Family Blind Spots}: Context isolation removes conversational sycophancy, not correlated reasoning errors shared across identical model families.
+  \item \textbf{Phase 1 Integrity vs. Authenticity}: Unsigned SHA-256 manifests detect accidental drift, not forgery by a party recomputing hashes; signatures, ZK proofs, and L2 contracts are deferred to Phase 2--3.
+  \item \textbf{Regex Privacy Firewall Limits}: \texttt{\_scan\_text\_safety} scans text files (\texttt{.md}, \texttt{.txt}, \texttt{.yaml}, \texttt{.yml}, \texttt{.json}) for paths, emails, 5 secret families, and explicit denylist tokens, but cannot detect semantic paraphrasing of confidential business logic or binary payloads.
+\end{enumerate}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
