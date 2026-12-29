@@ -1,0 +1,282 @@
+"""End-to-end tests for 1-command `porg up` Mission Studio & Live Autonomous Dashboard."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+from persona_org import (
+    PeopleRegistry,
+    prepare_mission,
+    render_mission_studio_html,
+    serve_mission_studio,
+    verify_mission,
+)
+from persona_org.cli import main as cli_main
+
+
+def _http_json(url: str, *, method: str = "GET", payload: dict | None = None, csrf: str | None = None) -> tuple[int, dict]:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Content-Type": "application/json"}
+    if csrf is not None:
+        headers["X-Porg-CSRF"] = csrf
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read().decode("utf-8"))
+
+
+def test_mission_studio_html_js_syntax(tmp_path: Path) -> None:
+    html = render_mission_studio_html(csrf_token="test-csrf-token")
+    assert "1. Build Team" in html
+    assert "2. Goal &amp; Blueprint" in html
+    assert "3. Verify" in html
+    assert "4. Live Dashboard" in html
+
+    if shutil.which("node"):
+        m = re.search(r"<script>(.*?)</script>", html, re.S)
+        assert m is not None
+        js_file = tmp_path / "studio.js"
+        js_file.write_text(m.group(1), encoding="utf-8")
+        proc = subprocess.run(["node", "--check", str(js_file)], capture_output=True, text=True)
+        assert proc.returncode == 0, f"Studio JS syntax error: {proc.stderr}"
+
+
+def test_mission_studio_full_four_stage_http_workflow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Isolated PERSONA_ORG_HOME + external source pool
+    home_dir = tmp_path / "porg_home"
+    (home_dir / "people").mkdir(parents=True)
+    sk_dir = home_dir / "skills" / "anti-slop-check"
+    sk_dir.mkdir(parents=True)
+    (sk_dir / "SKILL.md").write_text(
+        "---\nname: anti-slop-check\ndescription: Remove hollow buzzwords.\n---\n\nCheck concrete proof points.\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PERSONA_ORG_HOME", str(home_dir))
+
+    # External pool to test /api/team/pull
+    ext_pool = tmp_path / "ext_pool"
+    ext_reg = PeopleRegistry(global_dir=ext_pool / "people")
+    ext_reg.create(
+        "buyer_ext",
+        persona="skeptical_buyer",
+        display_name="External Cold Buyer",
+        traits=["Demand concrete numbers before believing launch copy."],
+        scope="global",
+    )
+
+    dry_fixtures = {
+        "skeptical_buyer": {
+            "verdict": "APPROVE",
+            "severity": "none",
+            "findings": ["Benchmarks and claims verified."],
+            "required_fixes": [],
+        },
+        "brand_strategist": {
+            "verdict": "READY_TO_PUBLISH",
+            "verified_defects": [],
+            "action_plan": ["Publish launch post."],
+            "rationale": "All blind buyer checks passed.",
+        },
+        "gtm_operator": {
+            "verdict": "REVISION_READY",
+            "changes_made": ["Refined draft.md"],
+            "verification_summary": "Checked concrete proof points.",
+        },
+    }
+
+    srv = serve_mission_studio(
+        initial_idea="Polish launch post for persona-org without hype",
+        domain="gtm-brand",
+        dry_run_fixtures=dry_fixtures,
+        host="127.0.0.1",
+        port=0,
+    )
+    port = srv.server_address[1]
+    base = f"http://127.0.0.1:{port}"
+    csrf = srv.csrf_token  # type: ignore[attr-defined]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        # 0. Security: POST without CSRF rejected with 403
+        code, err = _http_json(
+            f"{base}/api/team/create",
+            method="POST",
+            payload={"person_id": "gtm_nova", "persona": "gtm_operator"},
+        )
+        assert code == 403
+        assert "CSRF" in err["error"]
+
+        # 1. Stage 1: Create, Equip, and Pull team members
+        code, created = _http_json(
+            f"{base}/api/team/create",
+            method="POST",
+            csrf=csrf,
+            payload={
+                "person_id": "gtm_nova",
+                "persona": "gtm_operator",
+                "display_name": "Nova GTM Writer",
+                "traits": ["Lead with concrete benchmarks."],
+            },
+        )
+        assert code == 200 and created["person_id"] == "gtm_nova"
+
+        code, eq = _http_json(
+            f"{base}/api/team/equip",
+            method="POST",
+            csrf=csrf,
+            payload={"person_id": "gtm_nova", "skill_name": "anti-slop-check"},
+        )
+        assert code == 200 and "anti-slop-check" in eq["skills"]
+
+        code, pulled = _http_json(
+            f"{base}/api/team/pull",
+            method="POST",
+            csrf=csrf,
+            payload={"source": f"{ext_pool}:buyer_ext"},
+        )
+        assert code == 200 and pulled["person_id"] == "buyer_ext"
+
+        # 2. Stage 2: Synthesize & Compile blueprint org.py
+        code, syn = _http_json(
+            f"{base}/api/blueprint/synthesize",
+            method="POST",
+            csrf=csrf,
+            payload={
+                "goal": "Polish launch post for persona-org without hype",
+                "domain": "gtm-brand",
+                "budget_usd": 12.0,
+                "max_rounds": 2,
+                "gate_cmd": "",
+                "role_overrides": {"builder": "gtm_nova", "critic": "buyer_ext"},
+            },
+        )
+        assert code == 200
+        assert "'gtm_nova'" in syn["org_py"]
+        assert "'buyer_ext'" in syn["org_py"]
+
+        proj_dir = tmp_path / "launch_mission"
+        code, comp = _http_json(
+            f"{base}/api/blueprint/compile",
+            method="POST",
+            csrf=csrf,
+            payload={
+                "goal": "Polish launch post for persona-org without hype",
+                "domain": "gtm-brand",
+                "dest": str(proj_dir),
+                "budget_usd": 12.0,
+                "max_rounds": 2,
+                "org_py": syn["org_py"],
+                "acceptance_criteria": ["Zero buzzwords", "Concrete metrics included"],
+            },
+        )
+        assert code == 200
+        assert comp["verification"]["ok"] is True
+        assert (proj_dir / "org.py").is_file()
+        assert (proj_dir / "PROJECT.yaml").is_file()
+
+        # 3. Stage 3: Verify endpoint confirms green
+        code, ver = _http_json(f"{base}/api/verify", method="POST", csrf=csrf, payload={})
+        assert code == 200 and ver["ok"] is True
+
+        # 4. Stage 4: Launch autonomous run & poll live dashboard state
+        code, launched = _http_json(f"{base}/api/launch", method="POST", csrf=csrf, payload={"rounds": 1})
+        assert code == 200
+
+        deadline = time.time() + 10.0
+        snap = {}
+        while time.time() < deadline:
+            _, st = _http_json(f"{base}/api/state")
+            snap = st
+            if not st["runner"]["is_running"] and st["runner"]["status"] != "IDLE":
+                break
+            time.sleep(0.05)
+
+        assert snap["stage"] == "4_live"
+        assert snap["runner"]["status"] in ("AWAITING_HUMAN_DECISION", "COMPLETED", "MAX_ROUNDS_REACHED", "CONVERGED"), snap["runner"]
+        assert snap["board"] is not None
+        assert len(snap["board"]["roster"]) == 3
+        assert len(snap["runner"]["events"]) >= 2
+
+        # If paused at HITL gate, verify 1-click /api/approve works!
+        if snap["board"]["inbox"]:
+            code, app_res = _http_json(
+                f"{base}/api/approve",
+                method="POST",
+                csrf=csrf,
+                payload={"approve_all": True, "resume": False},
+            )
+            assert code == 200
+            assert app_res["count"] >= 1
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_cli_porg_up_yes_autonomous_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    home_dir = tmp_path / "cli_home"
+    (home_dir / "people").mkdir(parents=True)
+    monkeypatch.setenv("PERSONA_ORG_HOME", str(home_dir))
+
+    fixtures_file = tmp_path / "dry.json"
+    fixtures_file.write_text(
+        json.dumps(
+            {
+                "skeptical_buyer": {
+                    "verdict": "APPROVE",
+                    "severity": "none",
+                    "findings": ["Sharp copy."],
+                    "required_fixes": [],
+                },
+                "brand_strategist": {
+                    "verdict": "READY_TO_PUBLISH",
+                    "verified_defects": [],
+                    "action_plan": ["Publish."],
+                    "rationale": "Approved for human gate.",
+                },
+                "gtm_operator": {
+                    "verdict": "REVISION_READY",
+                    "changes_made": ["Updated draft.md"],
+                    "verification_summary": "Verified.",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    dest_dir = tmp_path / "gtm_auto"
+    rc = cli_main(
+        [
+            "up",
+            "Launch persona-org v0.3 developer announcement",
+            "--domain",
+            "gtm-brand",
+            "--dir",
+            str(dest_dir),
+            "--budget",
+            "10",
+            "--rounds",
+            "1",
+            "--dry-run-json",
+            str(fixtures_file),
+            "--yes",
+            "--json",
+        ]
+    )
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["verification"]["ok"] is True
+    assert out["run_result"]["status"] in ("AWAITING_HUMAN_DECISION", "COMPLETED", "MAX_ROUNDS_REACHED")
+    assert (dest_dir / "org.py").is_file()
+    assert (dest_dir / "BOARD.md").is_file()

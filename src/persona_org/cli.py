@@ -32,9 +32,17 @@ from .dx import (
     start_project,
 )
 from .mcp_server import PersonaMCPServer
+from .mission import MissionRunner, prepare_mission, serve_mission_studio
 from .org_dsl import compile_org_source, decompile_project_to_org_py
 from .org_synth import OrgArchive, diagnose_project_org, evolve_org_py, synthesize_org
 from .people import PeopleRegistry, VALID_CARD_KINDS
+from .portable import (
+    EXPORT_TARGETS,
+    export_person,
+    pack_person,
+    pull_person,
+    verify_person_bundle,
+)
 from .project import ProjectRuntime, load_project
 from .providers import DryRunProvider, ProviderRegistry
 from .scheduler import TaskScheduler
@@ -146,12 +154,39 @@ def build_parser() -> argparse.ArgumentParser:
         dest="action",
         required=True,
         title="commands",
-        metavar="{new,run,status,people,evolve,mcp}",
+        metavar="{up,new,run,status,people,evolve,mcp}",
     )
 
     # =========================================================================
-    # 6 ORTHOGONAL PRIMARY VERBS (shown in `porg --help`)
+    # PRIMARY COMMANDS (shown in `porg --help`)
     # =========================================================================
+
+    # 0. `porg up`: 1-command Mission Studio (Build Team -> Goal & Blueprint -> Verify -> Autonomous Run + Live Dashboard)
+    p_up = sub.add_parser(
+        "up",
+        help="1-command Mission Studio & Live Dashboard: Build Team -> Blueprint org.py -> Verify -> Autonomous Run",
+    )
+    p_up.add_argument("idea", nargs="?", default="", help="Optional task goal / idea (can also enter in Studio UI)")
+    p_up.add_argument("--dir", "--dest", dest="dest", type=Path, default=None, help="Target project directory")
+    p_up.add_argument("--domain", default=None, help="Domain blueprint (coding-software, research-paper, gtm-brand, content-creator, rsi-benchmark)")
+    p_up.add_argument("--budget", type=float, default=25.0, help="Hard USD budget cap")
+    p_up.add_argument("--rounds", type=int, default=3, help="Max autonomous loop rounds")
+    p_up.add_argument("--gate-cmd", default=None, help="Optional deterministic Gate command (e.g. 'pytest -q')")
+    p_up.add_argument("--pull", action="append", default=[], help="Pull Person (+ skills) before staffing (e.g. github:shangliy/persona-pool/rev_code)")
+    p_up.add_argument("--assign", default=None, help="Explicit role=person_id overrides (comma-separated)")
+    p_up.add_argument("--provider", default="auto")
+    p_up.add_argument("--provider-map", default=None)
+    p_up.add_argument("--model", default=None)
+    p_up.add_argument("--base-url", default=None)
+    p_up.add_argument("--dry-run-json", type=Path, default=None)
+    p_up.add_argument("--yes", "-y", dest="auto_yes", action="store_true", help="Run non-interactively: staff -> compile -> verify -> run autonomously")
+    p_up.add_argument("--web", action="store_true", help="Serve the live Mission Studio & Dashboard alongside autonomous run")
+    p_up.add_argument("--host", default="127.0.0.1")
+    p_up.add_argument("--port", type=int, default=8765)
+    p_up.add_argument("--allow-non-local", action="store_true")
+    p_up.add_argument("--no-browser", action="store_true", help="Do not auto-open system browser")
+    p_up.add_argument("--people-scope", choices=("global", "local"), default="global")
+    p_up.add_argument("--force", action="store_true")
 
     # 1. `porg new`: Create from idea / synthesize org.py / compile org.py / decompile
     p_new = sub.add_parser(
@@ -298,6 +333,43 @@ def build_parser() -> argparse.ArgumentParser:
     ppl_grad.add_argument("--force", action="store_true")
 
     ppl_sub.add_parser("skills", help="List all discoverable Skills across project, ~/.persona-org, and coding-agent hosts")
+
+    ppl_pack = ppl_sub.add_parser(
+        "pack",
+        help="Pack a Person (+ cards + skills + MANIFEST.json SHA-256) into a portable bundle",
+    )
+    ppl_pack.add_argument("person_id")
+    ppl_pack.add_argument("--out", type=Path, default=None, help="Output file (.person.tar.gz) or directory")
+    ppl_pack.add_argument("--format", dest="pack_format", choices=("dir", "tar.gz"), default=None)
+    ppl_pack.add_argument("--include-private", action="store_true", help="Include local mounts, private cards, and raw history")
+    ppl_pack.add_argument("--no-skills", action="store_true", help="Do not bundle referenced skills/")
+    ppl_pack.add_argument("--allow-skill-scripts", action="store_true", help="Allow trusted skills containing script files")
+    ppl_pack.add_argument("--force", action="store_true")
+
+    ppl_ver = ppl_sub.add_parser("verify", help="Verify MANIFEST.json SHA-256 integrity and supply-chain safety of a Person Bundle")
+    ppl_ver.add_argument("bundle_path", type=Path)
+    ppl_ver.add_argument("--allow-skill-scripts", action="store_true")
+
+    ppl_exp = ppl_sub.add_parser(
+        "export",
+        help="Export a Person to standalone SKILL.md, Claude subagent, Cursor rule, A2A agent.json, or prompt (zero porg dependency)",
+    )
+    ppl_exp.add_argument("person_id")
+    ppl_exp.add_argument("--to", dest="export_target", choices=EXPORT_TARGETS, required=True)
+    ppl_exp.add_argument("--out", type=Path, default=None, help="Write exported artifact to file instead of stdout")
+    ppl_exp.add_argument("--include-private", action="store_true")
+    ppl_exp.add_argument("--max-cards", type=int, default=8)
+    ppl_exp.add_argument("--endpoint-url", default="", help="Optional endpoint URL for --to a2a")
+
+    ppl_pull = ppl_sub.add_parser(
+        "pull",
+        help="Install a Person (+ skills) from github:owner/repo/person_id, local bundle, pool dir, or https:// URL",
+    )
+    ppl_pull.add_argument("source", help="e.g. github:shangliy/persona-pool/rev_code, ./rev_code.person.tar.gz, or https://...")
+    ppl_pull.add_argument("--scope", choices=("global", "local"), default="global")
+    ppl_pull.add_argument("--skills-dir", type=Path, default=None)
+    ppl_pull.add_argument("--allow-skill-scripts", action="store_true")
+    ppl_pull.add_argument("--force", action="store_true")
 
     # 5. `porg evolve`: Trace-driven diagnosis, AST org.py mutation & Pareto OrgArchive
     p_evo = sub.add_parser(
@@ -564,6 +636,149 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return _emit(res, pretty_kind="setup-agent", as_json=args.as_json)
             PersonaMCPServer().serve_stdio()
+            return 0
+
+        if args.action == "up":
+            import webbrowser
+
+            dry_fixtures = (
+                json.loads(args.dry_run_json.read_text(encoding="utf-8"))
+                if args.dry_run_json
+                else None
+            )
+            role_ov = _parse_kv_pairs(args.assign, flag="--assign")
+            pmap = _parse_kv_pairs(args.provider_map, flag="--provider-map")
+
+            def _bind_studio(**kwargs: Any):
+                try:
+                    return serve_mission_studio(**kwargs)
+                except OSError:
+                    if kwargs.get("port", 0) != 0:
+                        kwargs["port"] = 0
+                        return serve_mission_studio(**kwargs)
+                    raise
+
+            if args.auto_yes:
+                idea_txt = (args.idea or "").strip()
+                if not idea_txt:
+                    raise ValueError("`porg up --yes` requires an idea/goal argument (or omit `--yes` to use the interactive Studio)")
+                prep = prepare_mission(
+                    idea_txt,
+                    dest=args.dest,
+                    domain=args.domain,
+                    budget_usd=args.budget,
+                    max_rounds=args.rounds,
+                    gate_cmd=args.gate_cmd,
+                    pull_sources=args.pull or None,
+                    role_overrides=role_ov or None,
+                    people_scope=args.people_scope,
+                    activate_goal=True,
+                    force=args.force,
+                    providers_config=args.providers_config,
+                    has_dry_run=dry_fixtures is not None,
+                )
+                if not prep["verification"]["ok"]:
+                    return _emit(prep, code=1, pretty_kind="up", as_json=args.as_json)
+
+                runner = MissionRunner(
+                    providers_config=args.providers_config,
+                    dry_run_fixtures=dry_fixtures,
+                )
+                proj_path = Path(prep["project_dir"])
+                if args.web:
+                    runner.start_background(
+                        proj_path,
+                        prompt=idea_txt,
+                        rounds=args.rounds,
+                        provider=args.provider,
+                        provider_map=pmap,
+                        model=args.model,
+                        base_url=args.base_url,
+                    )
+                    srv = _bind_studio(
+                        initial_idea=idea_txt,
+                        project_dir=proj_path,
+                        domain=prep["domain"],
+                        budget_usd=args.budget,
+                        max_rounds=args.rounds,
+                        gate_cmd=args.gate_cmd,
+                        role_overrides=role_ov,
+                        providers_config=args.providers_config,
+                        dry_run_fixtures=dry_fixtures,
+                        runner=runner,
+                        initial_stage="4_live",
+                        host=args.host,
+                        port=args.port,
+                        allow_non_local=args.allow_non_local,
+                    )
+                    actual_port = srv.server_address[1]
+                    url = f"http://{args.host}:{actual_port}"
+                    print(f"porg up · Live Autonomous Dashboard running at {url} (Ctrl-C to stop)", flush=True)
+                    if not args.no_browser:
+                        try:
+                            webbrowser.open(url)
+                        except Exception:
+                            pass
+                    try:
+                        srv.serve_forever()
+                    except KeyboardInterrupt:
+                        runner.stop()
+                    finally:
+                        srv.server_close()
+                    return 0
+
+                run_res = runner.run_sync(
+                    proj_path,
+                    prompt=idea_txt,
+                    rounds=args.rounds,
+                    provider=args.provider,
+                    provider_map=pmap,
+                    model=args.model,
+                    base_url=args.base_url,
+                )
+                prep["status"] = str(run_res.get("status") or prep["status"])
+                prep["run_result"] = run_res
+                return _emit(prep, pretty_kind="up", as_json=args.as_json)
+
+            # Interactive 4-Stage Mission Studio + Live Dashboard
+            if args.pull:
+                reg_pre = PeopleRegistry(None)
+                for src in args.pull:
+                    pull_person(src, registry=reg_pre, scope=args.people_scope, force=True)
+
+            srv = _bind_studio(
+                initial_idea=(args.idea or "").strip(),
+                project_dir=args.dest,
+                domain=args.domain,
+                budget_usd=args.budget,
+                max_rounds=args.rounds,
+                gate_cmd=args.gate_cmd,
+                role_overrides=role_ov,
+                providers_config=args.providers_config,
+                dry_run_fixtures=dry_fixtures,
+                host=args.host,
+                port=args.port,
+                allow_non_local=args.allow_non_local,
+            )
+            actual_port = srv.server_address[1]
+            url = f"http://{args.host}:{actual_port}"
+            print(
+                f"porg up · Mission Studio & Live Dashboard -> {url}\n"
+                "  1. Build Team (Recruit / Pull / Create / Equip) -> 2. Goal & Blueprint org.py -> 3. Verify -> 4. Launch Autonomous Run\n"
+                "  Press Ctrl-C to stop.",
+                flush=True,
+            )
+            if not args.no_browser:
+                try:
+                    webbrowser.open(url)
+                except Exception:
+                    pass
+            try:
+                srv.serve_forever()
+            except KeyboardInterrupt:
+                srv.mission_runner.stop()  # type: ignore[attr-defined]
+            finally:
+                srv.server_close()
             return 0
 
         if args.action == "start":
@@ -921,6 +1136,64 @@ def main(argv: list[str] | None = None) -> int:
                     force=args.force,
                 )
                 return _emit(res)
+            if args.ppl_action == "pack":
+                rt = reg_ppl.require(args.person_id)
+                default_out = (
+                    Path(f"{rt.spec.person_id}.person")
+                    if args.pack_format == "dir"
+                    else Path(f"{rt.spec.person_id}.person.tar.gz")
+                )
+                res = pack_person(
+                    rt,
+                    args.out or default_out,
+                    fmt=args.pack_format,
+                    public=not args.include_private,
+                    include_skills=not args.no_skills,
+                    workspace_root=ws_ppl if has_ppl_ws else None,
+                    allow_skill_scripts=args.allow_skill_scripts,
+                    force=args.force,
+                )
+                return _emit(res, pretty_kind="people-pack", as_json=args.as_json)
+            if args.ppl_action == "verify":
+                res = verify_person_bundle(
+                    args.bundle_path,
+                    allow_skill_scripts=args.allow_skill_scripts,
+                )
+                return _emit(
+                    res,
+                    code=0 if res["ok"] else 1,
+                    pretty_kind="people-verify",
+                    as_json=args.as_json,
+                )
+            if args.ppl_action == "export":
+                rt = reg_ppl.require(args.person_id)
+                res = export_person(
+                    rt,
+                    target=args.export_target,
+                    public=not args.include_private,
+                    max_cards=args.max_cards,
+                    workspace_root=ws_ppl if has_ppl_ws else None,
+                    endpoint_url=args.endpoint_url,
+                )
+                if args.out is not None:
+                    out_file = args.out.expanduser().resolve()
+                    out_file.parent.mkdir(parents=True, exist_ok=True)
+                    out_file.write_text(res["content"], encoding="utf-8")
+                    res = {k: v for k, v in res.items() if k != "content"}
+                    res["out_path"] = str(out_file)
+                return _emit(res, pretty_kind="people-export", as_json=args.as_json)
+            if args.ppl_action == "pull":
+                if args.scope == "local":
+                    reg_ppl = PeopleRegistry(ws_ppl)
+                res = pull_person(
+                    args.source,
+                    registry=reg_ppl,
+                    scope=args.scope,
+                    skills_dest_dir=args.skills_dir,
+                    force=args.force,
+                    allow_skill_scripts=args.allow_skill_scripts,
+                )
+                return _emit(res, pretty_kind="people-pull", as_json=args.as_json)
 
         ws, resolved_wd = resolve_workspace_and_workdir(
             args.workspace, getattr(args, "work_dir", None)
