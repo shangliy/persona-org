@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 580" width="1140" height="580" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7e22ce"/>
+    </marker>
+  </defs>
+
+  <rect width="1140" height="580" fill="#ffffff"/>
+  <text x="570" y="34" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">Figure 1: persona-org End-to-End Pipeline, Physical Blind Isolation &amp; Background Evolution</text>
+
+  <!-- Stage 1: Org-as-Code & People Registry -->
+  <rect x="24" y="56" width="262" height="292" rx="10" fill="#f8fafc" stroke="#334155" stroke-width="1.6"/>
+  <text x="155" y="82" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0f172a">Stage 1: Org-as-Code (org.py)</text>
+  <text x="155" y="100" text-anchor="middle" font-size="11" fill="#475569">Safe ast.parse Compiler (Zero exec())</text>
+
+  <rect x="40" y="116" width="230" height="44" rx="6" fill="#e2e8f0"/>
+  <text x="155" y="135" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1e293b">Static IR Checks</text>
+  <text x="155" y="151" text-anchor="middle" font-size="10.2" fill="#334155">Blind ACL + Parallel Race Checks</text>
+
+  <rect x="40" y="174" width="230" height="44" rx="6" fill="#e0f2fe" stroke="#0284c7" stroke-width="1"/>
+  <text x="155" y="193" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0369a1">Person = new Persona()</text>
+  <text x="155" y="209" text-anchor="middle" font-size="10.2" fill="#075985">Dual-Scope Pool + Set Skill Resolution</text>
+
+  <rect x="40" y="232" width="230" height="44" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="1"/>
+  <text x="155" y="251" text-anchor="middle" font-size="11.5" font-weight="600" fill="#92400e">SQLite FTS5 Memory</text>
+  <text x="155" y="267" text-anchor="middle" font-size="10.2" fill="#78350f">Utility Cards + calibration.json</text>
+
+  <rect x="40" y="290" width="230" height="42" rx="6" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/>
+  <text x="155" y="309" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">Cold-Start Starter Pack</text>
+  <text x="155" y="324" text-anchor="middle" font-size="10" fill="#475569">rev_code, eng_dev, prof_paper</text>
+
+  <!-- Stage 2: Isolated Blackboard Runtime & Deterministic Gate -->
+  <rect x="320" y="56" width="494" height="292" rx="10" fill="#f8fafc" stroke="#1e293b" stroke-width="1.8"/>
+  <text x="567" y="82" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0f172a">Stage 2: Isolated Blackboard Runtime &amp; Deterministic Gate</text>
+
+  <!-- Builder / Advisor side -->
+  <rect x="338" y="100" width="194" height="74" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4"/>
+  <text x="435" y="122" text-anchor="middle" font-size="12" font-weight="700" fill="#1d4ed8">Builder / Advisor</text>
+  <text x="435" y="140" text-anchor="middle" font-size="10.5" fill="#1e40af">Edits candidate.patch</text>
+  <text x="435" y="156" text-anchor="middle" font-size="10.5" fill="#1e40af">&amp; private solver notes</text>
+
+  <!-- Scratchpad (blind_hidden) -->
+  <rect x="338" y="190" width="194" height="54" rx="6" fill="#fef2f2" stroke="#dc2626" stroke-width="1.3" stroke-dasharray="5,3"/>
+  <text x="435" y="213" text-anchor="middle" font-size="11.2" font-weight="700" fill="#991b1b">solver_notes.md</text>
+  <text x="435" y="230" text-anchor="middle" font-size="10" fill="#b91c1c">blind_hidden=True (ACL blocked)</text>
+
+  <!-- Physical Blind Isolation Wall in clean 72px channel (x=532..604) -->
+  <line x1="568" y1="98" x2="568" y2="250" stroke="#b91c1c" stroke-width="2.6" stroke-dasharray="6,4"/>
+  <rect x="541" y="150" width="54" height="36" rx="5" fill="#b91c1c"/>
+  <text x="568" y="165" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">BLIND</text>
+  <text x="568" y="179" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">WALL</text>
+
+  <!-- Blind Critic side -->
+  <rect x="604" y="100" width="192" height="144" rx="8" fill="#fff7ed" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="700" y="122" text-anchor="middle" font-size="12" font-weight="700" fill="#9a3412">Blind Critic (Read-Only)</text>
+  <text x="700" y="140" text-anchor="middle" font-size="10.3" fill="#9a3412">blind=True, distinct_from</text>
+  <text x="700" y="160" text-anchor="middle" font-size="10.3" fill="#7c2d12">Reads ONLY:</text>
+  <text x="700" y="177" text-anchor="middle" font-size="10.3" fill="#7c2d12">- candidate.patch</text>
+  <text x="700" y="193" text-anchor="middle" font-size="10.3" fill="#7c2d12">- gate_report.json</text>
+  <text x="700" y="214" text-anchor="middle" font-size="10" font-weight="700" fill="#c2410c">Validator: file:line anchors</text>
+  <text x="700" y="229" text-anchor="middle" font-size="10" font-weight="700" fill="#c2410c">Zero author chat history</text>
+
+  <!-- Deterministic Gate -->
+  <rect x="338" y="274" width="458" height="58" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.6"/>
+  <text x="567" y="297" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">Native Deterministic Gate(...) (pytest / audit / lint)</text>
+  <text x="567" y="316" text-anchor="middle" font-size="10.5" fill="#047857">Emits GATE_PASS / GATE_FAIL + diff SHA-256 -> gate_report.json</text>
+
+  <!-- Internal Stage 2 Workflow Arrows -->
+  <line x1="435" y1="244" x2="435" y2="272" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="700" y1="274" x2="700" y2="246" stroke="#059669" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+  <text x="444" y="263" font-size="9.5" fill="#475569">patch</text>
+  <text x="708" y="263" font-size="9.5" fill="#047857">gate report</text>
+
+  <!-- Stage 3: Privacy Firewall & Portable/ERC Exports -->
+  <rect x="848" y="56" width="268" height="292" rx="10" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.6"/>
+  <text x="982" y="82" text-anchor="middle" font-size="13.5" font-weight="700" fill="#134e4a">Stage 3: Firewall &amp; Exports</text>
+
+  <rect x="864" y="98" width="236" height="80" rx="6" fill="#ccfbf1" stroke="#0d9488" stroke-width="1.2"/>
+  <text x="982" y="118" text-anchor="middle" font-size="11.2" font-weight="700" fill="#115e59">Fail-Closed Privacy Firewall</text>
+  <text x="982" y="136" text-anchor="middle" font-size="10.2" fill="#134e4a">Strips mounts, project_origin, history</text>
+  <text x="982" y="152" text-anchor="middle" font-size="10.2" fill="#134e4a">Blocks host paths, emails, denylist</text>
+  <text x="982" y="168" text-anchor="middle" font-size="10.2" fill="#134e4a">Private pool stays local by default</text>
+
+  <rect x="864" y="192" width="236" height="66" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="982" y="212" text-anchor="middle" font-size="11.2" font-weight="700" fill="#0f172a">Host-Native Exports</text>
+  <text x="982" y="230" text-anchor="middle" font-size="10.2" fill="#334155">Claude Code / Cursor / SKILL.md</text>
+  <text x="982" y="246" text-anchor="middle" font-size="10.2" fill="#334155">A2A agent.json &amp; .person.tar.gz</text>
+
+  <rect x="864" y="272" width="236" height="62" rx="6" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.2"/>
+  <text x="982" y="292" text-anchor="middle" font-size="11.2" font-weight="700" fill="#3730a3">Optional ERC Phase 1 JSON</text>
+  <text x="982" y="309" text-anchor="middle" font-size="10" fill="#312e81">ERC-8434 AID &amp; ERC-8338 Digests</text>
+  <text x="982" y="324" text-anchor="middle" font-size="10" fill="#312e81">ERC-8419 KYA &amp; ERC-8414 Receipts</text>
+
+  <!-- Stage 4: Always-On Background GrowthDirector -->
+  <rect x="24" y="408" width="1092" height="148" rx="10" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.6"/>
+  <text x="570" y="434" text-anchor="middle" font-size="13.5" font-weight="700" fill="#581c87">Stage 4: Background GrowthDirector (porg evolve watch / reflect / growth)</text>
+
+  <rect x="44" y="452" width="234" height="84" rx="8" fill="#ffffff" stroke="#a855f7" stroke-width="1.2"/>
+  <text x="161" y="476" text-anchor="middle" font-size="11.8" font-weight="700" fill="#6b21a8">1. Outcome Receipts</text>
+  <text x="161" y="495" text-anchor="middle" font-size="10.5" fill="#4c1d95">pass / fail / partial logs</text>
+  <text x="161" y="512" text-anchor="middle" font-size="10.5" fill="#4c1d95">missed defects &amp; false positives</text>
+
+  <rect x="314" y="452" width="238" height="84" rx="8" fill="#ffffff" stroke="#a855f7" stroke-width="1.2"/>
+  <text x="433" y="476" text-anchor="middle" font-size="11.8" font-weight="700" fill="#6b21a8">2. Prediction vs. Reality</text>
+  <text x="433" y="495" text-anchor="middle" font-size="10.5" fill="#4c1d95">Join decisions.jsonl against</text>
+  <text x="433" y="512" text-anchor="middle" font-size="10.5" fill="#4c1d95">Gate &amp; real-world outcomes</text>
+
+  <rect x="588" y="452" width="238" height="84" rx="8" fill="#ffffff" stroke="#a855f7" stroke-width="1.2"/>
+  <text x="707" y="476" text-anchor="middle" font-size="11.8" font-weight="700" fill="#6b21a8">3. Prune-before-Promote</text>
+  <text x="707" y="495" text-anchor="middle" font-size="10.5" fill="#4c1d95">Evict low-utility/stale cards</text>
+  <text x="707" y="512" text-anchor="middle" font-size="10.5" fill="#4c1d95">before adding new lessons</text>
+
+  <rect x="862" y="452" width="234" height="84" rx="8" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.3"/>
+  <text x="979" y="476" text-anchor="middle" font-size="11.8" font-weight="700" fill="#581c87">4. Skill &amp; Org Upgrades</text>
+  <text x="979" y="495" text-anchor="middle" font-size="10.5" fill="#4c1d95">Graduate SKILL.md packs</text>
+  <text x="979" y="512" text-anchor="middle" font-size="10.5" fill="#4c1d95">Pareto OrgArchive + Report</text>
+
+  <!-- Inter-stage horizontal arrows -->
+  <line x1="286" y1="202" x2="318" y2="202" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="814" y1="202" x2="846" y2="202" stroke="#0f766e" stroke-width="2" marker-end="url(#arrow-teal)"/>
+  <line x1="278" y1="494" x2="312" y2="494" stroke="#334155" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <line x1="552" y1="494" x2="586" y2="494" stroke="#334155" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <line x1="826" y1="494" x2="860" y2="494" stroke="#334155" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- Cleanly separated, labeled feedback arrows between top and bottom -->
+  <path d="M 567 348 L 567 382 L 161 382 L 161 406" fill="none" stroke="#334155" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <text x="364" y="376" text-anchor="middle" font-size="10.5" font-weight="600" fill="#334155">decisions.jsonl + Gate + Outcome traces</text>
+
+  <path d="M 979 408 L 979 366 L 155 366 L 155 350" fill="none" stroke="#7e22ce" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arrow-purple)"/>
+  <text x="780" y="361" text-anchor="middle" font-size="10.5" font-weight="600" fill="#7e22ce">Approved Person cards, Skills &amp; evolved org.py</text>
+</svg>
