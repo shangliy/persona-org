@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import secrets
+import subprocess
 import threading
 from typing import Any
 from urllib.parse import urlparse
@@ -21,7 +22,7 @@ from urllib.parse import urlparse
 import yaml
 
 from .board import collect_board_data, write_board_markdown
-from .dx import approve_inbox_items, pick_primary_route, run_doctor, slugify
+from .dx import approve_inbox_items, collect_inbox, pick_primary_route, run_doctor, slugify
 from .growth import GrowthDirector, record_outcome
 from .org_dsl import compile_org_source, parse_org_dsl
 from .org_synth import synthesize_org
@@ -34,6 +35,194 @@ from .skills_engine import discover_skills
 from .spec import validate_organization
 
 _MAX_STUDIO_BODY_BYTES = 262_144
+_MAX_DIFF_PREVIEW_CHARS = 32_000
+_ARTIFACT_DIFF_CANDIDATES: tuple[str, ...] = (
+    "changes.diff",
+    "candidate.patch",
+    "harness.diff",
+    "patch.diff",
+)
+
+
+def _read_bounded_artifact_diff(root: Path, *, max_chars: int) -> dict[str, Any] | None:
+    """Safely read up to `max_chars` from a workspace-contained non-symlink patch artifact."""
+    max_bytes = (max_chars * 4) + 1
+    for rel in _ARTIFACT_DIFF_CANDIDATES:
+        cand = root / rel
+        try:
+            if cand.is_symlink() or not cand.is_file():
+                continue
+            resolved = cand.resolve()
+            if not resolved.is_relative_to(root):
+                continue
+            total_size = resolved.stat().st_size
+            with resolved.open("rb") as fh:
+                raw_bytes = fh.read(max_bytes)
+        except OSError:
+            continue
+        raw = raw_bytes.decode("utf-8", errors="replace")
+        if not raw.strip():
+            continue
+        truncated = len(raw) > max_chars or total_size > len(raw_bytes)
+        return {
+            "source": f"artifact:{rel}",
+            "has_diff": True,
+            "diff": raw[:max_chars],
+            "truncated": truncated,
+            "total_chars": max(len(raw), total_size if truncated else len(raw)),
+            "status_short": "",
+        }
+    return None
+
+
+def _collect_workspace_diff(ws: Path, *, max_chars: int = _MAX_DIFF_PREVIEW_CHARS) -> dict[str, Any]:
+    """Read-only workspace diff preview (scoped git diff or workspace patch artifact) for HITL review."""
+    root = ws.expanduser().resolve()
+    git_base = ["git", "-c", "core.fsmonitor=false", "-c", "diff.external="]
+    git_error: str | None = None
+    is_repo_root = False
+
+    try:
+        top_proc = subprocess.run(
+            [*git_base, "rev-parse", "--show-toplevel"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if top_proc.returncode == 0 and top_proc.stdout.strip():
+            toplevel = Path(top_proc.stdout.strip()).resolve()
+            is_repo_root = toplevel == root
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        git_error = f"{type(exc).__name__}: {exc}"
+
+    if is_repo_root:
+        try:
+            has_head = (
+                subprocess.run(
+                    [*git_base, "rev-parse", "--verify", "HEAD"],
+                    cwd=str(root),
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                ).returncode
+                == 0
+            )
+            diff_cmd = (
+                [*git_base, "diff", "--no-ext-diff", "--no-textconv", "HEAD", "--", "."]
+                if has_head
+                else [*git_base, "diff", "--no-ext-diff", "--no-textconv", "--", "."]
+            )
+            diff_proc = subprocess.run(
+                diff_cmd,
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=10,
+                check=False,
+            )
+            stat_proc = subprocess.run(
+                [*git_base, "status", "--short", "--", "."],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=5,
+                check=False,
+            )
+            raw = diff_proc.stdout
+            if not raw.strip() and stat_proc.stdout.strip():
+                raw = "# Modified/untracked files (no tracked diff against HEAD):\n" + stat_proc.stdout
+            if raw.strip():
+                return {
+                    "source": "git",
+                    "has_diff": True,
+                    "diff": raw[:max_chars],
+                    "truncated": len(raw) > max_chars,
+                    "total_chars": len(raw),
+                    "status_short": stat_proc.stdout.strip(),
+                }
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            git_error = f"{type(exc).__name__}: {exc}"
+
+    # Check workspace patch artifacts (always checked when not repo root OR when git tree is clean)
+    art = _read_bounded_artifact_diff(root, max_chars=max_chars)
+    if art is not None:
+        if git_error:
+            art["warning"] = git_error
+        return art
+
+    out: dict[str, Any] = {
+        "source": "git" if is_repo_root else "none",
+        "has_diff": False,
+        "diff": "",
+        "truncated": False,
+        "total_chars": 0,
+        "status_short": "",
+    }
+    if git_error:
+        out["warning"] = git_error
+    return out
+
+
+def _reject_inbox_item(
+    sched: TaskScheduler,
+    item_id: str,
+    *,
+    reason: str = "Changes requested via Mission Studio",
+) -> dict[str, Any]:
+    """Reject a currently pending HITL decision, queued approval, or memory proposal with critique feedback."""
+    iid = str(item_id or "").strip()
+    if not iid:
+        raise ValueError("Provide a non-empty `item_id` (e.g. dec-... or mem-...)")
+    note = str(reason or "").strip() or "Changes requested via Mission Studio"
+    inbox = collect_inbox(sched)
+    pending_dec_ids = {str(d.get("id")) for d in (inbox.get("pending_decisions") or [])}
+    pending_mem_ids = {str(m.get("id")) for m in (inbox.get("pending_memory_proposals") or [])}
+    queued_ids = {
+        str(q.get("decision_id") or q.get("id") or "")
+        for q in (inbox.get("queued_approvals") or [])
+    }
+
+    def _mark_queue_rejected(target_id: str) -> bool:
+        qpath = sched.bb.team_dir / "approval_queue.json"
+        if not qpath.is_file():
+            return False
+        rows = json.loads(qpath.read_text(encoding="utf-8"))
+        changed = False
+        for q in rows:
+            if q.get("status", "pending") == "pending" and (
+                q.get("decision_id") == target_id or q.get("id") == target_id
+            ):
+                q["status"] = "rejected"
+                q["resolution_note"] = note
+                changed = True
+        if changed:
+            qpath.write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return changed
+
+    if iid in pending_dec_ids:
+        res = sched.resolve_human_decision(iid, action="override", reason=note)
+        _mark_queue_rejected(iid)
+        return {
+            "rejected": [{"id": iid, "kind": "decision", "status": res["state"]["status"], "reason": note}],
+            "count": 1,
+        }
+    if iid in pending_mem_ids:
+        res = sched.memory.reject(iid, reason=note)
+        return {
+            "rejected": [{"id": iid, "kind": "memory", "status": res["resolution"], "reason": note}],
+            "count": 1,
+        }
+    if iid in queued_ids and _mark_queue_rejected(iid):
+        return {
+            "rejected": [{"id": iid, "kind": "queued_approval", "status": "rejected", "reason": note}],
+            "count": 1,
+        }
+    raise ValueError(f"Item {iid!r} is not currently pending HITL approval")
 
 DOMAIN_BLUEPRINTS: dict[str, dict[str, Any]] = {
     "coding-software": {
@@ -681,6 +870,7 @@ def render_mission_studio_html(*, csrf_token: str) -> str:
     <button class="step-btn" data-step="4_live">4. Live Dashboard</button>
   </div>
   <div class="row">
+    <a class="btn" href="/replay" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Replay Demo</a>
     <span id="runner-badge" class="pill info">IDLE</span>
     <button class="btn" id="btn-refresh">Refresh</button>
   </div>
@@ -828,9 +1018,13 @@ def render_mission_studio_html(*, csrf_token: str) -> str:
     <div id="live-hitl-box" class="panel hidden" style="margin-bottom:16px; border-color:var(--warn);">
       <div class="between">
         <h2 style="margin:0; color:var(--warn);">HITL Approval Gate — Action Required</h2>
-        <button class="btn primary" id="btn-approve-all">Approve All &amp; Resume</button>
+        <div class="row">
+          <button class="btn" id="btn-load-diff">View Workspace Diff</button>
+          <button class="btn primary" id="btn-approve-all">Approve All &amp; Resume</button>
+        </div>
       </div>
       <div id="live-hitl-items" style="margin-top:10px; display:grid; gap:8px;"></div>
+      <pre id="live-diff-box" class="log-box hidden" style="margin-top:10px; max-height:280px; white-space:pre-wrap; overflow:auto;"></pre>
     </div>
 
     <div class="grid-2" style="margin-bottom:16px;">
@@ -896,6 +1090,8 @@ const CSRF = {csrf_json};
 let STATE = null;
 let CURRENT_STEP = '1_team';
 let ROLE_SELECTIONS = {{}};
+const REJECT_DRAFTS = {{}};
+let LAST_HITL_SIG = '';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[m]));
 
@@ -909,7 +1105,9 @@ function showToast(msg) {{
 
 async function apiGet(url) {{
   const r = await fetch(url);
-  return await r.json();
+  const data = await r.json();
+  if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+  return data;
 }}
 
 async function apiPost(url, body) {{
@@ -931,6 +1129,87 @@ function setStep(step) {{
   document.querySelectorAll('#stepper .step-btn').forEach(b => {{
     b.classList.toggle('active', b.dataset.step === step);
   }});
+}}
+
+function flattenInbox(rawInbox) {{
+  if (Array.isArray(rawInbox)) return rawInbox;
+  if (!rawInbox || typeof rawInbox !== 'object') return [];
+  const items = [];
+  (rawInbox.pending_decisions || []).forEach(d => items.push({{
+    id: d.id,
+    kind: d.kind || 'decision',
+    persona: d.persona || '',
+    verdict: d.verdict || '',
+    summary: d.rationale || d.verdict || '',
+    rejectable: true,
+  }}));
+  (rawInbox.pending_memory_proposals || []).forEach(m => items.push({{
+    id: m.id,
+    kind: m.kind || 'memory',
+    persona: m.persona || '',
+    verdict: '',
+    summary: m.summary || m.reason || '',
+    rejectable: true,
+  }}));
+  (rawInbox.queued_approvals || []).forEach(q => items.push({{
+    id: q.decision_id || q.id || 'queued',
+    kind: q.type || 'queued_approval',
+    persona: q.persona || '',
+    verdict: q.verdict || '',
+    summary: q.summary || q.rationale || '',
+    rejectable: Boolean(q.decision_id || q.id),
+  }}));
+  return items;
+}}
+
+function buildKanbanColumns(boardData, flatInbox) {{
+  if (boardData && boardData.kanban && typeof boardData.kanban === 'object') {{
+    return boardData.kanban;
+  }}
+  const decs = (boardData && Array.isArray(boardData.recent_decisions)) ? boardData.recent_decisions : [];
+  const pendingIds = new Set((flatInbox || []).map(it => String(it.id || '')));
+  const awaiting = (flatInbox || []).map(it => ({{
+    persona: it.persona || it.kind,
+    verdict: it.verdict || it.kind,
+    summary: it.summary || it.id,
+  }}));
+  const revise = [];
+  const completed = [];
+  decs.forEach(d => {{
+    const did = String(d.decision_id || '');
+    const res = String(d.human_resolution || '').toLowerCase();
+    if (pendingIds.has(did) || (d.requires_human_confirm && !res)) {{
+      return;
+    }}
+    const v = String(d.verdict || '').toUpperCase();
+    const card = {{
+      persona: d.persona + (d.person_id ? ` (@${{d.person_id}})` : ''),
+      verdict: d.verdict || d.protocol || '',
+      summary: `${{d.protocol || ''}}${{d.isolation_mode ? ' · ' + d.isolation_mode : ''}}${{res ? ' · human:' + res : ''}}`,
+    }};
+    const isNegative = (
+      res === 'override'
+      || res === 'reject'
+      || v.includes('REQUEST_CHANGES')
+      || v.includes('REVISION')
+      || v.includes('REVISE')
+      || v.includes('REJECT')
+      || v.includes('FAIL')
+      || v.includes('BLOCK')
+      || v.includes('KILL')
+      || v.includes('ESCALATE')
+    );
+    if (isNegative) {{
+      revise.push(card);
+    }} else {{
+      completed.push(card);
+    }}
+  }});
+  return {{
+    awaiting_hitl: awaiting,
+    revise_or_blocked: revise,
+    completed_decisions: completed,
+  }};
 }}
 
 function renderState() {{
@@ -1058,26 +1337,64 @@ function renderState() {{
     document.getElementById('live-token-text').textContent = `Tokens: ${{bud.spent_tokens || 0}} · Decisions: ${{bud.iterations || 0}}`;
     document.getElementById('live-budget-bar').style.width = pct + '%';
 
-    // HITL box
-    const inbox = b.inbox || [];
+    // HITL box (normalized from collect_board_data() dict contract; preserves input drafts & focus across polls)
+    const inbox = flattenInbox(b.inbox);
     const hbox = document.getElementById('live-hitl-box');
+    const hitlContainer = document.getElementById('live-hitl-items');
     hbox.classList.toggle('hidden', inbox.length === 0);
-    document.getElementById('live-hitl-items').innerHTML = inbox.map(item => `
-      <div class="card between">
-        <div>
-          <strong class="mono">${{esc(item.id)}} · ${{esc(item.kind)}}</strong>
-          <div class="muted">${{esc(item.summary || item.verdict || '')}}</div>
+    if (inbox.length === 0) {{
+      const diffBox = document.getElementById('live-diff-box');
+      if (diffBox) {{
+        diffBox.classList.add('hidden');
+        diffBox.textContent = '';
+      }}
+    }}
+    const hitlSig = JSON.stringify(inbox.map(it => [it.id, it.kind, it.summary, it.verdict]));
+    const isTypingInHitl = Boolean(document.activeElement && hitlContainer.contains(document.activeElement));
+    if (hitlSig !== LAST_HITL_SIG && !isTypingInHitl) {{
+      LAST_HITL_SIG = hitlSig;
+      hitlContainer.innerHTML = inbox.map(item => `
+        <div class="card" style="display:grid; gap:8px;">
+          <div class="between">
+            <div>
+              <strong class="mono">${{esc(item.id)}} · ${{esc(item.kind)}}${{item.persona ? ' · ' + esc(item.persona) : ''}}</strong>
+              <div class="muted">${{esc(item.summary || item.verdict || '')}}</div>
+            </div>
+            <button class="btn ok" data-approve-id="${{esc(item.id)}}">Approve</button>
+          </div>
+          ${{item.rejectable ? `
+          <div class="row" style="gap:6px;">
+            <input data-reject-reason="${{esc(item.id)}}" value="${{esc(REJECT_DRAFTS[item.id] || '')}}" placeholder="Critique / requested changes before retry..." style="flex:1;" />
+            <button class="btn danger" data-reject-id="${{esc(item.id)}}">Request Changes</button>
+          </div>` : ''}}
         </div>
-        <button class="btn ok" data-approve-id="${{esc(item.id)}}">Approve</button>
-      </div>
-    `).join('');
-    document.querySelectorAll('[data-approve-id]').forEach(btn => btn.addEventListener('click', async () => {{
-      try {{
-        await apiPost('/api/approve', {{ item_id: btn.dataset.approveId, resume: false }});
-        showToast('Approved ' + btn.dataset.approveId);
-        await refreshState();
-      }} catch (e) {{ showToast('Error: ' + e.message); }}
-    }}));
+      `).join('');
+      hitlContainer.querySelectorAll('[data-reject-reason]').forEach(inp => inp.addEventListener('input', () => {{
+        REJECT_DRAFTS[inp.dataset.rejectReason] = inp.value;
+      }}));
+      hitlContainer.querySelectorAll('[data-approve-id]').forEach(btn => btn.addEventListener('click', async () => {{
+        try {{
+          const iid = btn.dataset.approveId;
+          await apiPost('/api/approve', {{ item_id: iid, resume: false }});
+          delete REJECT_DRAFTS[iid];
+          LAST_HITL_SIG = '';
+          showToast('Approved ' + iid);
+          await refreshState();
+        }} catch (e) {{ showToast('Error: ' + e.message); }}
+      }}));
+      hitlContainer.querySelectorAll('[data-reject-id]').forEach(btn => btn.addEventListener('click', async () => {{
+        try {{
+          const iid = btn.dataset.rejectId;
+          const inp = hitlContainer.querySelector(`[data-reject-reason="${{CSS.escape(iid)}}"]`);
+          const reason = (inp && inp.value.trim()) || (REJECT_DRAFTS[iid] || '').trim() || 'Changes requested via Mission Studio';
+          await apiPost('/api/reject', {{ item_id: iid, reason }});
+          delete REJECT_DRAFTS[iid];
+          LAST_HITL_SIG = '';
+          showToast('Requested changes on ' + iid);
+          await refreshState();
+        }} catch (e) {{ showToast('Reject error: ' + e.message); }}
+      }}));
+    }}
 
     // Roster
     document.getElementById('live-roster').innerHTML = (b.roster || []).map(ag => `
@@ -1092,19 +1409,19 @@ function renderState() {{
       </div>
     `).join('');
 
-    // Kanban columns
-    const cols = b.kanban || {{}};
+    // Kanban columns (derived cleanly from recent_decisions + flattened inbox)
+    const cols = buildKanbanColumns(b, inbox);
     document.getElementById('live-kanban').innerHTML = Object.entries(cols).map(([cname, items]) => `
       <div class="card">
         <div class="between" style="margin-bottom:8px;">
-          <strong class="mono" style="font-size:12px; color:var(--accent);">${{esc(cname.toUpperCase())}}</strong>
+          <strong class="mono" style="font-size:12px; color:var(--accent);">${{esc(cname.replace(/_/g, ' ').toUpperCase())}}</strong>
           <span class="pill">${{(items || []).length}}</span>
         </div>
         <div style="display:grid; gap:6px;">
-          ${{(items || []).slice(-6).reverse().map(it => `
+          ${{(items || []).slice(0, 6).map(it => `
             <div style="padding:8px; border-radius:8px; background:var(--inset); border:1px solid var(--border); font-size:12px;">
               <div class="mono" style="color:var(--accent-2);">${{esc(it.persona || it.kind || '')}} · ${{esc(it.verdict || it.title || '')}}</div>
-              <div class="muted">${{esc((it.summary || it.detail || '').slice(0, 140))}}</div>
+              <div class="muted">${{esc(String(it.summary || it.detail || '').slice(0, 140))}}</div>
             </div>
           `).join('') || '<div class="muted">Empty</div>'}}
         </div>
@@ -1322,6 +1639,23 @@ document.getElementById('btn-growth-reflect').addEventListener('click', async ()
   }} catch (e) {{ showToast('Reflect failed: ' + e.message); }}
 }});
 
+document.getElementById('btn-load-diff').addEventListener('click', async () => {{
+  const box = document.getElementById('live-diff-box');
+  try {{
+    const d = await apiGet('/api/diff');
+    box.classList.remove('hidden');
+    if (!d.has_diff) {{
+      box.textContent = `(No uncommitted diff or candidate patch found; source=${{d.source || 'none'}})`;
+    }} else {{
+      const suffix = d.truncated ? `\\n... [truncated at ${{d.diff.length}} of ${{d.total_chars}} chars]` : '';
+      box.textContent = `# source: ${{d.source}}\\n` + d.diff + suffix;
+    }}
+  }} catch (e) {{
+    box.classList.remove('hidden');
+    box.textContent = 'Failed to load diff: ' + e.message;
+  }}
+}});
+
 document.getElementById('btn-growth-approve-all').addEventListener('click', async () => {{
   try {{
     const res = await apiPost('/api/growth/resolve', {{ approve_all: true, action: 'approve' }});
@@ -1335,7 +1669,7 @@ document.getElementById('btn-growth-approve-all').addEventListener('click', asyn
   if (STATE && STATE.stage) setStep(STATE.stage);
   setInterval(async () => {{
     if (CURRENT_STEP === '4_live' || (STATE && STATE.runner && STATE.runner.is_running)) {{
-      try {{ await refreshState(); }} catch (_) {{}}
+      try {{ await refreshState(); }} catch (err) {{ console.error('porg studio refresh error:', err); }}
     }}
   }}, 1500);
 }})();
@@ -1490,13 +1824,44 @@ def serve_mission_studio(
             return data
 
         def do_GET(self) -> None:
-            if self.path in ("/", "/index.html"):
+            route = urlparse(self.path).path
+            if route in ("/", "/index.html"):
                 html_out = render_mission_studio_html(csrf_token=csrf_token).encode("utf-8")
                 self._send(200, html_out, "text/html; charset=utf-8")
                 return
-            if self.path.startswith("/api/state"):
+            if route == "/api/state":
                 payload = json.dumps(_collect_state(), ensure_ascii=False).encode("utf-8")
                 self._send(200, payload, "application/json; charset=utf-8")
+                return
+            if route == "/api/diff":
+                ws = _current_ws()
+                if ws is None:
+                    self._send(404, b'{"error":"No active workspace"}', "application/json")
+                    return
+                try:
+                    payload = json.dumps(_collect_workspace_diff(ws), ensure_ascii=False).encode("utf-8")
+                    self._send(200, payload, "application/json; charset=utf-8")
+                except Exception as exc:
+                    self._send(
+                        500,
+                        json.dumps({"error": str(exc), "type": type(exc).__name__}, ensure_ascii=False).encode("utf-8"),
+                        "application/json",
+                    )
+                return
+            if urlparse(self.path).path == "/replay":
+                try:
+                    from .replay import render_replay_html
+
+                    ws = _current_ws()
+                    ws_arg = ws if (ws and (ws / ".team" / "decisions.jsonl").is_file()) else None
+                    replay_html = render_replay_html(workspace_dir=ws_arg).encode("utf-8")
+                    self._send(200, replay_html, "text/html; charset=utf-8")
+                except Exception as exc:
+                    self._send(
+                        500,
+                        json.dumps({"error": str(exc), "type": type(exc).__name__}, ensure_ascii=False).encode("utf-8"),
+                        "application/json",
+                    )
                 return
             self._send(404, b'{"error":"not found"}', "application/json")
 
@@ -1687,6 +2052,24 @@ def serve_mission_studio(
                         pass
                     if body.get("resume") and not mission_runner.snapshot()["is_running"]:
                         mission_runner.start_background(ws, rounds=int(studio_ctx["draft"].get("max_rounds") or 2))
+                    self._send(200, json.dumps(res, ensure_ascii=False).encode("utf-8"), "application/json")
+                    return
+
+                if self.path == "/api/reject":
+                    ws = _current_ws()
+                    if ws is None:
+                        raise ValueError("No active workspace")
+                    sched = TaskScheduler(ws, workspace_root=ws)
+                    res = _reject_inbox_item(
+                        sched,
+                        str(body.get("item_id") or ""),
+                        reason=str(body.get("reason") or body.get("note") or "Changes requested via Mission Studio"),
+                    )
+                    write_board_markdown(sched)
+                    try:
+                        GrowthDirector().reflect(ws)
+                    except Exception:
+                        pass
                     self._send(200, json.dumps(res, ensure_ascii=False).encode("utf-8"), "application/json")
                     return
 

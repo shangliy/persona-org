@@ -246,6 +246,91 @@ class ProtocolEngine:
                     for err in lint_prose_anti_slop(val):
                         violations.append(f"prose_anti_slop ({key}): {err}")
 
+        if "execution_proven" in validators:
+            exec_keys = (
+                "findings",
+                "verified_defects",
+                "verified_reviewer_flaws",
+                "leakage_or_hack_flags",
+                "required_fixes",
+                "issues",
+            )
+            pos_verdicts = frozenset({"APPROVE", "PASS", "OK", "COMPLETE", "APPROVE_MERGE"})
+
+            def _strict_str_field(obj: dict[str, Any], names: tuple[str, ...]) -> tuple[str, str | None]:
+                for k in names:
+                    if k in obj and obj[k] is not None:
+                        val = obj[k]
+                        if not isinstance(val, str):
+                            return "", f"{k} must be a string (got {type(val).__name__})"
+                        s = val.strip()
+                        if s:
+                            return s, None
+                return "", None
+
+            total_items = 0
+            for key in exec_keys:
+                if key not in response or response[key] is None:
+                    continue
+                items = response[key]
+                if not isinstance(items, list):
+                    violations.append(
+                        f"execution_proven: {key} must be a list of finding objects (got {type(items).__name__})"
+                    )
+                    continue
+                for idx, item in enumerate(items):
+                    total_items += 1
+                    if not isinstance(item, dict):
+                        violations.append(
+                            f"execution_proven: {key}[{idx}] must be an object with repro_cmd, observed_output, and expected_output"
+                        )
+                        continue
+                    repro_cmd, err_cmd = _strict_str_field(item, ("repro_cmd", "command"))
+                    observed, err_obs = _strict_str_field(item, ("observed_output", "observed", "actual_output"))
+                    expected, err_exp = _strict_str_field(item, ("expected_output", "expected"))
+                    if err_cmd:
+                        violations.append(f"execution_proven: {key}[{idx}].{err_cmd}")
+                    elif not repro_cmd:
+                        violations.append(
+                            f"execution_proven: {key}[{idx}] missing non-empty 'repro_cmd' (unexecuted claims are rejected)"
+                        )
+                    if err_obs:
+                        violations.append(f"execution_proven: {key}[{idx}].{err_obs}")
+                    elif not observed:
+                        violations.append(
+                            f"execution_proven: {key}[{idx}] missing non-empty 'observed_output' from running repro_cmd"
+                        )
+                    if err_exp:
+                        violations.append(f"execution_proven: {key}[{idx}].{err_exp}")
+                    elif not expected:
+                        violations.append(
+                            f"execution_proven: {key}[{idx}] missing non-empty 'expected_output' defining required behavior"
+                        )
+                    if observed and expected and observed == expected:
+                        violations.append(
+                            f"execution_proven: {key}[{idx}] observed_output equals expected_output (no failure shown)"
+                        )
+                    if "exit_code" in item and item["exit_code"] is not None:
+                        if type(item["exit_code"]) is not int:
+                            violations.append(
+                                f"execution_proven: {key}[{idx}].exit_code must be an integer (not bool)"
+                            )
+                    if "proof_level" in item and item["proof_level"] is not None:
+                        lvl = item["proof_level"]
+                        if type(lvl) is not int or lvl < 1 or lvl > 5:
+                            violations.append(
+                                f"execution_proven: {key}[{idx}].proof_level must be an integer in 1..5"
+                            )
+                        elif lvl < 4:
+                            violations.append(
+                                f"execution_proven: {key}[{idx}].proof_level={lvl} is below execution-proven minimum 4 (must run real code)"
+                            )
+            verdict_u = str(response.get("verdict") or "").strip().upper()
+            if verdict_u not in pos_verdicts and total_items == 0:
+                violations.append(
+                    f"execution_proven: negative verdict {verdict_u!r} requires at least one execution-proven finding (no findings is only valid on APPROVE/PASS)"
+                )
+
         if violations:
             raise ValidatorViolationError(
                 f"Persona {persona.name!r} failed code-level validators: " + "; ".join(violations)

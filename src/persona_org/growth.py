@@ -200,11 +200,13 @@ class GrowthDirector:
         global_people_dir: Path | None = None,
         global_skills_dir: Path | None = None,
         max_active_cards: int = DEFAULT_MAX_ACTIVE_CARDS,
+        require_ablation_for_skills: bool = False,
     ) -> None:
         self.growth_dir = (growth_dir or default_growth_dir()).expanduser().resolve()
         self.global_people_dir = global_people_dir
         self.global_skills_dir = global_skills_dir
         self.max_active_cards = max(1, int(max_active_cards))
+        self.require_ablation_for_skills = bool(require_ablation_for_skills)
         self.proposals_path = self.growth_dir / "proposals.json"
         self.ledger_path = self.growth_dir / "evolution_ledger.jsonl"
         self.state_path = self.growth_dir / "state.json"
@@ -699,8 +701,15 @@ class GrowthDirector:
             "disconfirmed_predictions": disconfirmed_notes,
         }
 
-    def apply_proposal(self, proposal_id: str, *, note: str = "Approved via GrowthDirector") -> dict[str, Any]:
-        """Apply a pending Growth Proposal cleanly (Prune before Promote + Answer-Guard + FTS5 reindex)."""
+    def apply_proposal(
+        self,
+        proposal_id: str,
+        *,
+        note: str = "Approved via GrowthDirector",
+        ablation_report: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Apply a pending Growth Proposal cleanly (Prune before Promote + Blinded Ablation + FTS5 reindex)."""
+        pruned_payload: dict[str, Any] | None = None
         with self._file_lock():
             rows = self._load_proposals()
             target = next((r for r in rows if r.get("proposal_id") == proposal_id), None)
@@ -710,68 +719,156 @@ class GrowthDirector:
                 return {"status": "already_resolved", "proposal": target}
 
             kind = target["kind"]
-            payload = target.get("payload") or {}
-            proj_dir = Path(str(target.get("project_dir") or ".")).expanduser().resolve()
-            reg_ppl = PeopleRegistry(
-                proj_dir if (proj_dir / "people").is_dir() else None,
-                global_dir=self.global_people_dir,
+            if kind == "skill_graduate" and self.require_ablation_for_skills and ablation_report is None:
+                raise ValueError(
+                    "Skill graduation requires a passing blinded ablation_report when require_ablation_for_skills=True"
+                )
+            if ablation_report is not None:
+                if not isinstance(ablation_report, dict):
+                    raise ValueError("ablation_report must be a dict produced by evaluate_blinded_ablation()")
+                dec = str(ablation_report.get("decision") or "").upper()
+                if dec == "PRUNE":
+                    raw_reasons = ablation_report.get("reasons")
+                    if isinstance(raw_reasons, list):
+                        reasons = "; ".join(str(x) for x in raw_reasons)
+                    elif isinstance(raw_reasons, str):
+                        reasons = raw_reasons.strip()
+                    else:
+                        reasons = ""
+                    prune_note = f"Pruned by blinded ablation gate{(': ' + reasons) if reasons else ''}"
+                    for r in rows:
+                        if r.get("proposal_id") == proposal_id:
+                            r["status"] = "rejected"
+                            r["resolved_at"] = _now_iso()
+                            r["resolution_note"] = prune_note
+                            r["ablation_decision"] = "PRUNE"
+                            target = r
+                            break
+                    self._save_proposals(rows)
+                    pruned_payload = {
+                        "proposal": target,
+                        "ablation": ablation_report,
+                        "note": prune_note,
+                    }
+                elif dec != "PROMOTE" or ablation_report.get("ok") is not True:
+                    raise ValueError(
+                        f"Blinded ablation gate did not pass (decision={dec or 'UNKNOWN'}): "
+                        "collect more replicates or use a cross-family judge before promoting"
+                    )
+                else:
+                    if ablation_report.get("cross_family_ok") is False:
+                        raise ValueError("Blinded ablation report failed cross-family judge check")
+                    n_rep = ablation_report.get("n_replicates")
+                    min_rep = ablation_report.get("min_replicates", 1)
+                    if (
+                        type(n_rep) is not int
+                        or type(min_rep) is not int
+                        or min_rep < 1
+                        or n_rep < min_rep
+                    ):
+                        raise ValueError(
+                            f"Blinded ablation report has invalid replicate counts (n_replicates={n_rep!r}, min_replicates={min_rep!r})"
+                        )
+                    rep_target = str(ablation_report.get("target") or "").strip()
+                    if rep_target and rep_target != "unnamed_prose_candidate":
+                        norm_rep_target = rep_target.split(":", 1)[-1]
+                        expected_tid = str(target.get("target_id") or "").strip()
+                        if expected_tid and norm_rep_target != expected_tid:
+                            raise ValueError(
+                                f"Blinded ablation report target {rep_target!r} does not match proposal target_id {expected_tid!r}"
+                            )
+
+            if pruned_payload is None:
+                payload = target.get("payload") or {}
+                proj_dir = Path(str(target.get("project_dir") or ".")).expanduser().resolve()
+                reg_ppl = PeopleRegistry(
+                    proj_dir if (proj_dir / "people").is_dir() else None,
+                    global_dir=self.global_people_dir,
+                )
+                applied_detail: dict[str, Any] = {}
+
+                if kind == "person_card":
+                    p_rt = reg_ppl.require(str(target["target_id"]))
+                    evict_id = payload.get("evict_card_id")
+                    if evict_id:
+                        try:
+                            p_rt.evict_card(str(evict_id), reason=f"Pruned to make room for {payload['card_id']}")
+                            applied_detail["evicted_card_id"] = str(evict_id)
+                        except Exception:
+                            pass
+                    card = p_rt.add_card(
+                        card_id=str(payload["card_id"]),
+                        title=str(payload["title"]),
+                        body=str(payload["body"]),
+                        kind=str(payload.get("card_kind") or "lesson"),
+                        general=bool(payload.get("general", True)),
+                        tags=list(payload.get("tags") or []),
+                        sources=list(payload.get("sources") or []),
+                        project_origin=str(target.get("project_id") or ""),
+                    )
+                    applied_detail.update({"person_id": p_rt.spec.person_id, "card_id": card.id, "title": card.title})
+
+                elif kind == "skill_graduate":
+                    p_rt = reg_ppl.require(str(payload["person_id"]))
+                    dest_skills = self.global_skills_dir or default_org_skills_dir()
+                    grad = p_rt.graduate_to_skill(
+                        str(payload["skill_name"]),
+                        card_ids=list(payload.get("card_ids") or []) or None,
+                        min_helpful=1,
+                        description=str(payload.get("description") or ""),
+                        dest_root=dest_skills,
+                        force=True,
+                    )
+                    p_rt.equip_skill(str(payload["skill_name"]))
+                    applied_detail = grad
+
+                elif kind == "org_mutation":
+                    sched = TaskScheduler(proj_dir, workspace_root=proj_dir)
+                    applied_detail = evolve_org_py(
+                        sched,
+                        gate_cmd=str(payload.get("gate_cmd") or "pytest -q"),
+                        apply=True,
+                    )
+                else:
+                    raise ValueError(f"Unsupported proposal kind {kind!r}")
+
+                if ablation_report is not None:
+                    applied_detail["ablation_decision"] = "PROMOTE"
+                    applied_detail["ablation_delta_vs_minimal"] = ablation_report.get("delta_vs_minimal")
+
+                for r in rows:
+                    if r.get("proposal_id") == proposal_id:
+                        r["status"] = "approved"
+                        r["resolved_at"] = _now_iso()
+                        r["resolution_note"] = note
+                        r["applied_detail"] = applied_detail
+                        target = r
+                        break
+                self._save_proposals(rows)
+
+        if pruned_payload is not None:
+            self._append_ledger(
+                {
+                    "event": "proposal_pruned_by_ablation",
+                    "proposal_id": proposal_id,
+                    "kind": target.get("kind"),
+                    "target_type": target.get("target_type"),
+                    "target_id": target.get("target_id"),
+                    "project_id": target.get("project_id"),
+                    "note": pruned_payload["note"],
+                    "ablation": {
+                        "decision": pruned_payload["ablation"].get("decision"),
+                        "delta_vs_minimal": pruned_payload["ablation"].get("delta_vs_minimal"),
+                        "win_rate_vs_minimal": pruned_payload["ablation"].get("win_rate_vs_minimal"),
+                        "reasons": pruned_payload["ablation"].get("reasons"),
+                    },
+                }
             )
-            applied_detail: dict[str, Any] = {}
-
-            if kind == "person_card":
-                p_rt = reg_ppl.require(str(target["target_id"]))
-                evict_id = payload.get("evict_card_id")
-                if evict_id:
-                    try:
-                        p_rt.evict_card(str(evict_id), reason=f"Pruned to make room for {payload['card_id']}")
-                        applied_detail["evicted_card_id"] = str(evict_id)
-                    except Exception:
-                        pass
-                card = p_rt.add_card(
-                    card_id=str(payload["card_id"]),
-                    title=str(payload["title"]),
-                    body=str(payload["body"]),
-                    kind=str(payload.get("card_kind") or "lesson"),
-                    general=bool(payload.get("general", True)),
-                    tags=list(payload.get("tags") or []),
-                    sources=list(payload.get("sources") or []),
-                    project_origin=str(target.get("project_id") or ""),
-                )
-                applied_detail.update({"person_id": p_rt.spec.person_id, "card_id": card.id, "title": card.title})
-
-            elif kind == "skill_graduate":
-                p_rt = reg_ppl.require(str(payload["person_id"]))
-                dest_skills = self.global_skills_dir or default_org_skills_dir()
-                grad = p_rt.graduate_to_skill(
-                    str(payload["skill_name"]),
-                    card_ids=list(payload.get("card_ids") or []) or None,
-                    min_helpful=1,
-                    description=str(payload.get("description") or ""),
-                    dest_root=dest_skills,
-                    force=True,
-                )
-                p_rt.equip_skill(str(payload["skill_name"]))
-                applied_detail = grad
-
-            elif kind == "org_mutation":
-                sched = TaskScheduler(proj_dir, workspace_root=proj_dir)
-                applied_detail = evolve_org_py(
-                    sched,
-                    gate_cmd=str(payload.get("gate_cmd") or "pytest -q"),
-                    apply=True,
-                )
-            else:
-                raise ValueError(f"Unsupported proposal kind {kind!r}")
-
-            for r in rows:
-                if r.get("proposal_id") == proposal_id:
-                    r["status"] = "approved"
-                    r["resolved_at"] = _now_iso()
-                    r["resolution_note"] = note
-                    r["applied_detail"] = applied_detail
-                    target = r
-                    break
-            self._save_proposals(rows)
+            return {
+                "status": "pruned_by_ablation",
+                "proposal": pruned_payload["proposal"],
+                "ablation": pruned_payload["ablation"],
+            }
 
         self._append_ledger(
             {
