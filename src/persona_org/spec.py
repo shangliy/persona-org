@@ -54,7 +54,7 @@ def check_answer_guard(text: str) -> list[str]:
 
 
 def lint_prose_anti_slop(text: str) -> list[str]:
-    """Deterministic anti-AI-slop prose linter (inspired by SecondBrain brain_check.py)."""
+    """Deterministic anti-AI-slop prose linter."""
     violations: list[str] = []
     lines = (text or "").splitlines()
     for lineno, line in enumerate(lines, start=1):

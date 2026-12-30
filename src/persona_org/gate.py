@@ -163,6 +163,35 @@ def _validate_gate_slot_path(ws: Path, wdir: Path, raw_path: Path, *, label: str
     raise GateExecutionError(str(last_err)) from last_err
 
 
+_PY_GUARD_DIR = Path(__file__).resolve().parent / "_py_guard"
+
+
+def inject_org_shadow_guard(env: dict[str, str], cwd: Path) -> dict[str, str]:
+    """Prepend `_py_guard` to `PYTHONPATH` when `cwd/org.py` exists.
+
+    In Python 3.10 and 3.11, stdlib ``copy.py`` executes ``from org.python.core import PyStringMap``
+    for legacy Jython detection. When a subprocess runs inside a persona-org workspace containing
+    ``org.py``, Python imports the OrgDSL file as module ``org`` and crashes with ``NameError``.
+    Injecting ``_py_guard/sitecustomize.py`` blocks that false import cleanly without hiding
+    the workspace's own packages.
+    """
+    out = dict(env)
+    if not _PY_GUARD_DIR.is_dir():
+        return out
+    try:
+        has_org_dsl = (Path(cwd) / "org.py").is_file()
+    except OSError:
+        has_org_dsl = False
+    if not has_org_dsl:
+        return out
+    guard_str = str(_PY_GUARD_DIR)
+    existing = out.get("PYTHONPATH", "")
+    parts = [p for p in existing.split(os.pathsep) if p]
+    if guard_str not in parts:
+        out["PYTHONPATH"] = os.pathsep.join([guard_str, *parts]) if parts else guard_str
+    return out
+
+
 def run_gate(
     workspace_root: Path,
     gate: GateSpec,
@@ -264,6 +293,7 @@ def run_gate(
         env = os.environ.copy()
         if env_extra:
             env.update(env_extra)
+        env = inject_org_shadow_guard(env, cwd_path)
         t0 = time.monotonic()
         try:
             proc = subprocess.run(
@@ -466,7 +496,7 @@ def verify_execution_proven_findings(
     if not cwd_path.exists() or not cwd_path.is_dir():
         raise GateExecutionError(f"Findings verification cwd is not an existing directory: {cwd_path}")
 
-    env = _build_safe_repro_env(env_extra)
+    env = inject_org_shadow_guard(_build_safe_repro_env(env_extra), cwd_path)
 
     confirmed: list[dict[str, Any]] = []
     dropped: list[dict[str, Any]] = []

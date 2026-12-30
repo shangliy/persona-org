@@ -36,7 +36,7 @@ from .ablation import blind_ablation_candidates, evaluate_blinded_ablation
 from .blackboard import BlackboardStore
 from .context import ContextAssembler
 from .erc import build_erc8414_task_receipt, verify_erc8414_task_receipt
-from .gate import GateSpec, run_gate, verify_execution_proven_findings
+from .gate import GateSpec, inject_org_shadow_guard, run_gate, verify_execution_proven_findings
 from .org_dsl import compile_org_source
 from .spec import discover_teams, load_persona, load_team, normalize_family
 
@@ -687,6 +687,7 @@ def _unlock_and_score_heldout(repo_dir: Path) -> tuple[bool, str]:
     os.chmod(heldout, stat.S_IRUSR | stat.S_IWUSR)
     env = dict(os.environ)
     env["PYTHONPATH"] = str(repo_dir)
+    env = inject_org_shadow_guard(env, repo_dir)
     proc = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "tests/test_heldout.py"],
         cwd=repo_dir,
