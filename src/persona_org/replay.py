@@ -874,17 +874,27 @@ def render_replay_html(
   </div>
 
   <div class="cli-bar">
-    <div class="cli-code" id="cliSnippet">uv tool install git+https://github.com/shangliy/persona-org.git &amp;&amp; porg up --replay</div>
-    <button id="copyCliBtn" type="button">Copy 1-Line Command</button>
+    <div style="display:flex; flex-direction:column; gap:4px; min-width:260px; flex:1;">
+      <div class="cli-code" id="cliSnippet">uv tool install git+https://github.com/shangliy/persona-org.git &amp;&amp; porg up --replay</div>
+      <div style="font-size:12px; color:var(--muted);">Or try the read-only blind reviewer in 10 seconds with zero Python install:</div>
+    </div>
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+      <button id="copyClaudeBtn" type="button" class="primary">Copy 10s Claude Tryout</button>
+      <button id="copyCursorBtn" type="button">Copy 10s Cursor Tryout</button>
+      <button id="copyCliBtn" type="button">Copy CLI</button>
+      <a href="https://github.com/shangliy/persona-org" target="_blank" rel="noopener noreferrer" style="color:var(--accent); font-size:13px; text-decoration:none; padding:0 4px;">GitHub ↗</a>
+    </div>
   </div>
 </div>
 
 <script>
 const REPLAY_DATA = {data_json};
+const TRYOUT_CLAUDE_CMD = "mkdir -p .claude/agents && curl -fsSL https://raw.githubusercontent.com/shangliy/persona-org/main/tryouts/claude/rev_code.md -o .claude/agents/rev_code.md";
+const TRYOUT_CURSOR_CMD = "mkdir -p .cursor/rules && curl -fsSL https://raw.githubusercontent.com/shangliy/persona-org/main/tryouts/cursor/rev_code.mdc -o .cursor/rules/rev_code.mdc";
 let currentScenario = REPLAY_DATA.scenarios.find(s => s.id === REPLAY_DATA.default_scenario) || REPLAY_DATA.scenarios[0];
 let stepIdx = 0;
 let timer = null;
-let copyResetTimer = null;
+const copyResetTimers = new WeakMap();
 
 const el = id => document.getElementById(id);
 
@@ -1116,22 +1126,29 @@ function init() {{
   el("playBtn").onclick = () => {{ if (timer) stopPlay(); else startPlay(); }};
   el("speedSelect").onchange = () => {{ if (timer) startPlay(); }};
   el("scrubber").oninput = e => {{ stopPlay(); stepIdx = Number(e.target.value) || 0; renderStep(); }};
-  el("copyCliBtn").onclick = async () => {{
-    const btn = el("copyCliBtn");
-    const txt = el("cliSnippet").textContent;
-    let ok = false;
-    try {{
-      ok = await copySnippet(txt);
-    }} catch (_) {{
-      ok = false;
-    }}
-    btn.textContent = ok ? "Copied!" : "Copy failed";
-    if (copyResetTimer) clearTimeout(copyResetTimer);
-    copyResetTimer = setTimeout(() => {{
-      btn.textContent = "Copy 1-Line Command";
-      copyResetTimer = null;
-    }}, 1400);
-  }};
+  function bindCopyButton(btnId, textFn, defaultLabel) {{
+    const btn = el(btnId);
+    if (!btn) return;
+    btn.onclick = async () => {{
+      let ok = false;
+      try {{
+        ok = await copySnippet(textFn());
+      }} catch (_) {{
+        ok = false;
+      }}
+      btn.textContent = ok ? "Copied!" : "Copy failed";
+      const prev = copyResetTimers.get(btn);
+      if (prev) clearTimeout(prev);
+      const t = setTimeout(() => {{
+        btn.textContent = defaultLabel;
+        copyResetTimers.delete(btn);
+      }}, 1400);
+      copyResetTimers.set(btn, t);
+    }};
+  }}
+  bindCopyButton("copyClaudeBtn", () => TRYOUT_CLAUDE_CMD, "Copy 10s Claude Tryout");
+  bindCopyButton("copyCursorBtn", () => TRYOUT_CURSOR_CMD, "Copy 10s Cursor Tryout");
+  bindCopyButton("copyCliBtn", () => el("cliSnippet").textContent, "Copy CLI");
   renderMetrics();
   renderStep();
 }}

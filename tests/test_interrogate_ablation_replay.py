@@ -455,6 +455,9 @@ def test_replay_html_offline_export_and_script_escape(tmp_path: Path) -> None:
     assert "swebench-blind-gate" in html
     assert "security-pr-audit" in html
     assert "paper-claim-forensics" in html
+    assert "copyClaudeBtn" in html
+    assert "copyCursorBtn" in html
+    assert "tryouts/claude/rev_code.md" in html
     # Zero external CDN script or stylesheet dependencies
     assert "<script src=" not in html
     assert "<link rel=\"stylesheet\"" not in html
