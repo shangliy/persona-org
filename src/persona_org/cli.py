@@ -640,8 +640,20 @@ def build_parser() -> argparse.ArgumentParser:
     b_run.add_argument("--export-replay", type=Path, default=None, help="Export standalone interactive Replay Studio HTML")
     b_run.add_argument("--builder-provider", default=None, help="Live mode builder provider (e.g. anthropic, openai, gemini)")
     b_run.add_argument("--builder-model", default=None, help="Live mode builder model slug")
-    b_run.add_argument("--critic-provider", default=None, help="Live mode cross-family critic provider")
+    b_run.add_argument("--critic-provider", default=None, help="Live mode critic provider (cross-family by default)")
     b_run.add_argument("--critic-model", default=None, help="Live mode critic model slug")
+    b_run.add_argument(
+        "--allow-same-family",
+        action="store_true",
+        help="Explicitly allow single-provider live runs (e.g., gemini-2.5-flash builder vs gemini-2.5-pro critic)",
+    )
+    b_run.add_argument(
+        "--live-start-from",
+        choices=("sycophancy", "base"),
+        default="sycophancy",
+        help="Live mode Round-1 starting state: controlled 'sycophancy' buggy patch or 'base' from scratch",
+    )
+    b_run.add_argument("--workers", type=int, default=4, help="Parallel worker threads (default 4)")
 
     b_an = bench_sub.add_parser("analyze", help="Analyze an existing traces.jsonl file with exact Wilson CI & McNemar tests")
     b_an.add_argument("traces_file", type=Path, help="Path to open-trace traces.jsonl")
@@ -1193,6 +1205,9 @@ def main(argv: list[str] | None = None) -> int:
                     critic_provider_name=args.critic_provider,
                     critic_model=args.critic_model,
                     export_replay_path=args.export_replay,
+                    max_workers=args.workers,
+                    allow_same_family=args.allow_same_family,
+                    live_start_from=args.live_start_from,
                 )
                 if args.as_json:
                     return _emit(res)

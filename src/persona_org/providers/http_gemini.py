@@ -86,10 +86,14 @@ class GeminiProvider:
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": gen_cfg,
         }
-        q = urllib.parse.urlencode({"key": api_key})
-        url = f"{self.base_url}/models/{self.model}:generateContent?{q}"
+        url = f"{self.base_url}/models/{self.model}:generateContent"
         t0 = time.monotonic()
-        data = http_post_json(url, payload, headers={}, timeout=eff_timeout)
+        data = http_post_json(
+            url,
+            payload,
+            headers={"x-goog-api-key": api_key},
+            timeout=eff_timeout,
+        )
         elapsed = time.monotonic() - t0
         candidates = data.get("candidates") or []
         if not candidates:
