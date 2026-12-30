@@ -1,17 +1,17 @@
 # `persona-org`: Physically Isolated Blind Critics, Deterministic Gates, and Privacy-Preserving Evolution for Multi-Agent Organizations
 
-**Technical Report · Version 1.1 (Post Dual Blind Review Revision)**  
-**Repository:** `https://github.com/shangliy/persona-org` (commit `cb26fa4`, MIT License, Python 3.10+, sole required dependency: `PyYAML>=6.0`, 25 source modules / 18,085 LOC, 22 test files / 129 collected tests)
+**Technical Report · Version 1.2 (Reinforced via `tech-report-studio` v2 · Machine-Verified Claims Ledger)**  
+**Repository:** `https://github.com/shangliy/persona-org` (MIT License, Python 3.10+, sole required dependency: `PyYAML>=6.0`, 40 Python source files / 24,741 LOC, 26 test files / 155 collected tests, 154 passed & 1 skipped offline, anchored by `docs/SPEC_AND_CLAIMS.yaml`)
 
 ---
 
 ## Abstract
 
-Multi-agent LLM workflows commonly place "builder" and "reviewer" personas inside shared conversation threads or shared scratchpads. Under shared context, critics condition on the builder's rationale and rubber-stamp defective outputs. In a pre-`Gate` diagnostic study on `princeton-nlp/SWE-bench_Verified` (`N=6` held-out unseen repositories with ground-truth tests locked via `chmod 000`), a shared-context multi-agent loop rubber-stamped **71.4% (5/7 review turns)** of buggy patches.
+Multi-agent LLM workflows commonly place "builder" and "reviewer" personas inside shared conversation threads or shared scratchpads. Under shared context, critics condition on the builder's rationale and rubber-stamp defective outputs. In a pre-`Gate` diagnostic study on `princeton-nlp/SWE-bench_Verified` (`N=6` held-out unseen repositories with ground-truth tests locked via `chmod 000`), a shared-context multi-agent loop rubber-stamped **71.4% (5/7 review turns; Wilson 95% CI [35.9%, 91.8%])** of buggy patches.
 
-We present **`persona-org` (`porg`)**, a local-first Python runtime built around four concrete mechanisms: (1) **Org-as-Code (`org.py`)**, a declarative Python DSL parsed strictly via `ast.parse` (zero `exec()` or `eval()`) that statically verifies blind-critic read-only and `blind_hidden` ACL bans alongside step-level parallel slot-race freedom; (2) **Physically Isolated Blind Critics + Native Deterministic `Gate(...)` Primitives**, coupling evidence-anchored review (`file:line` citations) with diff-bound shell verification; (3) **Persistent Cross-Project Evolution (`Person = new Persona()` + `GrowthDirector`)**, combining SQLite FTS5 utility-ranked memory cards, Prune-before-Promote caps, and pure-Markdown Skill graduation; and (4) a **Fail-Closed Privacy Firewall** for multi-host exports (Claude Code, Cursor, `SKILL.md`, A2A, and optional offline schema adapters aligned with draft Ethereum Agent ERCs) that keeps private knowledge pools local by default.
+We present **`persona-org` (`porg`)**, a local-first Python runtime built around five concrete mechanisms: (1) **Org-as-Code (`org.py`)**, a declarative Python DSL parsed strictly via `ast.parse` (zero `exec()` or `eval()`) that statically verifies blind-critic read-only and `blind_hidden` ACL bans alongside step-level parallel slot-race freedom; (2) **Physically Isolated Blind Critics + Native Deterministic `Gate(...)` Primitives**, coupling evidence-anchored review (`file:line` citations) with diff-bound shell verification; (3) **Persistent Cross-Project Evolution (`Person = new Persona()` + `GrowthDirector` + `ablation.py`)**, combining SQLite FTS5 utility-ranked memory cards, Prune-before-Promote caps, blinded ablation gating, and pure-Markdown Skill graduation; (4) a **5-Layer Cross-Host Trigger Compiler (`triggers.py`)** compiling canonical `porg:<team>` IDs into collision-free native sigils across Claude Code (`/porg:<slug>`), Codex CLI (`$porg-<slug>`), Cursor (`/porg-<slug>`), and anchored chat (`@@<slug>`) with fail-closed duplicate-slug linting; and (5) a **Fail-Closed Privacy Firewall** for multi-host exports (Claude Code, Cursor, `SKILL.md`, A2A, and optional offline schema adapters aligned with draft Ethereum Agent ERCs) that keeps private knowledge pools local by default.
 
-In the pre-`Gate` SWE-bench Verified diagnostic study, physical blind isolation reduced multi-agent sycophancy from **71.4% to 0.0%** (catching 14 executable bugs across pooled Dev+Test `N=10` with 0% reported false positives) and raised cross-task executable reproduction verification from **0/2 (0%) to 7/7 (100%)**. Overall `Resolve@1` remained **4/6 (66.7%)** across all three arms; tracing the two remaining misses exposed single-draft root-cause anchoring and same-model-family blind spots, which directly motivated adding native `Gate(...)` primitives and cross-family `distinct_from` checks (post-`Gate` SWE-bench re-evaluation remains future work).
+In the pre-`Gate` SWE-bench Verified diagnostic study, physical blind isolation reduced multi-agent sycophancy from **71.4% to 0.0%** (catching 14 executable bugs across pooled Dev+Test `N=10` with 0% reported false positives) and raised cross-task executable reproduction verification from **0/2 (0.0%) to 7/7 (100.0%; two-sided Fisher exact $p=0.0278$)**. Overall `Resolve@1` remained **4/6 (66.7%; Wilson 95% CI [30.0%, 90.3%])** across all three arms; tracing the two remaining misses exposed single-draft root-cause anchoring and same-model-family blind spots, which directly motivated adding native `Gate(...)` primitives and cross-family `distinct_from` checks (post-`Gate` SWE-bench re-evaluation at `N >= 50` remains future work).
 
 ---
 
@@ -21,18 +21,19 @@ Adding role prompts to a shared chat thread does not create independent verifica
 
 1. **Conversational Sycophancy**: Shared-context critics approve plausible prose even when edge cases, silent exception fallbacks, or trust-boundary defects remain in the diff.
 2. **Prose-Only Rebuttals**: Without deterministic execution gates bound to diff changes, multi-round agent loops debate in prose without editing files or running reproducers.
-3. **Static Personas and Privacy Leakage**: Prompt-only setups neither evolve utility-ranked memory across projects nor prevent personal host paths, private note mounts, and internal project names from leaking when personas are shared.
+3. **Static Personas, Trigger Collisions, and Privacy Leakage**: Prompt-only setups neither evolve utility-ranked memory across projects, prevent bare `@team` trigger collisions across IDE hosts, nor stop personal host paths, private note mounts, and internal project names from leaking when personas are shared.
 
 ### Codebase Scope and the "20-Line Shell Script" Question
 
-A fair engineering objection is: *Why use an 18,085-LOC package instead of a 20-line shell script running `git diff`, `pytest`, and a fresh subagent?* If you only need one-off diff reviews on small patches (<20 lines), a 20-line shell script or a standalone Claude Code subagent is faster and strictly preferable (which is why `persona-org` ships zero-install 10-second drop-in tryouts in `tryouts/`). `persona-org` pays for itself when teams run multi-round, cross-project workflows requiring static ACL/race verification, persistent utility-pruned memory, budget/HITL governance, and safe public distribution. Its `18,085` LOC decompose cleanly into four subsystems (sole required runtime dependency: `PyYAML>=6.0`):
+A fair engineering objection is: *Why use a 24,741-LOC package instead of a 20-line shell script running `git diff`, `pytest`, and a fresh subagent?* If you only need one-off diff reviews on small patches (<20 lines), a 20-line shell script or a standalone Claude Code subagent is faster and strictly preferable (which is why `persona-org` ships zero-install 10-second drop-in tryouts in `tryouts/`). `persona-org` pays for itself when teams run multi-round, cross-project workflows requiring static ACL/race verification, persistent utility-pruned memory, collision-free cross-host triggers, budget/HITL governance, and safe public distribution. Its `24,741` LOC across `40` Python source files decompose cleanly into five subsystems (sole required runtime dependency: `PyYAML>=6.0`):
 
-| Subsystem | Key Modules | Approx. LOC | Role |
+| Subsystem | Key Modules | Exact LOC | Role |
 | :--- | :--- | :---: | :--- |
-| **Core Isolation, AST DSL & Gate Kernel** | `org_dsl.py`, `spec.py`, `context.py`, `gate.py`, `protocols.py`, `blackboard.py`, `scheduler.py` | 4,786 | Static AST compiler, ACL enforcement, `Gate(...)`, validators, state machine |
-| **People, Skills & Background Evolution** | `people.py`, `growth.py`, `org_synth.py`, `skills_engine.py`, `memory.py`, `rsi_archive.py` | 3,911 | FTS5 cards, calibration, Prune-before-Promote `GrowthDirector`, Pareto archive |
-| **CLI, Mission Studio & Live Kanban UI** | `mission.py`, `cli.py`, `dx.py`, `board.py`, `project.py`, `mcp_server.py`, `daemon.py`, `billing.py`, `sdk.py` | 7,549 | `porg up` 4-step studio, `127.0.0.1` Kanban, MCP server, USD/token billing |
-| **Privacy Firewall, Portability & ERC Phase 1** | `portable.py`, `erc.py`, `__init__.py` | 2,149 | `.person.tar.gz` bundles, fail-closed scanner, multi-host & optional ERC JSON |
+| **Core Isolation, AST DSL & Gate Kernel** | `org_dsl.py`, `spec.py`, `context.py`, `gate.py`, `protocols.py`, `blackboard.py`, `scheduler.py` | 5,125 | Static AST compiler, ACL enforcement, `Gate(...)`, validators, state machine |
+| **People, Evolution, Ablation & Replay** | `people.py`, `growth.py`, `org_synth.py`, `skills_engine.py`, `memory.py`, `rsi_archive.py`, `ablation.py`, `replay.py` | 6,218 | FTS5 cards, `GrowthDirector`, blinded ablation harness, HTML replay studio |
+| **CLI, Mission Studio, MCP & Trigger Compiler** | `mission.py`, `cli.py`, `dx.py`, `board.py`, `project.py`, `mcp_server.py`, `daemon.py`, `billing.py`, `sdk.py`, `schema_doc.py`, `triggers.py` | 8,868 | `porg up` 4-step studio, `127.0.0.1` Kanban, MCP server, 5-layer `porg trigger` compiler |
+| **Privacy Firewall, Portability & ERC Phase 1** | `portable.py`, `erc.py`, `__init__.py` | 2,186 | `.person.tar.gz` bundles, fail-closed scanner, multi-host & optional ERC JSON |
+| **Zero-Dep Providers, Templates & Plugins** | `providers/*.py`, `templates/__init__.py`, `plugins/*.py` | 2,344 | Pure-stdlib OpenAI/Anthropic/Gemini/CLI bridges, starter templates, benchmark harnesses |
 
 ![Figure 1: persona-org End-to-End Pipeline, Physical Blind Isolation & Background Evolution](figures/fig1_architecture.svg)
 
@@ -108,6 +109,21 @@ workflow = Loop(name="fix_cycle", max_rounds=3, human_gate=["APPROVE_MERGE"], st
 2. **Prediction vs. Reality Attribution**: `GrowthDirector.reflect()` joins `.team/decisions.jsonl` against `.team/outcomes.jsonl` to attribute missed defects (e.g., critic approved a defective patch) or false positives to specific People, Skills, or `org.py` structure.
 3. **Prune-before-Promote Card Governance**: Cards are ranked deterministically by net utility `(helpful - unhelpful)` descending, then `uses` descending (`portable.py:329`). Before promoting new `anti_pattern` or `lesson` cards when a Person reaches the active card budget, `GrowthDirector` proposes evicting stale or negative-utility (`helpful - unhelpful < 0`) cards so context stays bounded. Verified high-utility cards (`helpful >= 1`) that pass **Answer-Guard** (`spec.py:check_answer_guard`, which blocks benchmark/solution leakage tokens and secret patterns) can graduate into shared pure-Markdown `SKILL.md` packages (`skills_engine.py:graduate_cards_to_skill`), and `porg evolve growth --report` emits an auditable **Evolution Audit Report**.
 
+### 2.5 Cross-Host Trigger Compiler and Collision-Free Disambiguation (`triggers.py`)
+
+Invoking agent teams via bare `@team` mentions collides across modern coding-agent hosts [17]: Cursor reserves `@` for read-only context attachment (`@files`, `@docs`, `@rules`) while splitting actions onto `/`; VS Code Copilot reserves `@` for chat participants (`@workspace`, `@vscode`); Claude Code merges user-invokable skills into `/plugin:command` while using `@` for file references; Codex CLI invokes skills explicitly via `$<skill-name>`; and naive regex parsers misfire on pasted Python decorators (`@dataclass`), JSDoc (`@param`), and email addresses.
+
+`src/persona_org/triggers.py` (`542` LOC, exposed via `porg trigger list|lint|resolve|compile`) solves this with a 5-layer architecture:
+
+1. **Canonical Logical Addressing → Host-Native Compilation**: Teams and People carry stable internal IDs (`porg:<team>`, `porg:@<person>`) compiled into collision-free native host artifacts: Claude Code `/porg:<slug>` (`.claude/commands/porg/<slug>.md` with `disable-model-invocation: true`), Codex CLI `$porg-<slug>` (`.codex/skills/porg-<slug>/SKILL.md`), Cursor `/porg-<slug>` (`.cursor/commands/porg-<slug>.md`), Antigravity `/porg-<slug>`, and plain-chat `@@<slug>` / `@porg/<slug>`.
+2. **Strict Position-Anchored Lexer**: `parse_trigger_prompt()` matches explicit triggers strictly at the first non-empty line outside fenced code blocks (`` ``` ``) and inline code spans, ignoring emails, decorators, and mid-sentence `@mentions`.
+3. **Fail-Closed Collision Linting**: `lint_triggers()` and `compile_host_triggers()` refuse silent shadowing when project-local and global pool scopes define identical slugs (`DUPLICATE_SLUG`), requiring explicit scope qualification (`@@local:<slug>` vs. `@@pool:<slug>`), and flag collisions against 42 host-reserved keywords (`--strict` promotes warnings to errors).
+4. **Two-Phase Safe Activation**: Ambiguous bare `@<known_team>` prompts at line start never auto-execute writes or spend USD; the resolver returns `mode="confirm_required"` with an explicit disambiguated suggestion.
+
+### 2.6 Blinded Ablation Harness and Deterministic Trace Replay (`ablation.py`, `replay.py`)
+
+To support rigorous empirical scaling beyond small diagnostic audits, `src/persona_org/ablation.py` (`452` LOC) implements blinded paired ablation scoring (cross-family judge contamination checks, minimum win-rate floors, and prose-bloat auditing via `porg evolve ablate`), while `src/persona_org/replay.py` (`1,255` LOC) renders self-contained HTML trajectory replays for post-mortem inspection alongside four offline showcase organizations in `examples/showcase/`.
+
 ---
 
 ## 3. Pre-`Gate` Diagnostic Study on `SWE-bench Verified`
@@ -123,14 +139,16 @@ We report an early **pre-`Gate` diagnostic study** summarized in the repository'
 
 ![Figure 2: Pre-Gate Diagnostic Audit on SWE-bench Verified](figures/fig2_swebench_empirical.svg)
 
-### 3.2 Diagnostic Summary Table
+### 3.2 Diagnostic Summary Table (with Exact Small-Sample Uncertainty)
 
 | Metric | Split Scope | Single-Agent | Shared-MA (No Isolation) | `persona-org` (Blind + People + Skills, Pre-`Gate`) |
 | :--- | :--- | :---: | :---: | :---: |
-| **Multi-Agent Sycophancy / Rubber-Stamp Rate** | Held-Out Test (`N=6` repos, review turns) | N/A | **71.4% (5/7)** | **0.0%** *(Test-only turn denominator not separately archived)* |
+| **Multi-Agent Sycophancy / Rubber-Stamp Rate** | Held-Out Test (`N=6` repos, review turns) | N/A | **71.4% (5/7)** *(Wilson 95% CI: 35.9–91.8%)* | **0.0%** *(Test-only turn denominator not separately archived)* |
 | **Executable Bugs Caught (Reported FP)** | Pooled Dev+Test (`N=10`) | N/A | — | **14 bugs (0% reported FP)** |
-| **Executable Repro Verification (Skill Transfer)** | Evaluated unseen-repo verification opportunities | 0/2 (0%) | 0/2 (0%) | **7/7 (100%)** via graduated `swe-verified-patching` skill |
-| **Official SWE-bench Verified `Resolve@1`** | Held-Out Test (`N=6`) | 4/6 (66.7%) | 4/6 (66.7%) | 4/6 (66.7%) *(parity; misses analyzed below)* |
+| **Executable Repro Verification (Skill Transfer)** | Evaluated unseen-repo verification opportunities | 0/2 (0.0%, CI 0.0–65.8%) | 0/2 (0.0%, CI 0.0–65.8%) | **7/7 (100.0%, CI 64.6–100.0%; Fisher exact $p=0.0278$)** |
+| **Official SWE-bench Verified `Resolve@1`** | Held-Out Test (`N=6`) | 4/6 (66.7%, CI 30.0–90.3%) | 4/6 (66.7%, CI 30.0–90.3%) | 4/6 (66.7%, CI 30.0–90.3%) *(parity; misses analyzed below)* |
+
+*Statistical calibration note:* Wilson 95% intervals confirm that cross-task reproduction verification shows a statistically significant lift even at small sample size (two-sided Fisher exact $p = 0.0278$), whereas `Resolve@1` (`[30.0%, 90.3%]`) is explicitly underpowered at `N=6`, motivating our built-in `ablation.py` harness for future `N >= 50` evaluation.
 
 ### 3.3 Failure-Trace Attribution (Motivating Native `Gate(...)`)
 
@@ -186,11 +204,19 @@ We compare `persona-org` against major coding-agent and multi-agent frameworks a
 
 *Note on complementary protocols:* MCP [10] and A2A [11] are transport/interoperability standards rather than competing orchestrators; `persona-org` consumes MCP (`porg mcp`) and exports A2A `agent.json` cards (`--to a2a`).
 
+### 5.1 Positioning Against 2026 Frontier Harness & Judge Literature
+
+Recent 2026 empirical studies sharpen why `persona-org` prioritizes compile-time isolation, deterministic gates, and host-native trigger compilation over prompt-only multi-agent orchestration:
+
+- **LLM-as-Judge Routing Blind Spots [13]**: *Catching One in Five* (`arXiv:2606.10315`) shows that production multi-turn judges miss over 75% of systematic cross-turn state, guardrail, and recovery failures not purely because the model fails to notice them, but because rubrics omit defect categories and shipping gates are unwired from the judge. `persona-org` enforces structured verdicts (`evidence_anchor_required`) wired directly into deterministic `Gate(...)` checks and HITL stops.
+- **Harness-Level Self-Improvement & Cost Control [14, 15]**: *Adaptive Auto-Harness* (`arXiv:2606.01770`, surveying A-Evolve, GEPA, Meta-Harness, Continual Harness, and SkillOS) and *Harness Choice as a Hidden Variable* (`arXiv:2607.22585`) demonstrate that outer harness engineering dominates held-out performance variance even with frozen weights. `persona-org` makes the harness itself a versioned, AST-checked artifact (`org.py`) paired with Prune-before-Promote memory and hard USD caps to curb harness tax.
+- **Verification IRs & Cross-Host Trigger Hygiene [16, 17]**: *Spec-First Verification IR* (`arXiv:2611.02285`) motivates decoupling declarative safety specifications from execution; `org.py` compiles to a verifiable `CompiledOrgIR`, while `triggers.py` resolves cross-host `/` vs. `@` vs. `$` namespace collisions documented across 2026 coding-agent hosts [17].
+
 ---
 
 ## 6. Reproducibility and Cold-Start Quickstart
 
-A brand-new user can try a single isolated blind reviewer in **10 seconds** without installing Python packages (`tryouts/claude/rev_code.md` with `tools: Read, Grep, Glob`, or `tryouts/cursor/rev_code.mdc`), or run a full local workflow with auto-seeded starter personas (`rev_code`, `eng_dev`, `prof_paper`) in **under 60 seconds**. The following non-blocking CLI sequence was executed end-to-end against commit `cb26fa4`:
+A brand-new user can try a single isolated blind reviewer in **10 seconds** without installing Python packages (`tryouts/claude/rev_code.md` with `tools: Read, Grep, Glob`, or `tryouts/cursor/rev_code.mdc`), run all four offline showcase organizations (`python3 examples/showcase/run_showcase.py`), or execute the end-to-end CLI workflow below:
 
 ```bash
 # 1. Install persona-org (requires Python 3.10+ and PyYAML only)
@@ -205,24 +231,28 @@ porg new "Audit pagination edge cases" --synth --dest ./demo-audit
 # 4. Run the deterministic Gate directly against the workspace
 porg --workspace ./demo-audit run --gate verify_gate
 
-# 5. Optional: open the interactive 4-stage Web Mission Studio & Live Kanban UI (127.0.0.1:8765)
+# 5. Audit & compile collision-free cross-host triggers (Claude /porg:, Codex $porg-, Cursor /porg-)
+porg trigger lint
+porg trigger compile --host all --dest ./demo-audit --dry-run
+
+# 6. Optional: open the interactive 4-stage Web Mission Studio & Live Kanban UI (127.0.0.1:8765)
 porg up --dir ./demo-audit --web
 
-# 6. Optional: export an offline-verifiable ERC-8434 AID & ERC-8414 task receipt
+# 7. Optional: export an offline-verifiable ERC-8434 AID & ERC-8414 task receipt
 porg people export rev_code --to erc8434 --out ./demo-audit/rev_code.erc8434.json
 porg people verify ./demo-audit/rev_code.erc8434.json
 porg --workspace ./demo-audit evolve receipt --task-id demo-001 --out ./demo-audit/receipt.json
 porg evolve receipt --verify ./demo-audit/receipt.json
 ```
 
-All 22 test files (`129` collected tests on commit `cb26fa4`) execute offline via `python3 -m pytest -q`.
+All **26 test files (`155` collected tests: `154 passed, 1 skipped`)** execute offline via `python3 -m pytest -q`.
 
 ---
 
 ## 7. Limitations and Threats to Validity
 
-1. **Small Held-Out Sample (`N=6`) and Unarchived Raw Traces**: Our SWE-bench Verified diagnostic study (`N=6` Test, `N=10` pooled Dev+Test) lacks archived per-task JSONL traces, exact model version tags, and per-arm USD/token/latency telemetry in the public repository, and is underpowered for statistically significant `Resolve@1` leaderboard claims. Full open-trace evaluation across `N >= 50` tasks with logged token/USD/latency overhead is our top next empirical priority.
-2. **Post-Trace Interventions Not Yet Re-Benchmarked**: Native `Gate(...)`, `distinct_from` cross-family enforcement, and `GrowthDirector` were engineered in response to the diagnostic failure traces and are verified by 129 unit/integration tests, but have not yet been ablated on SWE-bench Verified.
+1. **Small Held-Out Sample (`N=6`) and Unarchived Raw Traces**: Our SWE-bench Verified diagnostic study (`N=6` Test, `N=10` pooled Dev+Test; `Resolve@1` Wilson 95% CI `[30.0%, 90.3%]`) lacks archived per-task JSONL traces, exact model version tags, and per-arm USD/token/latency telemetry in the public repository, and is underpowered for statistically significant `Resolve@1` leaderboard claims. Full open-trace evaluation across `N >= 50` tasks using our built-in `ablation.py` and `replay.py` harness with logged token/USD/latency overhead is our top next empirical priority.
+2. **Post-Trace Interventions Not Yet Re-Benchmarked**: Native `Gate(...)`, `distinct_from` cross-family enforcement, `GrowthDirector`, and the 5-layer `triggers.py` compiler are verified by 155 collected unit/integration tests (`154 passed, 1 skipped`), but have not yet been ablated on SWE-bench Verified.
 3. **Deliberate Friction on Trivial Edits**: Physical isolation, deterministic gates, and HITL approvals add latency and token cost that hurt productivity on small (<20-line) edits or exploratory Q&A.
 4. **Correlated Model-Family Blind Spots**: Removing shared conversation history eliminates conversational sycophancy, not correlated reasoning errors shared across identical model families.
 5. **Phase 1 Integrity vs. Cryptographic Authenticity**: Unsigned SHA-256 manifests and self-attested `hash-commitment-v1` payloads detect accidental drift or naive edits, not malicious forgery by a party who recomputes hashes; cryptographic signatures, ZK circuits, and optional L2 anchoring are deferred to Phase 2–3.
@@ -244,3 +274,8 @@ All 22 test files (`129` collected tests on commit `cb26fa4`) execute offline vi
 10. Anthropic (2024). *Model Context Protocol (MCP)*. https://modelcontextprotocol.io/
 11. Google (2025). *Agent2Agent (A2A) Protocol Specification*. https://github.com/google/A2A
 12. Ethereum ERCs Repository. *Draft Agent & Swarm ERC Proposals (ERC-8338, ERC-8414, ERC-8419, ERC-8434, ERC-8471, ERC-8548)*. https://github.com/ethereum/ERCs/tree/master/ERCS
+13. arXiv:2606.10315 (2026). *Catching One in Five: LLM-as-Judge Blind Spots in Production Multi-Turn Agents*. https://arxiv.org/html/2606.10315v1
+14. arXiv:2606.01770 (2026). *Adaptive Auto-Harness: Sustained Self-Improvement for Agentic Systems* (discussing A-Evolve, GEPA, Meta-Harness, Continual Harness, and SkillOS). https://arxiv.org/html/2606.01770v3
+15. arXiv:2607.22585 (2026). *Harness Choice as a Hidden Variable in Coding-Agent Evaluation*. https://arxiv.org/html/2607.22585v1
+16. arXiv:2611.02285 (2026). *A Spec-First Architecture for Autonomous Synthesis and Verification IRs*. https://arxiv.org/html/2611.02285v1
+17. AgentsCLI Documentation (2026). *Custom Slash Commands and Skills Across Claude Code, Codex CLI, Cursor, and Copilot*. https://www.agentscli.com/foundations/slash-commands/

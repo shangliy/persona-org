@@ -60,6 +60,13 @@ from .schema_doc import SCHEMA_TARGETS, render_schema_doc
 from .skills_engine import default_org_skills_dir, discover_skills
 from .spec import MAX_PERSONA_BODY_BYTES, validate_organization
 from .templates import describe_templates, list_templates, scaffold_project, scaffold_workspace
+from .triggers import (
+    SUPPORTED_HOSTS,
+    compile_host_triggers,
+    discover_triggers,
+    lint_triggers,
+    parse_trigger_prompt,
+)
 
 
 def _load_strict_json(path: Path) -> Any:
@@ -572,6 +579,33 @@ def build_parser() -> argparse.ArgumentParser:
     p_mcp.add_argument("--setup-dest", type=Path, default=None, help="Install SKILL.md to a specific path")
     p_mcp.add_argument("--no-overwrite", action="store_true")
 
+    # 8. `porg trigger`: 5-layer cross-host Trigger Compiler & collision linter
+    p_trig = sub.add_parser(
+        "trigger",
+        help="List, lint, resolve, and compile collision-free cross-host triggers (Claude /porg:, Codex $porg-, Cursor /porg-, Chat @@)",
+    )
+    trig_sub = p_trig.add_subparsers(dest="trigger_action", required=True)
+    for sub_name, sub_help in (
+        ("list", "List discovered canonical triggers and host-native sigils"),
+        ("lint", "Audit triggers for fail-closed duplicate-slug and host-reserved collisions"),
+    ):
+        sp = trig_sub.add_parser(sub_name, help=sub_help)
+        sp.add_argument("--pool-home", type=Path, default=None)
+        sp.add_argument("--teams-only", action="store_true")
+        if sub_name == "lint":
+            sp.add_argument("--strict", action="store_true", help="Fail on host-reserved bare keyword warnings")
+    trig_res = trig_sub.add_parser("resolve", help="Test Layer 2-4 prompt trigger lexer & fail-closed resolver")
+    trig_res.add_argument("prompt", help="Raw prompt text to parse")
+    trig_res.add_argument("--pool-home", type=Path, default=None)
+    trig_res.add_argument("--teams-only", action="store_true")
+    trig_cmp = trig_sub.add_parser("compile", help="Compile collision-free host trigger files after fail-closed lint")
+    trig_cmp.add_argument("--host", choices=("all", *SUPPORTED_HOSTS), default="all")
+    trig_cmp.add_argument("--dest", type=Path, default=Path("."))
+    trig_cmp.add_argument("--pool-home", type=Path, default=None)
+    trig_cmp.add_argument("--teams-only", action="store_true")
+    trig_cmp.add_argument("--dry-run", action="store_true")
+    trig_cmp.add_argument("--strict", action="store_true")
+
     # =========================================================================
     # BACKWARD-COMPATIBLE ALIASES & PLUMBING (hidden from clean `--help`)
     # =========================================================================
@@ -1038,6 +1072,57 @@ def main(argv: list[str] | None = None) -> int:
                 pretty_kind="schema",
                 as_json=args.as_json,
             )
+
+        if args.action == "trigger":
+            ws_opt = args.workspace if args.workspace else Path.cwd()
+            pool_opt = getattr(args, "pool_home", None)
+            inc_ppl = not getattr(args, "teams_only", False)
+            entries = discover_triggers(workspace=ws_opt, pool_home=pool_opt, include_people=inc_ppl)
+            if args.trigger_action == "list":
+                payload = {
+                    "count": len(entries),
+                    "triggers": [e.to_dict() for e in entries],
+                }
+                if args.as_json:
+                    return _emit(payload)
+                for e in entries:
+                    hb = e.host_bindings()
+                    print(
+                        f"{e.canonical_id:<32} [{e.scope}]  Claude: {hb['claude_code']}  "
+                        f"Codex: {hb['codex']}  Cursor: {hb['cursor']}  Chat: {hb['chat_anchored']}"
+                    )
+                return 0
+            if args.trigger_action == "lint":
+                res = lint_triggers(entries, strict=args.strict)
+                code = 0 if res["ok"] else 1
+                if args.as_json:
+                    return _emit(res, code=code)
+                status = "PASS" if res["ok"] else "FAIL"
+                print(
+                    f"[trigger lint] {status} | total={res['total_triggers']} "
+                    f"(teams={res['teams']} people={res['people']}) | "
+                    f"errors={len(res['errors'])} warnings={len(res['warnings'])}"
+                )
+                for w in res["warnings"]:
+                    print(f"  WARN [{w['code']}]: {w['message']}")
+                for err in res["errors"]:
+                    print(f"  ERROR [{err['code']}]: {err['message']}", file=sys.stderr)
+                return code
+            if args.trigger_action == "resolve":
+                res = parse_trigger_prompt(args.prompt, entries)
+                code = 0 if res["ok"] else 1
+                return _emit(res, code=code)
+            if args.trigger_action == "compile":
+                res = compile_host_triggers(
+                    entries,
+                    host=args.host,
+                    dest=args.dest,
+                    dry_run=args.dry_run,
+                    strict=args.strict,
+                )
+                code = 0 if res["ok"] else 1
+                return _emit(res, code=code)
+            raise ValueError("`porg trigger` requires subcommand: list, lint, resolve, or compile")
 
         if args.action == "new":
             if getattr(args, "decompile", False):

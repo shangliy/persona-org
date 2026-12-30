@@ -1,0 +1,47 @@
+schema_version: 1
+report_version: "1.2"
+repository: "https://github.com/shangliy/persona-org"
+claims:
+  - id: claim-01-codebase-footprint
+    claim: "persona-org comprises 40 Python source files (24,741 LOC) with PyYAML>=6.0 as sole required runtime dependency and 26 test files (155 collected tests; 154 passed, 1 skipped offline)."
+    evidence: "pyproject.toml; src/persona_org/**/*.py; tests/test_*.py verified via python3 -m pytest -q"
+
+  - id: claim-02-zero-exec-ast-dsl
+    claim: "org.py OrgDSL files are parsed strictly via Python ast.parse allowlist with zero exec() or eval() calls, enforcing blind read-only, blind_hidden isolation, and step-level Parallel read/write race freedom before runtime."
+    evidence: "src/persona_org/org_dsl.py (_static_check_ir, parse_org_dsl, compile_org_source); tests/test_org_dsl_and_synth.py; tests/test_parallel_and_tournament.py"
+
+  - id: claim-03-deterministic-gates
+    claim: "Native Gate(...) primitives execute declared shell checks in-loop, write structured GATE_PASS/GATE_FAIL decisions to .team/decisions.jsonl, and enforce workspace diff and slot SHA-256 verification."
+    evidence: "src/persona_org/gate.py; tests/test_gate_and_evolve.py; tests/test_pa_dx_hardening.py"
+
+  - id: claim-04-cross-host-trigger-compiler
+    claim: "A 5-layer cross-host Trigger Compiler (src/persona_org/triggers.py, 542 LOC) maps canonical porg:<team> / porg:@<person> IDs to collision-free host-native sigils (/porg:<slug> with disable-model-invocation: true for Claude Code, $porg-<slug> for Codex CLI, /porg-<slug> for Cursor, @@<slug> for anchored chat), ignores code blocks/decorators/emails, requires confirmation on bare @mentions, and fails closed on duplicate slugs across scopes."
+    evidence: "src/persona_org/triggers.py; src/persona_org/cli.py (porg trigger list|lint|resolve|compile); tests/test_triggers.py"
+
+  - id: claim-05-prune-before-promote-growth
+    claim: "GrowthDirector ranks FTS5 memory cards deterministically by (helpful - unhelpful, uses), evicts negative-utility or stale cards before promoting new lessons, enforces Answer-Guard leakage checks before SKILL.md graduation, and pairs with blinded ablation evaluation and trace replay."
+    evidence: "src/persona_org/growth.py; src/persona_org/ablation.py; src/persona_org/replay.py; tests/test_growth_director.py; tests/test_interrogate_ablation_replay.py"
+
+  - id: claim-06-swebench-sycophancy-diagnostic
+    claim: "In the pre-Gate SWE-bench Verified diagnostic audit (N=6 held-out repos, chmod 000 ground-truth tests), shared-context multi-agent review rubber-stamped 71.4% (5/7 turns; Wilson 95% CI [35.9%, 91.8%]) of defective patches, while physically isolated blind review reduced rubber-stamping to 0.0% (14 executable bugs caught across pooled Dev+Test N=10, 0% reported FP)."
+    evidence: "README.md empirical summary table; explicit secondary-summary and N=6 power disclosure in docs/TECHNICAL_REPORT.md Sections 3 & 7"
+
+  - id: claim-07-cross-task-repro-transfer
+    claim: "Cross-task executable reproduction verification on unseen SWE-bench Verified repositories rose from 0/2 (0.0%, Wilson 95% CI [0.0%, 65.8%]) for Single-Agent and Shared-MA to 7/7 (100.0%, Wilson 95% CI [64.6%, 100.0%]; two-sided Fisher exact p=0.0278) via graduated swe-verified-patching skills."
+    evidence: "README.md empirical summary table; exact Fisher/Wilson calculation verified in docs/TECHNICAL_REPORT.md Section 3.2"
+
+  - id: claim-08-resolve-at-1-parity-honesty
+    claim: "Pre-Gate Resolve@1 remained 4/6 (66.7%, Wilson 95% CI [30.0%, 90.3%]) across all three arms; failure-trace attribution traced both misses to single-draft root-cause anchoring and same-model-family blind spots, and post-Gate re-evaluation is explicitly deferred as future work."
+    evidence: "README.md empirical table; docs/TECHNICAL_REPORT.md Sections 3.3 & 7"
+
+  - id: claim-09-fail-closed-privacy-firewall
+    claim: "Fail-Closed Privacy Firewall strips knowledge_mounts, non-general cards, project_origin, and raw history on public export and blocks secrets, real host paths, emails, and denylist terms before emitting bundles or host exports."
+    evidence: "src/persona_org/portable.py (_scan_text_safety, _scan_privacy_leaks, pack_person, export_person); tests/test_portable_person.py"
+
+  - id: claim-10-erc-phase1-offline-integrity
+    claim: "Optional zero-dependency ERC Phase 1 adapters emit offline-verifiable unsigned SHA-256 content-integrity manifests aligned with draft ERC-8434, ERC-8338, ERC-8419, ERC-8548, and ERC-8414/8471 without wallets, RPCs, or gas."
+    evidence: "src/persona_org/erc.py; tests/test_erc_adapter.py; examples/showcase/04-growth-and-erc-receipt/org.py"
+
+  - id: claim-11-runnable-showcase-suites
+    claim: "Four end-to-end showcase organizations (security PR audit, paper claim forensics, GTM launch copy, and growth/ERC receipt) execute deterministically offline."
+    evidence: "examples/showcase/run_showcase.py; tests/test_showcase_examples.py"
