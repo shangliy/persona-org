@@ -67,6 +67,14 @@ from .triggers import (
     lint_triggers,
     parse_trigger_prompt,
 )
+from .benchmark import (
+    ARMS as BENCH_ARMS,
+    analyze_benchmark_traces,
+    generate_n60_task_suite,
+    load_traces_jsonl,
+    render_benchmark_markdown,
+    run_ablation_benchmark,
+)
 
 
 def _load_strict_json(path: Path) -> Any:
@@ -606,6 +614,40 @@ def build_parser() -> argparse.ArgumentParser:
     trig_cmp.add_argument("--dry-run", action="store_true")
     trig_cmp.add_argument("--strict", action="store_true")
 
+    # 9. `porg bench`: Open-trace N>=50 ablation benchmark runner & exact statistics
+    p_bench = sub.add_parser(
+        "bench",
+        help="Run and analyze N>=50 open-trace multi-arm ablation benchmarks (Wilson CI, McNemar, Fisher, Replay export)",
+    )
+    bench_sub = p_bench.add_subparsers(dest="bench_action", required=True)
+    b_list = bench_sub.add_parser("list-tasks", help="List executable benchmark defect tasks across all 6 families")
+    b_list.add_argument("--n", type=int, default=60, help="Number of tasks to list (1..60, default 60)")
+
+    b_run = bench_sub.add_parser("run", help="Run open-trace multi-arm ablation benchmark")
+    b_run.add_argument("--n", type=int, default=60, help="Number of tasks to evaluate (1..60, default 60)")
+    b_run.add_argument(
+        "--mode",
+        choices=("deterministic-harness", "live"),
+        default="deterministic-harness",
+        help="Execution mode: offline deterministic-harness (zero API keys) or live LLM providers",
+    )
+    b_run.add_argument(
+        "--arms",
+        default=",".join(BENCH_ARMS),
+        help="Comma-separated arms to evaluate (default: all 4 arms)",
+    )
+    b_run.add_argument("--out", type=Path, default=None, help="Output directory for traces.jsonl, summary.json, REPORT.md")
+    b_run.add_argument("--export-replay", type=Path, default=None, help="Export standalone interactive Replay Studio HTML")
+    b_run.add_argument("--builder-provider", default=None, help="Live mode builder provider (e.g. anthropic, openai, gemini)")
+    b_run.add_argument("--builder-model", default=None, help="Live mode builder model slug")
+    b_run.add_argument("--critic-provider", default=None, help="Live mode cross-family critic provider")
+    b_run.add_argument("--critic-model", default=None, help="Live mode critic model slug")
+
+    b_an = bench_sub.add_parser("analyze", help="Analyze an existing traces.jsonl file with exact Wilson CI & McNemar tests")
+    b_an.add_argument("traces_file", type=Path, help="Path to open-trace traces.jsonl")
+    b_an.add_argument("--out-md", type=Path, default=None, help="Optional Markdown report output path")
+    b_an.add_argument("--export-replay", type=Path, default=None, help="Optional Replay Studio HTML output path")
+
     # =========================================================================
     # BACKWARD-COMPATIBLE ALIASES & PLUMBING (hidden from clean `--help`)
     # =========================================================================
@@ -1123,6 +1165,67 @@ def main(argv: list[str] | None = None) -> int:
                 code = 0 if res["ok"] else 1
                 return _emit(res, code=code)
             raise ValueError("`porg trigger` requires subcommand: list, lint, resolve, or compile")
+
+        if args.action == "bench":
+            if args.bench_action == "list-tasks":
+                tasks = generate_n60_task_suite(n=args.n)
+                payload = {
+                    "ok": True,
+                    "count": len(tasks),
+                    "families": sorted({t.family for t in tasks}),
+                    "tasks": [t.to_metadata() for t in tasks],
+                }
+                if args.as_json:
+                    return _emit(payload)
+                for t in tasks:
+                    print(f"  {t.task_id:18s} [{t.family:26s}] {t.title}")
+                print(f"\nTotal: {len(tasks)} tasks across {len(payload['families'])} defect families.")
+                return 0
+            if args.bench_action == "run":
+                arms_list = [a.strip() for a in str(args.arms).split(",") if a.strip()]
+                res = run_ablation_benchmark(
+                    n_tasks=args.n,
+                    mode=args.mode,
+                    arms=arms_list,
+                    out_dir=args.out,
+                    builder_provider_name=args.builder_provider,
+                    builder_model=args.builder_model,
+                    critic_provider_name=args.critic_provider,
+                    critic_model=args.critic_model,
+                    export_replay_path=args.export_replay,
+                )
+                if args.as_json:
+                    return _emit(res)
+                print(render_benchmark_markdown(res["summary"]))
+                if res["written"]:
+                    print("Written artifacts:")
+                    for k, v in res["written"].items():
+                        print(f"  - {k}: {v}")
+                return 0
+            if args.bench_action == "analyze":
+                traces = load_traces_jsonl(args.traces_file)
+                summary = analyze_benchmark_traces(traces)
+                md = render_benchmark_markdown(summary)
+                written: dict[str, str] = {}
+                if args.out_md is not None:
+                    args.out_md.parent.mkdir(parents=True, exist_ok=True)
+                    args.out_md.write_text(md, encoding="utf-8")
+                    written["report_md"] = str(args.out_md.resolve())
+                if args.export_replay is not None:
+                    from .replay import build_benchmark_replay_scenario
+
+                    sc = build_benchmark_replay_scenario(summary, traces=traces)
+                    rep = export_replay_html(
+                        args.export_replay,
+                        extra_scenarios=[sc],
+                        default_scenario=sc["id"],
+                    )
+                    written["replay_html"] = str(rep["path"])
+                if args.as_json:
+                    return _emit({"ok": True, "traces_count": len(traces), "summary": summary, "written": written})
+                print(md)
+                return 0
+            raise ValueError("`porg bench` requires subcommand: list-tasks, run, or analyze")
 
         if args.action == "new":
             if getattr(args, "decompile", False):

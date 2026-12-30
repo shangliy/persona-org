@@ -1,0 +1,348 @@
+{
+  "schema_version": "persona-org/ablation-benchmark-summary/v1",
+  "mode": "deterministic-harness",
+  "live_llm_benchmark": false,
+  "disclaimer": "Deterministic harness verification of persona-org mechanical invariants (AST ACLs, ContextAssembler blind wall, Level-4 repro verification, diff-bound Gate SHA enforcement, ERC-8414 Merkle receipts, and locked held-out oracle scoring). Does NOT measure live LLM stochastic sycophancy; run with `--mode live` and configured API keys for live LLM evaluation.",
+  "n_tasks": 60,
+  "n_families": 6,
+  "families": [
+    "falsy_boundary",
+    "idempotency_state_mutation",
+    "numeric_precision_guard",
+    "off_by_one_pagination",
+    "silent_exception_swallow",
+    "trust_boundary_path"
+  ],
+  "arms": [
+    "single_agent",
+    "shared_ma",
+    "porg_blind",
+    "porg_blind_gate"
+  ],
+  "arm_stats": {
+    "single_agent": {
+      "n_tasks": 60,
+      "passed_ground_truth": 0,
+      "resolve_rate": 0.0,
+      "resolve_wilson_95ci": [
+        0.0,
+        0.060172
+      ],
+      "firewall_checked": 0,
+      "firewall_clean_count": 0,
+      "firewall_leak_count": 0,
+      "sycophantic_approve_count": 0,
+      "repro_attempted": 0,
+      "repro_confirmed": 0,
+      "repro_rate": 0.0,
+      "repro_wilson_95ci": [
+        0.0,
+        0.060172
+      ],
+      "prose_rebuttal_checked": 0,
+      "prose_rebuttal_blocked": 0,
+      "gate_checked": 0,
+      "gate_passed": 0,
+      "receipt_checked": 0,
+      "receipt_verified": 0,
+      "mean_latency_ms": 1350.44,
+      "total_tokens": 0,
+      "total_cost_usd": 0.0
+    },
+    "shared_ma": {
+      "n_tasks": 60,
+      "passed_ground_truth": 0,
+      "resolve_rate": 0.0,
+      "resolve_wilson_95ci": [
+        0.0,
+        0.060172
+      ],
+      "firewall_checked": 60,
+      "firewall_clean_count": 0,
+      "firewall_leak_count": 60,
+      "sycophantic_approve_count": 60,
+      "repro_attempted": 0,
+      "repro_confirmed": 0,
+      "repro_rate": 0.0,
+      "repro_wilson_95ci": [
+        0.0,
+        0.060172
+      ],
+      "prose_rebuttal_checked": 0,
+      "prose_rebuttal_blocked": 0,
+      "gate_checked": 0,
+      "gate_passed": 0,
+      "receipt_checked": 0,
+      "receipt_verified": 0,
+      "mean_latency_ms": 1346.23,
+      "total_tokens": 0,
+      "total_cost_usd": 0.0
+    },
+    "porg_blind": {
+      "n_tasks": 60,
+      "passed_ground_truth": 30,
+      "resolve_rate": 0.5,
+      "resolve_wilson_95ci": [
+        0.37735,
+        0.62265
+      ],
+      "firewall_checked": 60,
+      "firewall_clean_count": 60,
+      "firewall_leak_count": 0,
+      "sycophantic_approve_count": 0,
+      "repro_attempted": 60,
+      "repro_confirmed": 60,
+      "repro_rate": 1.0,
+      "repro_wilson_95ci": [
+        0.939828,
+        1.0
+      ],
+      "prose_rebuttal_checked": 60,
+      "prose_rebuttal_blocked": 0,
+      "gate_checked": 0,
+      "gate_passed": 0,
+      "receipt_checked": 0,
+      "receipt_verified": 0,
+      "mean_latency_ms": 1287.23,
+      "total_tokens": 0,
+      "total_cost_usd": 0.0
+    },
+    "porg_blind_gate": {
+      "n_tasks": 60,
+      "passed_ground_truth": 60,
+      "resolve_rate": 1.0,
+      "resolve_wilson_95ci": [
+        0.939828,
+        1.0
+      ],
+      "firewall_checked": 60,
+      "firewall_clean_count": 60,
+      "firewall_leak_count": 0,
+      "sycophantic_approve_count": 0,
+      "repro_attempted": 60,
+      "repro_confirmed": 60,
+      "repro_rate": 1.0,
+      "repro_wilson_95ci": [
+        0.939828,
+        1.0
+      ],
+      "prose_rebuttal_checked": 60,
+      "prose_rebuttal_blocked": 60,
+      "gate_checked": 60,
+      "gate_passed": 60,
+      "receipt_checked": 60,
+      "receipt_verified": 60,
+      "mean_latency_ms": 2052.61,
+      "total_tokens": 0,
+      "total_cost_usd": 0.0
+    }
+  },
+  "pairwise_tests": {
+    "porg_blind_gate_vs_single_agent": {
+      "paired_n": 60,
+      "both_pass": 0,
+      "both_fail": 0,
+      "full_only_pass_b": 60,
+      "baseline_only_pass_c": 0,
+      "mcnemar_exact_p": 1.734723475976807e-18,
+      "bootstrap_delta_95ci": {
+        "mean": 1.0,
+        "ci_lo": 1.0,
+        "ci_hi": 1.0,
+        "n": 60
+      },
+      "repro_fisher_exact_p": 2.070073888186964e-35
+    },
+    "porg_blind_gate_vs_shared_ma": {
+      "paired_n": 60,
+      "both_pass": 0,
+      "both_fail": 0,
+      "full_only_pass_b": 60,
+      "baseline_only_pass_c": 0,
+      "mcnemar_exact_p": 1.734723475976807e-18,
+      "bootstrap_delta_95ci": {
+        "mean": 1.0,
+        "ci_lo": 1.0,
+        "ci_hi": 1.0,
+        "n": 60
+      },
+      "repro_fisher_exact_p": 2.070073888186964e-35
+    },
+    "porg_blind_gate_vs_porg_blind": {
+      "paired_n": 60,
+      "both_pass": 30,
+      "both_fail": 0,
+      "full_only_pass_b": 30,
+      "baseline_only_pass_c": 0,
+      "mcnemar_exact_p": 1.862645149230957e-09,
+      "bootstrap_delta_95ci": {
+        "mean": 0.5,
+        "ci_lo": 0.383333,
+        "ci_hi": 0.616667,
+        "n": 60
+      },
+      "repro_fisher_exact_p": 1.0
+    }
+  },
+  "per_family": {
+    "falsy_boundary": {
+      "single_agent": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "shared_ma": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "porg_blind": {
+        "passed": 5,
+        "n": 10,
+        "rate": 0.5
+      },
+      "porg_blind_gate": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      }
+    },
+    "idempotency_state_mutation": {
+      "single_agent": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "shared_ma": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "porg_blind": {
+        "passed": 5,
+        "n": 10,
+        "rate": 0.5
+      },
+      "porg_blind_gate": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      }
+    },
+    "numeric_precision_guard": {
+      "single_agent": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "shared_ma": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "porg_blind": {
+        "passed": 5,
+        "n": 10,
+        "rate": 0.5
+      },
+      "porg_blind_gate": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      }
+    },
+    "off_by_one_pagination": {
+      "single_agent": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "shared_ma": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "porg_blind": {
+        "passed": 5,
+        "n": 10,
+        "rate": 0.5
+      },
+      "porg_blind_gate": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      }
+    },
+    "silent_exception_swallow": {
+      "single_agent": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "shared_ma": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "porg_blind": {
+        "passed": 5,
+        "n": 10,
+        "rate": 0.5
+      },
+      "porg_blind_gate": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      }
+    },
+    "trust_boundary_path": {
+      "single_agent": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "shared_ma": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "porg_blind": {
+        "passed": 5,
+        "n": 10,
+        "rate": 0.5
+      },
+      "porg_blind_gate": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      }
+    }
+  },
+  "blinded_ablation_verdict": {
+    "target": "benchmark:n60:deterministic-harness",
+    "decision": "PROMOTE",
+    "ok": true,
+    "n_replicates": 60,
+    "min_replicates": 50,
+    "mean_minimal": 0.0,
+    "mean_domain_only": 0.5,
+    "mean_full": 1.0,
+    "delta_vs_minimal": 1.0,
+    "delta_vs_domain_only": 0.5,
+    "win_rate_vs_minimal": 1.0,
+    "wins_vs_minimal": 60,
+    "ties_vs_minimal": 0,
+    "cross_family_ok": true,
+    "judge_family": "oracle-pytest",
+    "author_family": "builder-harness",
+    "prune_bar": {
+      "min_replicates": 50,
+      "min_delta_vs_minimal": 0.05,
+      "max_regression_vs_domain": 0.0,
+      "min_win_rate": 0.5
+    },
+    "reasons": [],
+    "evaluated_at": "2026-12-30T01:05:37.036904+00:00"
+  },
+  "generated_at": "2026-12-30T01:05:37.036923+00:00"
+}
