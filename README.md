@@ -2,6 +2,8 @@
 
 **Stop AI reviewers from grading their own homework.**
 
+> **[▶ Launch Live Interactive Replay (Zero Install, Zero API Key)](https://shangliy.github.io/persona-org/)** · **[⚡ 10-Second Claude / Cursor Tryout](tryouts/README.md)** · **[📦 Pro Squad Packs](#pro-squad-packs)**
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](pyproject.toml)
 [![Core Deps: PyYAML Only](https://img.shields.io/badge/core%20deps-PyYAML%20only-brightgreen.svg)](pyproject.toml)
@@ -36,7 +38,7 @@ porg up "Fix Django ORM bug" --yes --rounds 2  # non-interactive: staff -> compi
 
 ## Proof & Interactive Demos
 
-- **Zero-API-Key Visual Replay Studio:** `porg up --replay` (or export standalone offline HTML via `porg up --replay --export replay.html`) — watch side-by-side Shared-MA rubber-stamping vs AST-isolated blind critics + `execution_proven` repro commands + 3-arm blinded ablation.
+- **Zero-API-Key Visual Replay Studio:** Open the **[hosted web replay](https://shangliy.github.io/persona-org/)** or run `porg up --replay` locally (`--export replay.html` for standalone offline HTML) — watch side-by-side Shared-MA rubber-stamping vs AST-isolated blind critics + `execution_proven` repro commands + 3-arm blinded ablation.
 - **4-Domain Runnable Showcase (Zero API Keys):** `python3 examples/showcase/run_showcase.py` — see [`examples/showcase/`](examples/showcase/) (Security PR Audit, Academic Paper Forensics, Anti-Slop GTM Copy, and Background Growth + Tamper-Evident Receipts).
 - **Technical Report & arXiv LaTeX:** Read [`docs/TECHNICAL_REPORT.md`](docs/TECHNICAL_REPORT.md) or compile [`docs/arxiv/main.tex`](docs/arxiv/main.tex).
 - **Integrations (Noodle Blind Gate, MCP, CI Hooks, Audit Receipts):** See [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md).
@@ -146,3 +148,16 @@ git clone https://github.com/shangliy/persona-org.git && cd persona-org
 pip install -e .
 python3 -m pytest -q
 ```
+
+---
+
+## Pro Squad Packs
+
+`persona-org` core runtime, AST compiler, deterministic `Gate(...)`, and 3 starter personas are **100% MIT open source**. If you want battle-tested specialist squads (multi-persona `.person.tar.gz` bundles + standalone `.claude/agents/*.md`, `.cursor/rules/*.mdc`, `SKILL.md`, `org.py` blueprints, and offline `ERC-8434/8338` verification receipts):
+
+- **Academic Paper Defense Squad Pro** (`$29` early access / `$49` regular): 4 calibrated research personas (Blind PC Referee, Claim-to-Evidence Auditor, Novelty Scout, First-Time Reader Critic) + `paper-defense.org.py` blueprint.
+- **Staff PR & Security Audit Squad Pro** (`$29` early access / `$49` regular): 4 calibrated engineering & security personas (`execution_proven` repro-required critics) + `pr-security-audit.org.py` blueprint.
+- **Done-For-You Private Team Setup** (`$999` / team): custom `org.py`, deterministic CI gates, and local `GrowthDirector` setup in your private repo.
+
+Want early access or a free live blind audit on 1 active PR / manuscript draft? [Open a request issue](https://github.com/shangliy/persona-org/issues/new?title=Pro%20Squad%20Pack%20%2F%20Free%20Live%20Blind%20Audit) *(direct Polar.sh / Gumroad checkout links will be posted here as soon as the storefront goes live)*.
+
