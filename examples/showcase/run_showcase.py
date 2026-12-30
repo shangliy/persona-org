@@ -34,11 +34,14 @@ from persona_org import (
     verify_mission,
 )
 
+from persona_org.gate import inject_org_shadow_guard
+
 SHOWCASE_ROOT = Path(__file__).resolve().parent
 
 
 def _run_cmd(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, timeout=60)
+    env = inject_org_shadow_guard(os.environ.copy(), cwd)
+    return subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True, timeout=60)
 
 
 def run_task_01_security(tmp_root: Path) -> dict[str, Any]:

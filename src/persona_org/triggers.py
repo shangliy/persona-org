@@ -423,12 +423,12 @@ def _render_host_file(entry: TriggerEntry, host: str) -> tuple[Path, str]:
     """Render a collision-free host-native trigger file (relative path + content)."""
     if entry.kind == "team":
         launch_cmd = (
-            f"PERSONA_ORG_HOME=${{PERSONA_ORG_HOME:-$HOME/persona-pool}} "
+            f"PERSONA_ORG_HOME=${{PERSONA_ORG_HOME:-$HOME/.persona-org}} "
             f"porg new --from {entry.source_path} --dest ./op-{entry.slug}"
         )
     else:
         launch_cmd = (
-            f"PERSONA_ORG_HOME=${{PERSONA_ORG_HOME:-$HOME/persona-pool}} "
+            f"PERSONA_ORG_HOME=${{PERSONA_ORG_HOME:-$HOME/.persona-org}} "
             f"porg people show {entry.slug}"
         )
 

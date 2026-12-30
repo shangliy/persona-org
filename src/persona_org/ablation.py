@@ -378,9 +378,15 @@ def audit_prose_bloat(
         for err in lint_prose_anti_slop(text):
             slop_findings.append({"file": rel, "issue": err})
 
+        lines = text.splitlines()
         in_fence = False
-        for lineno, line in enumerate(text.splitlines(), start=1):
+        in_frontmatter = bool(lines and lines[0].strip() == "---")
+        for lineno, line in enumerate(lines, start=1):
             stripped = line.strip()
+            if in_frontmatter:
+                if lineno > 1 and stripped == "---":
+                    in_frontmatter = False
+                continue
             if stripped.startswith("```"):
                 in_fence = not in_fence
                 continue
