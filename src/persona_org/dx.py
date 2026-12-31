@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+import shlex
 import shutil
 from typing import Any
 
@@ -12,6 +13,7 @@ from .project import ProjectRuntime, infer_template_for_goal
 from .providers import ProviderError, ProviderRegistry
 from .scheduler import TaskScheduler
 from .spec import discover_teams, validate_organization
+from .staffing import prepare_reviews, refresh_proposal, review_needs, review_skills, team_summary
 from .templates import scaffold_project
 
 
@@ -505,6 +507,7 @@ def _auto_staff_project(sched: TaskScheduler) -> dict[str, str]:
             continue
         pspec = sched.personas.get(role)
         pref_skills = tuple(pspec.skills) if pspec is not None else ()
+        pref_skills += review_skills(role)
         best_cand = sched.people.select_best(
             role,
             task_text=task_text,
@@ -750,7 +753,10 @@ def start_project(
 
     # Zero-copy explicit `--assign role=person_id` and/or `--auto-staff`
     final_assignments: dict[str, str] = dict(sched.project.spec.assignments) if sched.project else {}
-    if assignments and sched.project is not None:
+    goal = sched.project.spec.goal
+    saved_goal = str(goal["statement"]).strip()
+    mismatch = resumed_existing and saved_goal != idea.strip()
+    if assignments and not mismatch:
         for role, person_id in assignments.items():
             rt = sched.people.require(person_id)
             if rt.spec.persona != role:
@@ -759,7 +765,10 @@ def start_project(
                 )
             sched.project.assign_person(role, person_id)
             final_assignments[role] = person_id
-    if auto_staff:
+    existing = final_assignments.copy()
+    needs = review_needs(" ".join([saved_goal, *map(str, created["acceptance_criteria"])])) if auto_staff else {}
+    if auto_staff and not mismatch:
+        sched = prepare_reviews(sched, needs)
         final_assignments = _auto_staff_project(sched)
 
     from .board import write_board_markdown
@@ -771,7 +780,8 @@ def start_project(
         "project_dir": str(target_dir),
         "template": created["template"],
         "domain": created["domain"],
-        "goal": idea.strip(),
+        "goal": saved_goal,
+        "team_plan": team_summary(sched, needs, existing, pick_primary_route(sched)),
         "acceptance_criteria": created["acceptance_criteria"],
         "assignments": final_assignments,
         "starter_files": created["starter_files"],
@@ -780,12 +790,27 @@ def start_project(
         "run_result": None,
     }
 
+    if mismatch:
+        out["next_step"] = "Goal mismatch. Review the saved goal or use a fresh project directory."
+        return out
+    changed = refresh_proposal(sched, out["team_plan"])
+    if changed:
+        out["plan_changed"] = True
+        out["next_step"] = "The goal, team or budget changed. Confirm the revised proposal before launch."
+        write_board_markdown(sched)
+        return out
+    invalid = [gap for gap in out["team_plan"]["gaps"] if gap["person_id"] and not gap["advisory"]]
+    if invalid:
+        write_board_markdown(sched)
+        out["next_step"] = "Resolve unavailable primary assignments before launching the team."
+        return out
     if not auto_approve_criteria:
         write_board_markdown(sched)
+        staffing_flag = " --auto-staff" if auto_staff else ""
         out["next_step"] = (
-            "Review acceptance criteria above (or edit PROJECT.yaml), then launch agents with "
-            f"`porg start \"{idea.strip()}\" --dir {target_dir} --yes --rounds {rounds}` "
-            f"or `porg --workspace {target_dir} next`."
+            "Review the goal, team, gaps and budget before launch. After approval use "
+            f"`porg start {shlex.quote(saved_goal)} --dir {shlex.quote(str(target_dir))}{staffing_flag} --yes --rounds {rounds}` "
+            f"or `porg --workspace {shlex.quote(str(target_dir))} next`."
         )
         return out
 
@@ -930,11 +955,25 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
             f"  Project:  {payload['project_id']} ({payload['template']} / {payload['domain']})",
             f"  Location: {payload['project_dir']}",
             f"  Board:    {payload['board_path']}  (Web UI: porg --workspace {payload['project_dir']} board --web)",
+            f"  Goal: {payload.get('goal', '')}",
             "  Acceptance Criteria:",
         ]
         for idx, ac in enumerate(payload.get("acceptance_criteria") or [], 1):
             lines.append(f"    {idx}. {ac}")
-        if payload.get("assignments"):
+        if plan := payload.get("team_plan"):
+            lines.append("  Proposed team:")
+            for m in plan["members"]:
+                lines.append(f"    {m['role']} = {m['person_id']} ({m['name']}) — {m['reason']}")
+                lines.append(f"      {m['responsibility']}")
+                lines.append(f"      Skills: {', '.join(m['skills']) or 'none equipped'}")
+                if m["review_route"]:
+                    lines.append(f"      Separate review route: {m['review_route']}")
+            for gap in plan["gaps"]:
+                lines.append(f"    Gap: {gap['role']} ({gap['reason']}) — {gap['responsibility']}")
+            budget = plan["budget"]
+            total, single = budget["max_total_usd"], budget["max_per_run_usd"]
+            lines.append(f"  Budget caps (USD): total {total}, per run {single}")
+        elif payload.get("assignments"):
             pairs = ", ".join(f"{r}={p}" for r, p in sorted(payload["assignments"].items()))
             lines.append(f"  Staffed People: {pairs}")
         if payload.get("starter_files"):

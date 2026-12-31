@@ -11,10 +11,12 @@ description: Use `porg` (`persona-org`) to stop AI reviewers from rubber-stampin
 - **Skip `porg`** for 1-turn Q&A, 2-line typos, or quick lookups.
 - **Trigger `porg`** for adversarial/blind review, multi-step engineering/paper/GTM/RSI projects, gate-verified loops, or evolving reusable People & Skills.
 
-## 3-Step Flow Inside Any Coding Agent
-1. **Bootstrap:** `porg up "<goal>" --yes --rounds 2` (or `INSTALL.md` / `porg new "<goal>" --synth`). Inspect live contracts via `porg schema list`.
-2. **Confirm Criteria in Chat:** Present `acceptance_criteria`, staffed People/skills, and USD budget cap before spending tokens.
-3. **Follow `porg status --next --json` & Resolve HITL:** Dispatch the exact next action (`DISPATCH_BLIND_SUBAGENT`, `RUN_GATE`, `DISPATCH_BUILDER`, `ASK_HUMAN_HITL`, `DONE`) and approve/override HITL items in chat.
+## Team selection and confirmation
+
+1. Reuse the matching project. Read PROJECT.yaml and run `porg --workspace <dir> status --next --json`. For a new goal use `porg start "<goal>" --auto-staff --dest <fresh-project-dir> --json`. Pass the goal as a single literal argument. Keep the project separate from the target source, never overwrite files. Respect PERSONA_ORG_HOME and existing assignments. Check for unmatched roles before creating anyone.
+2. Before the first confirmation, compare the full goal with the returned `team_plan`. Check the active pool for missing capabilities, including work outside the template. Reuse suitable People. Respect existing assignments and custom routes. Report uncovered responsibilities explicitly. For a revised goal, refresh the plan using the saved goal and criteria before launch.
+3. Show the goal, acceptance checks and budget caps together with one visible team table in chat. Include each person's ID, role, relevant skills, task and selection reason. Identify separate review routes and remaining gaps. Do not hide the roster inside a confirmation option. Ask once for the complete scope and actual spend unless already approved. Never assume --yes or bulk approval.
+4. Follow `porg --workspace <dir> status --next --json` and the repository verification instructions. Run real checks and independent review. Report unverified work, missing reviewers, budget stops and pending decisions honestly. Use `porg board --web` for the live board.
 
 ## v0.3 Eight-Verb CLI Surface (Legacy Aliases Supported)
 

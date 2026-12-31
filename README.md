@@ -1,69 +1,85 @@
-# `persona-org` (`porg`)
+<h1 align="center">persona-org</h1>
 
-**Stop AI reviewers from grading their own homework.**
+<p align="center"><strong>Give your AI reviewer the patch and test results. Keep the author's reasoning private.</strong></p>
 
-> **[▶ Launch Live Interactive Replay (Zero Install, Zero API Key)](https://shangliy.github.io/persona-org/)** · **[⚡ 10-Second Claude / Cursor Tryout](tryouts/README.md)** · **[📦 Pro Squad Packs](#pro-squad-packs)**
+<p align="center">
+  <a href="https://shangliy.github.io/persona-org/"><strong>Watch the replay</strong></a> ·
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="tryouts/README.md">Try without Python</a> ·
+  <a href="docs/INTEGRATIONS.md">Integrations</a> ·
+  <a href="docs/TECHNICAL_REPORT.md">Technical report</a>
+</p>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](pyproject.toml)
-[![Core Deps: PyYAML Only](https://img.shields.io/badge/core%20deps-PyYAML%20only-brightgreen.svg)](pyproject.toml)
-[![Version: 0.3.0](https://img.shields.io/badge/version-0.3.0-blue.svg)](pyproject.toml)
+![A builder writes a patch, a gate runs tests, and a blind reviewer sees the patch and results. The builder's notes stay private.](docs/figures/review-flow.svg)
 
-When multi-agent prompts share a chat thread, critics rubber-stamp broken diffs (**71.4% sycophancy rate** in our held-out SWE-bench Verified audit). `persona-org` compiles a ~25-line Python org (`org.py`, zero `exec()`) into **physically isolated blind critics, deterministic `Gate(...)` checks, hard USD budget caps, and an auto-triggered `GrowthDirector`** that evolves reusable `People` and `Skills` from real outcomes.
+**persona-org** (`porg`) is a CLI for building AI teams with separate review contexts, explicit handoffs and spending limits. Keep coding in Claude Code, Codex, Cursor or Antigravity. Define which files each reviewer can read and which checks must pass before you merge.
 
-Keep using **Claude Code, Cursor, Codex, Antigravity, or [Noodle](docs/INTEGRATIONS.md)** to write code — plug `persona-org` in as your adversarial QA & calibrated specialist layer.
+## Quickstart
 
----
-
-## Install in 60 Seconds (Agent-First)
-
-Give this to your coding agent:
-
-```text
-Install persona-org and set up this project. Follow the instructions at https://raw.githubusercontent.com/shangliy/persona-org/main/INSTALL.md
-```
-
-Or install directly in your terminal (auto-seeds 3 sanitized starter People + 2 Markdown Skills on first run):
+The [browser replay](https://shangliy.github.io/persona-org/) compares shared and blind reviews of the same work. It needs no installation or API key. To explore locally, use Python 3.10+ and `uv`.
 
 ```bash
-uv tool install git+https://github.com/shangliy/persona-org.git && porg mcp --setup-all-hosts
-porg up --replay                               # Zero-API-key interactive Replay Studio (Shared-MA 71.4% vs persona-org 0%)
-porg up                                        # 4-stage Mission Studio + Live Dashboard (with diff preview & HITL review)
-porg up "Fix Django ORM bug" --yes --rounds 2  # non-interactive: staff -> compile -> verify -> run
+uv tool install git+https://github.com/shangliy/persona-org.git
+porg up --replay
 ```
 
-**Want to try a blind reviewer in 10 seconds with zero Python install?** Grab a single-file drop-in via `curl` for Claude Code, Cursor, Codex, or Antigravity in [`tryouts/README.md`](tryouts/README.md).
+For the interactive project dashboard, run `porg up`. See the [installation guide](INSTALL.md) for pip, provider configuration and host setup.
 
----
+### Give your coding agent a goal
 
-## Proof & Interactive Demos
+Register the bundled skills with supported hosts and seed the starter People.
 
-- **Zero-API-Key Visual Replay Studio:** Open the **[hosted web replay](https://shangliy.github.io/persona-org/)** or run `porg up --replay` locally (`--export replay.html` for standalone offline HTML) — watch side-by-side Shared-MA rubber-stamping vs AST-isolated blind critics + `execution_proven` repro commands + 3-arm blinded ablation.
-- **4-Domain Runnable Showcase (Zero API Keys):** `python3 examples/showcase/run_showcase.py` — see [`examples/showcase/`](examples/showcase/) (Security PR Audit, Academic Paper Forensics, Anti-Slop GTM Copy, and Background Growth + Tamper-Evident Receipts).
-- **Technical Report & arXiv LaTeX:** Read [`docs/TECHNICAL_REPORT.md`](docs/TECHNICAL_REPORT.md) or compile [`docs/arxiv/main.tex`](docs/arxiv/main.tex).
-- **Integrations (Noodle Blind Gate, MCP, CI Hooks, Audit Receipts):** See [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md).
+```bash
+porg mcp --setup-all-hosts
+porg people init-starters
+```
 
-### Empirical Verification on Official `SWE-bench Verified` (Held-Out, Zero-Leakage)
+In Codex, try this prompt in your repository.
 
-Evaluated across 10 verbatim hard tasks from `princeton-nlp/SWE-bench_Verified` (4 Dev + 6 strictly Held-Out Test tasks; ground-truth tests physically locked with `chmod 000`):
+```text
+$persona-org Improve the README and test the first-run experience.
+```
 
-| Metric (Held-Out Test Split, N=6 hard repos) | Single-Agent | Shared-MA (No Isolation) | `persona-org` (Blind + People + Skills) |
-| :--- | :---: | :---: | :---: |
-| **Multi-Agent Sycophancy / Rubber-Stamp Rate** | N/A | **71.4% (5/7)** | **0.0%** (14 real executable bugs caught, 0% FP) |
-| **Executable Repro Verification (Skill Transfer)** | 0/2 (0%) | 0/2 (0%) | **7/7 (100%)** via graduated `swe-verified-patching` skill |
-| **Official SWE-bench Verified Resolve@1** | 4/6 (66.7%) | 4/6 (66.7%) | 4/6 (66.7%) *(both misses motivated native `Gate(...)` + `porg evolve`)* |
+To inspect a proposed team directly from the CLI, use a fresh project directory outside your source tree.
 
----
+```bash
+porg start "Improve the README and test the first-run experience" --auto-staff --dest ../docs-review
+porg --workspace ../docs-review status --next --json
+```
 
-## Org-as-Code (`org.py`) + Native `Gate(...)` + Auto-Evolution
+### What happens before launch?
 
-Express **People, isolated Slots, deterministic execution Gates, and Loops** in ~25 lines of safely AST-compiled Python (`org.py`, zero `exec()`/`eval()`):
+`--auto-staff` ranks active People for each role and keeps existing assignments. For a standard software project, the example above also looks for three specialists in your pool.
+
+| Goal | Additional reviewer | What they check |
+| --- | --- | --- |
+| Introduce the project | Brand strategist | Who the tool helps and what to try first |
+| Redesign the README | Reader critic | Visual hierarchy and diagram readability |
+| Test onboarding | Developer experience critic | Where a first-time user gets stuck |
+
+The plan shows responsibilities, skills, gaps and budget caps together. A role can run with its built-in Persona alone. If a named primary assignee becomes unavailable, resolve that assignment before launch. Missing specialists appear as gaps. Each available specialist gets a separate review route. The main development loop stays unchanged. Run the same planning command again after revising the criteria to refresh the team. Use `--json` to read the structured `team_plan`.
+
+## How blind review works
+
+1. **Choose what to share.** A builder writes a patch and private notes to different slots. The reviewer can read only the allowed inputs.
+2. **Run a check.** A `Gate` runs a command such as `pytest -q` and records the result.
+3. **Review the evidence.** The critic inspects the patch and report in isolation. The team can require a changed diff before accepting a rebuttal and reserve merge approval for a human.
+
+[Architecture diagram](docs/figures/fig1_architecture.svg) · [Runnable examples](examples/showcase/) · [Noodle, MCP and CI integration](docs/INTEGRATIONS.md)
+
+<details>
+<summary><strong>Define a review loop in org.py</strong></summary>
+
+The compiler reads a restricted Python syntax tree without executing the file. This example makes the builder’s notes invisible to the critic.
 
 ```python
 project = Project("Fix Django ORM annotation bug", domain="software-dev", budget_usd=15.0)
 
 builder = Person.use("eng_dev",  Persona.engineer,       write=True, skills=["swe-verified-patching"])
-critic  = Person.use("rev_code", Persona.blind_reviewer, blind=True, distinct_from=[builder], validators=["evidence_anchor_required", "execution_proven"])
+critic = Person.use(
+    "rev_code", Persona.blind_reviewer, blind=True, distinct_from=[builder],
+    validators=["evidence_anchor_required", "execution_proven"],
+)
 advisor = Person.use("arch_kai", Persona.architect,      distinct_from=[builder])
 
 patch_slot  = Slot("candidate_patch", "candidate.patch", write=[builder], read=[advisor, critic])
@@ -87,6 +103,38 @@ workflow = Loop(name="fix_cycle", max_rounds=3, human_gate=["APPROVE_MERGE"], st
 ])
 ```
 
+</details>
+
+## What the benchmark showed
+
+In a small [SWE-bench Verified study](docs/TECHNICAL_REPORT.md), the shared-context reviewers approved five faulty patches in seven review turns. **All three configurations solved 4 of 6 held-out tasks.** The study predates native test gates.
+
+| Measure | Single agent | Shared context | Blind review |
+| --- | ---: | ---: | ---: |
+| Faulty patches approved, held-out review turns | — | 71.4% (5/7) | 0% reported¹ |
+| Verified reproductions, evaluated opportunities | 0/2 | 0/2 | 7/7 |
+| Tasks solved on first attempt | 4/6 | 4/6 | 4/6 |
+
+¹ The study did not archive a separate held-out turn count for blind review. The reported 14 executable bugs came from all 10 tasks, including four development tasks. See the [report source](docs/arxiv/main.tex) for details.
+
+## CLI reference
+
+Run `porg templates` to explore software, research, marketing, content and benchmarking teams. A Persona defines the role. A Person carries skills and experience between projects. After a verified outcome, `porg evolve` can propose updates for review.
+
+| Command | Use it to |
+| --- | --- |
+| `porg up` | Open the dashboard or run a replay with `--replay` |
+| `porg new` | Compile an existing organization with `--from org.py` |
+| `porg run` | Execute a gate, a step or a loop |
+| `porg status` | Inspect the next step, review inbox or live board |
+| `porg people` | List, equip, assign and share People |
+| `porg evolve` | Review learning proposals and record outcomes |
+| `porg schema` | Inspect contracts for projects, personas and results |
+| `porg mcp` | Start the MCP server or register host skills |
+
+<details>
+<summary><strong>Workflow commands and learning from outcomes</strong></summary>
+
 ```bash
 # 1. Auto-synthesize & compile a verified org.py (auto-embeds Gate(...) for software/RSI domains):
 porg new "Fix Django ORM annotation bug" --synth --dest ./fix-orm
@@ -102,36 +150,10 @@ porg evolve install-hooks --target all                                 # non-des
 porg evolve watch --root ~/projects --interval 5 --auto-approve-safe   # always-on background GrowthDirector daemon
 ```
 
----
+</details>
 
-## v0.3 Eight-Verb CLI Surface
-
-All legacy v0.1/v0.2 aliases remain 100% supported. Agents can inspect live JSON/DSL contracts anytime via `porg schema`.
-
-| Command | Purpose | Examples |
-| :--- | :--- | :--- |
-| **`porg up`** | 4-stage Mission Studio, Live Dashboard & Zero-Key Replay Studio | `porg up --replay` · `porg up` · `porg up "Fix bug" --yes --web` |
-| **`porg new`** | Synthesize, AST-compile, or decompile `org.py` → `PROJECT.yaml` + `TEAM.yaml` | `porg new "Fix bug" --synth` · `porg new --from org.py` |
-| **`porg run`** | Run a workflow loop (with auto-reflection), single turn, **`Gate`**, or repro check | `porg run --loop --rounds 2 --auto-approve-safe` · `porg run --gate verify_gate` · `porg run --verify-findings critic.json` |
-| **`porg status`** | Live Kanban (`--web`/`--watch`), deterministic `--next`, HITL `--inbox`/`--approve`, `--doctor` | `porg status --web` · `porg status --next --json` · `porg status --approve --all` |
-| **`porg people`** | Reusable People (`person = new Persona()`), FTS5 utility memory, Skills & portable bundles | `porg people init-starters` · `porg people export rev_code --to claude` · `porg people pull ...` |
-| **`porg evolve`** | Trace diagnosis, AST mutation, prose audit, blinded ablation, `GrowthDirector` & receipts | `porg evolve audit-prose` · `porg evolve ablate --results ...` · `porg evolve outcome ...` |
-| **`porg schema`** | Self-describing live schemas for agents (`org-dsl`, `ingest`, `persona`, `project`, `board`, `growth`) | `porg schema list` · `porg schema ingest` · `porg schema org-dsl --json` |
-| **`porg mcp`** | Zero-dep JSON-RPC 2.0 MCP stdio server & cross-host Agent Skill installer | `porg mcp` · `porg mcp --setup-all-hosts` |
-
----
-
-## Core Engineering Guarantees
-
-- **4-Layer Physical Blind Isolation:** Compile-time AST ACL checks, blackboard allowlist/anonymization (`redaction_map.json`), read-only empty-tmpdir CLI sandboxing (`claude --tools ""`, `codex --sandbox read-only`), and SHA-256 diff verification rejecting prose-only rebuttals (`ProseOnlyRebuttalError`).
-- **Four-Layer Architecture (`Person = new Persona()`):** Separates immutable role contracts (`PERSONA.md`) from reusable individuals (`PERSON.yaml` + SQLite FTS5 utility memory + cross-project calibration + `Prune before Promote` eviction).
-- **Anti-Goodhart Auto-Evolution:** `GrowthDirector` requires at least one objective signal (`OUTCOME`, `GATE`, `HUMAN_RESOLUTION`, or hard validator failure) before proposing cognitive cards, and isolates low-risk `person_card` updates from HITL-gated `skill_graduate` / `org_mutation` upgrades.
-- **Hard Budgets & Zero-Secret Leakage:** Enforces hard USD/token/iteration limits in `.team/budget_ledger.jsonl`, rejects literal API keys in `PROJECT.yaml`, strips ungranted env vars per persona, and ships a fail-closed privacy firewall for bundle sharing and tamper-evident receipts.
-- **Five Built-In Domains:** Software Dev (`software-dev`, `code-review`), Research Papers (`paper-iteration`, `research-team`), GTM & Brand (`gtm-brand`), Content Creation (`content-creator`), and RSI Benchmarks (`rsi-library-dev`). List all anytime: `porg templates`.
-
----
-
-## Supported Providers & Development Setup
+<details>
+<summary><strong>Providers and development setup</strong></summary>
 
 Core depends **only on `PyYAML`** (HTTP adapters and JSON-RPC 2.0 MCP server use Python stdlib):
 
@@ -145,15 +167,21 @@ Core depends **only on `PyYAML`** (HTTP adapters and JSON-RPC 2.0 MCP server use
 ```bash
 # Develop from source
 git clone https://github.com/shangliy/persona-org.git && cd persona-org
-pip install -e .
+python3 -m pip install -e ".[dev]"
 python3 -m pytest -q
 ```
 
----
+</details>
+
+[MIT license](LICENSE) · [Installation](INSTALL.md) · [Integration guide](docs/INTEGRATIONS.md)
 
 ## Pro Squad Packs
 
-`persona-org` core runtime, AST compiler, deterministic `Gate(...)`, and 3 starter personas are **100% MIT open source**. If you want battle-tested specialist squads (multi-persona `.person.tar.gz` bundles + standalone `.claude/agents/*.md`, `.cursor/rules/*.mdc`, `SKILL.md`, `org.py` blueprints, and offline `ERC-8434/8338` verification receipts):
+<details>
+<summary>Optional specialist packs and private setup</summary>
+
+
+`persona-org` core runtime, AST compiler, deterministic `Gate(...)`, and 3 starter personas are **100% MIT open source**. If you want specialist squads (multi-persona `.person.tar.gz` bundles + standalone `.claude/agents/*.md`, `.cursor/rules/*.mdc`, `SKILL.md`, `org.py` blueprints, and offline `ERC-8434/8338` verification receipts):
 
 - **Academic Paper Defense Squad Pro** (`$29` early access / `$49` regular): 4 calibrated research personas (Blind PC Referee, Claim-to-Evidence Auditor, Novelty Scout, First-Time Reader Critic) + `paper-defense.org.py` blueprint.
 - **Staff PR & Security Audit Squad Pro** (`$29` early access / `$49` regular): 4 calibrated engineering & security personas (`execution_proven` repro-required critics) + `pr-security-audit.org.py` blueprint.
@@ -161,3 +189,4 @@ python3 -m pytest -q
 
 Want early access or a free live blind audit on 1 active PR / manuscript draft? [Open a request issue](https://github.com/shangliy/persona-org/issues/new?title=Pro%20Squad%20Pack%20%2F%20Free%20Live%20Blind%20Audit) *(direct Polar.sh / Gumroad checkout links will be posted here as soon as the storefront goes live)*.
 
+</details>

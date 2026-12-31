@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="218" viewBox="0 0 840 218" role="img" aria-labelledby="title desc">
+  <title id="title">Blind review of a patch</title>
+  <desc id="desc">The builder shares a patch. The test gate sends the patch and test results to a reviewer. The builder's notes remain private.</desc>
+  <defs>
+    <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="9" cy="9" r="1" fill="#27374e"/></pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#5eead4"/></marker>
+  </defs>
+  <rect width="840" height="218" rx="16" fill="#101a2b"/>
+  <rect width="840" height="218" rx="16" fill="url(#dots)"/>
+  <g stroke="#455877" fill="#18273d">
+    <rect x="24" y="27" width="212" height="98" rx="12"/>
+    <rect x="314" y="27" width="212" height="98" rx="12"/>
+    <rect x="604" y="27" width="212" height="98" rx="12" stroke="#5eead4" fill="#10353c"/>
+  </g>
+  <path d="M526 76H593" fill="none" stroke="#5eead4" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M236 76H303" stroke="#5eead4" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M130 125V158" stroke="#fbbf70" stroke-width="2" stroke-dasharray="4 4"/>
+  <g font-family="Arial, sans-serif" text-anchor="middle">
+    <g fill="#f8fafc" font-size="23" font-weight="bold">
+      <text x="130" y="67">Builder</text><text x="420" y="67">Test gate</text><text x="710" y="67">Blind reviewer</text>
+    </g>
+    <g fill="#bbcee7" font-size="21">
+      <text x="130" y="99">Writes patch</text><text x="420" y="99">Runs tests</text><text x="710" y="99" fill="#99f6e4">Checks patch</text>
+    </g>
+    <rect x="24" y="158" width="212" height="40" rx="20" fill="#352c29" stroke="#ac7842"/>
+    <g transform="translate(-7 0)" stroke="#fbbf70" stroke-width="2" fill="none"><rect x="49" y="176" width="13" height="10" rx="2"/><path d="M51 176v-4a4.5 4.5 0 0 1 9 0v4"/></g>
+    <text x="144" y="184" font-size="19" fill="#ffd699">Private notes</text>
+    <path d="M314 158v7h502v-7" stroke="#5eead4" stroke-width="1.5" fill="none"/>
+    <text x="565" y="191" font-size="21" fill="#99f6e4">Shared evidence · patch + results</text>
+  </g>
+</svg>
