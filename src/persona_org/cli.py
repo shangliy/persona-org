@@ -675,6 +675,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_start.add_argument("--provider-map", default=None)
     p_start.add_argument("--assign", default=None)
     p_start.add_argument("--auto-staff", action="store_true")
+    p_start.add_argument("--sync-pool", help="Trusted HTTPS Git URL or local Git pool to sync before --auto-staff")
     p_start.add_argument("--model", default=None)
     p_start.add_argument("--base-url", default=None)
     p_start.add_argument("--tags", default=None)
@@ -1112,6 +1113,7 @@ def main(argv: list[str] | None = None) -> int:
                 provider_map=_parse_provider_map(args.provider_map),
                 assignments=_parse_kv_pairs(args.assign, flag="--assign"),
                 auto_staff=args.auto_staff,
+                sync_pool_from=args.sync_pool,
                 model=args.model,
                 base_url=args.base_url,
                 context_tags=_parse_kv_pairs(args.tags, flag="--tags"),

@@ -1,63 +1,69 @@
-<h1 align="center">persona-org</h1>
+![persona-org — Blind review for AI teams](docs/figures/persona-org.svg)
 
-<p align="center"><strong>Give your AI reviewer the patch and test results. Keep the author's reasoning private.</strong></p>
+**[Replay](https://shangliy.github.io/persona-org/)** · [Install](INSTALL.md) · [Integrations](docs/INTEGRATIONS.md) · [Study](docs/TECHNICAL_REPORT.md)
 
-<p align="center">
-  <a href="https://shangliy.github.io/persona-org/"><strong>Watch the replay</strong></a> ·
-  <a href="#quickstart">Quickstart</a> ·
-  <a href="tryouts/README.md">Try without Python</a> ·
-  <a href="docs/INTEGRATIONS.md">Integrations</a> ·
-  <a href="docs/TECHNICAL_REPORT.md">Technical report</a>
-</p>
+**`porg`** is a CLI for building AI teams. Give reviewers the patch and test results while keeping the author’s reasoning private. Set a spending limit and decide which checks must pass before merge.
 
-![A builder writes a patch, a gate runs tests, and a blind reviewer sees the patch and results. The builder's notes stay private.](docs/figures/review-flow.svg)
+## Try it locally
 
-**persona-org** (`porg`) is a CLI for building AI teams with separate review contexts, explicit handoffs and spending limits. Keep coding in Claude Code, Codex, Cursor or Antigravity. Define which files each reviewer can read and which checks must pass before you merge.
-
-## Quickstart
-
-The [browser replay](https://shangliy.github.io/persona-org/) compares shared and blind reviews of the same work. It needs no installation or API key. To explore locally, use Python 3.10+ and `uv`.
+Replay the same patch in two settings. One reviewer sees the author's chat, the other sees only the evidence. No API key required.
 
 ```bash
 uv tool install git+https://github.com/shangliy/persona-org.git
 porg up --replay
 ```
 
-For the interactive project dashboard, run `porg up`. See the [installation guide](INSTALL.md) for pip, provider configuration and host setup.
+[Try without Python](tryouts/README.md) · [Set up Claude Code, Codex, Cursor or Antigravity](INSTALL.md)
 
-### Give your coding agent a goal
+<details>
+<summary>Preview the side-by-side review</summary>
 
-Register the bundled skills with supported hosts and seed the starter People.
+[![Replay Studio showing a shared-context review beside an isolated review](docs/figures/replay.png)](https://shangliy.github.io/persona-org/)
+
+</details>
+
+## Build your first team
+
+From your repository, describe the goal and choose a fresh project directory outside the source tree.
+
+```bash
+porg start "Redesign the README" --auto-staff --dest ../docs-review
+porg --workspace ../docs-review status --next --json
+```
+
+Review the proposed team, skills, gaps and budget before launch. Existing assignments stay in place. If a named primary assignee becomes unavailable, resolve that assignment before starting.
+
+<details>
+<summary>Connect a shared talent pool</summary>
+
+To import missing People from a trusted Git repository before staffing, add `--sync-pool` to the planning command. To use the same source across projects, set `PORG_POOL_REPO` in your shell.
+
+```bash
+porg start "Redesign the README" --auto-staff --dest ../docs-review \
+  --sync-pool https://github.com/shangliy/persona-pool.git
+```
+
+The default branch supplies new People and their bundled skills. Existing profiles stay intact. Profiles that fail bundle verification appear under `rejected`. Other branches appear as candidates only. Without a configured source, planning stays local.
+
+For README design, the standard software team looks for art direction, responsive UI and independent visual review alongside positioning and readability. These are separate review routes. Assigning a reviewer does not run a review. Use `--json` to inspect `team_plan`.
+
+</details>
+
+<details>
+<summary>Give your coding agent a goal instead</summary>
 
 ```bash
 porg mcp --setup-all-hosts
 porg people init-starters
 ```
 
-In Codex, try this prompt in your repository.
+Then try this prompt in Codex.
 
 ```text
 $persona-org Improve the README and test the first-run experience.
 ```
 
-To inspect a proposed team directly from the CLI, use a fresh project directory outside your source tree.
-
-```bash
-porg start "Improve the README and test the first-run experience" --auto-staff --dest ../docs-review
-porg --workspace ../docs-review status --next --json
-```
-
-### What happens before launch?
-
-`--auto-staff` ranks active People for each role and keeps existing assignments. For a standard software project, the example above also looks for three specialists in your pool.
-
-| Goal | Additional reviewer | What they check |
-| --- | --- | --- |
-| Introduce the project | Brand strategist | Who the tool helps and what to try first |
-| Redesign the README | Reader critic | Visual hierarchy and diagram readability |
-| Test onboarding | Developer experience critic | Where a first-time user gets stuck |
-
-The plan shows responsibilities, skills, gaps and budget caps together. A role can run with its built-in Persona alone. If a named primary assignee becomes unavailable, resolve that assignment before launch. Missing specialists appear as gaps. Each available specialist gets a separate review route. The main development loop stays unchanged. Run the same planning command again after revising the criteria to refresh the team. Use `--json` to read the structured `team_plan`.
+</details>
 
 ## How blind review works
 
@@ -65,7 +71,7 @@ The plan shows responsibilities, skills, gaps and budget caps together. A role c
 2. **Run a check.** A `Gate` runs a command such as `pytest -q` and records the result.
 3. **Review the evidence.** The critic inspects the patch and report in isolation. The team can require a changed diff before accepting a rebuttal and reserve merge approval for a human.
 
-[Architecture diagram](docs/figures/fig1_architecture.svg) · [Runnable examples](examples/showcase/) · [Noodle, MCP and CI integration](docs/INTEGRATIONS.md)
+[Review flow](docs/figures/review-flow.svg) · [Architecture diagram](docs/figures/fig1_architecture.svg) · [Runnable examples](examples/showcase/) · [Noodle, MCP and CI integration](docs/INTEGRATIONS.md)
 
 <details>
 <summary><strong>Define a review loop in org.py</strong></summary>
