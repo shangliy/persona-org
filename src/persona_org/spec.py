@@ -114,6 +114,8 @@ FAMILY_ALIASES: dict[str, str] = {
     "gemini": "google",
     "gemini-cli": "google",
     "google": "google",
+    "vertex": "google",
+    "vertex-express": "google",
     "deepseek": "deepseek",
     "openrouter": "openrouter",
     "groq": "groq",

@@ -29,9 +29,19 @@ class ProviderRegistry:
             self.register_defaults()
 
     def register_defaults(self) -> None:
+        import os
+
         # Native HTTP APIs
         self.register(AnthropicProvider())
         self.register(GeminiProvider())
+        self.register(
+            GeminiProvider(
+                name="vertex",
+                api_key_env="VERTEX_API_KEY",
+                base_url=os.environ.get("VERTEX_BASE_URL")
+                or "https://aiplatform.googleapis.com/v1/publishers/google",
+            )
+        )
         for name in OPENAI_COMPAT_PRESETS:
             self.register(OpenAICompatibleProvider(name=name))
         # Local Coding CLIs

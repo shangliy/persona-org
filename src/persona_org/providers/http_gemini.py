@@ -46,12 +46,17 @@ class GeminiProvider:
     def _resolve_api_key(self, scoped_env: dict[str, str] | None = None) -> str:
         if self._explicit_api_key:
             return self._explicit_api_key
-        if scoped_env is not None:
-            return str(scoped_env.get(self.api_key_env) or scoped_env.get("GOOGLE_API_KEY") or "").strip()
-        return (
-            os.environ.get(self.api_key_env, "").strip()
-            or os.environ.get("GOOGLE_API_KEY", "").strip()
+        env_src = scoped_env if scoped_env is not None else os.environ
+        fallbacks = (
+            (self.api_key_env, "GOOGLE_CLOUD_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY")
+            if self.api_key_env == "VERTEX_API_KEY"
+            else (self.api_key_env, "GOOGLE_API_KEY")
         )
+        for k in fallbacks:
+            val = str(env_src.get(k) or "").strip()
+            if val:
+                return val
+        return ""
 
     def is_available(self) -> bool:
         return bool(self._resolve_api_key())
