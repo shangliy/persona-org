@@ -13,6 +13,22 @@ from .templates import TEMPLATES_ROOT
 
 # Only deterministic, supported capabilities. Each match has a review contract.
 _REVIEWS = {
+    "fe_art_director": (
+        "Direct typography, color and visual hierarchy.",
+        "frontend-taste-and-shaders",
+    ),
+    "fe_ui_engineer": (
+        "Review responsive implementation and accessibility.",
+        "frontend-taste-and-shaders",
+    ),
+    "fe_taste_critic": (
+        "Independently audit rendered desktop and mobile screenshots.",
+        "frontend-taste-and-shaders",
+    ),
+    "fe_motion_engineer": (
+        "Review interaction timing and reduced motion.",
+        "frontend-motion-and-microinteractions",
+    ),
     "brand_strategist": (
         "Explain the product, audience and first action.",
         "devrel-gtm-launch-playbook",
@@ -46,6 +62,15 @@ def review_needs(goal: str) -> dict[str, str]:
         text,
     ):
         needs["dx_product_critic"] = "Developer onboarding or team setup"
+    if readme or re.search(
+        r"\b(?:ui|frontend|front-end)\b|landing page|前端|界面设计|落地页|视觉设计",
+        text,
+    ):
+        needs["fe_art_director"] = "Art direction"
+        needs["fe_ui_engineer"] = "Responsive design"
+        needs["fe_taste_critic"] = "Independent visual review"
+    if re.search(r"motion design|micro.?interaction|animation|动效|微交互", text):
+        needs["fe_motion_engineer"] = "Motion design"
     return needs
 
 
@@ -70,7 +95,14 @@ def _extend_team(sched: TaskScheduler, roles: list[str]) -> TaskScheduler:
         team["roster"].append(role)
         team["task_routes"][role + "_review"] = {
             "description": _REVIEWS[role][0],
-            "steps": [{"persona": role, "protocol": "HANDOFF"}],
+            "steps": [
+                {
+                    "persona": role,
+                    "protocol": (
+                        "BLIND_REVIEW" if role == "fe_taste_critic" else "HANDOFF"
+                    ),
+                }
+            ],
         }
 
     for role in sched.team.roster:
@@ -92,6 +124,10 @@ def _extend_team(sched: TaskScheduler, roles: list[str]) -> TaskScheduler:
             contract["decision_contract"].update(
                 verdicts=["PASS", "REVISE"], required_fields=["verdict", "findings"]
             )
+            if role == "fe_taste_critic":
+                contract["role_type"] = "referee"
+                contract["context_contract"]["anonymize_sources"] = True
+                contract["context_contract"]["forbids"] += ["decisions", "test_report"]
             directory.mkdir()
             path = directory / "PERSONA.md"
             added.append(path)

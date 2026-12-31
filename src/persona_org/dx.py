@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -715,6 +716,7 @@ def start_project(
     provider_map: dict[str, str] | None = None,
     assignments: dict[str, str] | None = None,
     auto_staff: bool = False,
+    sync_pool_from: str | None = None,
     model: str | None = None,
     base_url: str | None = None,
     context_tags: dict[str, str] | None = None,
@@ -723,6 +725,8 @@ def start_project(
 ) -> dict[str, Any]:
     """One-command Idea -> Criteria Confirmation -> Auto-Scaffold/Resume -> Zero-Copy Staffing -> Launch Agents + Live Board."""
     inferred_tmpl, inferred_dom = infer_template_for_goal(idea, domain_hint=domain)
+    if sync_pool_from is not None and not auto_staff:
+        raise ValueError("--sync-pool requires --auto-staff")
     pid_guess = slugify(idea)
     cand_dir = (dest or (Path.cwd() / pid_guess)).resolve()
     resumed_existing = (cand_dir / "PROJECT.yaml").is_file() and not force
@@ -756,6 +760,11 @@ def start_project(
     goal = sched.project.spec.goal
     saved_goal = str(goal["statement"]).strip()
     mismatch = resumed_existing and saved_goal != idea.strip()
+    pool_source = sync_pool_from or os.environ.get("PORG_POOL_REPO")
+    pool_report = None
+    if auto_staff and not mismatch and pool_source:
+        from .pool_sync import sync_pool
+        pool_report = sync_pool(pool_source, sched.people)
     if assignments and not mismatch:
         for role, person_id in assignments.items():
             rt = sched.people.require(person_id)
@@ -790,6 +799,8 @@ def start_project(
         "run_result": None,
     }
 
+    if pool_report is not None:
+        out["team_plan"]["pool_sync"] = pool_report
     if mismatch:
         out["next_step"] = "Goal mismatch. Review the saved goal or use a fresh project directory."
         return out
@@ -961,6 +972,14 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
         for idx, ac in enumerate(payload.get("acceptance_criteria") or [], 1):
             lines.append(f"    {idx}. {ac}")
         if plan := payload.get("team_plan"):
+            if report := plan.get("pool_sync"):
+                lines.append(f"  Pool {report['branch']} @ {report['commit'][:8]}: "
+                             f"{len(report['installed'])} added, {len(report['preserved'])} preserved")
+                for person, reason in report["rejected"].items():
+                    lines.append(f"    Rejected {person}: {reason}")
+                for draft in report["drafts"]:
+                    names = ", ".join(draft["studios"] + draft["people"])
+                    lines.append(f"    Draft only ({draft['branch']}): {names}")
             lines.append("  Proposed team:")
             for m in plan["members"]:
                 lines.append(f"    {m['role']} = {m['person_id']} ({m['name']}) — {m['reason']}")
