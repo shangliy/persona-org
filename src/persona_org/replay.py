@@ -836,172 +836,823 @@ def render_replay_html(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>persona-org · Zero-Key Replay Studio</title>
+<title>persona-org · Replay Studio (Zero-Key)</title>
 <style>
   :root {{
-    --bg: #0a0f1d;
-    --panel: #11182b;
-    --panel-2: #162038;
-    --border: #243252;
-    --text: #e6edf7;
-    --muted: #93a4c3;
-    --accent: #38bdf8;
-    --ok: #22c55e;
-    --warn: #f59e0b;
-    --bad: #ef4444;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    /* Single-seed archival paper & verdigris ink tokens (WCAG 2.1 AA/AAA verified) */
+    --bg: #f5f2eb;
+    --surface: #fcfbf8;
+    --surface-recessed: #ece7dc;
+    --surface-tint-ok: #eef5f2;
+    --surface-tint-bad: #faefee;
+    --surface-tint-warn: #f9f3e6;
+    --border: #d6cfc2;
+    --border-strong: #b7aea0;
+    --ink: #171614;
+    --ink-secondary: #433f39;
+    --ink-muted: #5c564e;
+    --verdigris: #0f5c4d;
+    --verdigris-deep: #0b473b;
+    --verdigris-line: #8ab8ad;
+    --vermilion: #a62c23;
+    --vermilion-line: #dfb3af;
+    --ochre: #8a530b;
+    --ochre-line: #dec59c;
+    --term-bg: #151412;
+    --term-border: #2c2925;
+    --term-ink: #ece7de;
+    --term-muted: #a69f94;
+    --term-accent: #7fd4c1;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   }}
-  * {{ box-sizing: border-box; }}
+
+  *, *::before, *::after {{ box-sizing: border-box; }}
+
+  html {{
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }}
+
   body {{
     margin: 0;
     background: var(--bg);
-    color: var(--text);
+    color: var(--ink);
     font-family: var(--sans);
-    line-height: 1.5;
+    font-size: 15px;
+    line-height: 1.55;
+    overflow-x: hidden;
   }}
-  .wrap {{ max-width: 1240px; margin: 0 auto; padding: 18px 20px 40px; }}
-  header {{
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+
+  :focus-visible {{
+    outline: 2px solid var(--verdigris);
+    outline-offset: 2px;
   }}
-  .brand {{ display: flex; align-items: center; gap: 10px; }}
-  .brand h1 {{ margin: 0; font-size: 18px; letter-spacing: 0.2px; }}
-  .pill {{
-    display: inline-block; padding: 3px 9px; border-radius: 999px;
-    font-size: 11px; font-weight: 700; letter-spacing: 0.4px;
-    background: rgba(34,197,94,0.14); color: #86efac; border: 1px solid rgba(34,197,94,0.35);
+
+  code.inline-code {{
+    font-family: var(--mono);
+    font-size: 0.87em;
+    background: var(--surface-recessed);
+    color: var(--ink);
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
   }}
-  .controls {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }}
-  select, button {{
-    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-    border-radius: 8px; padding: 7px 11px; font-size: 13px; cursor: pointer;
+
+  /* Top Navigation Bar */
+  .topbar {{
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
   }}
-  button:disabled {{ opacity: 0.45; cursor: not-allowed; }}
-  button:hover:not(:disabled), select:hover {{ border-color: var(--accent); }}
-  button.primary {{ background: #0284c7; border-color: #38bdf8; font-weight: 600; }}
+  .topbar-inner {{
+    max-width: 1260px;
+    margin: 0 auto;
+    padding: 12px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }}
+  .brand {{
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+  }}
+  .brand-wordmark {{
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }}
+  .nav-right {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }}
+  .scenario-tabs {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    background: var(--surface-recessed);
+    padding: 3px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+  }}
+  .scenario-tab {{
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-secondary);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 5px 11px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+  }}
+  .scenario-tab.active {{
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+    border-color: var(--border);
+    box-shadow: 0 1px 2px rgba(23, 22, 20, 0.06);
+  }}
+  .scenario-select-wrap {{
+    display: none;
+  }}
+  .repo-link {{
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+  }}
+
+  /* Bounded Editorial Opening Stage */
+  .hero-stage {{
+    position: relative;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    overflow: hidden;
+  }}
+  .paper-canvas {{
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+    opacity: 0.72;
+  }}
+  .wrap {{
+    max-width: 1260px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }}
+  .hero-grid {{
+    position: relative;
+    z-index: 1;
+    padding: 34px 0 30px;
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: 28px;
+    align-items: end;
+  }}
+  .hero-kicker {{
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--verdigris);
+    margin-bottom: 10px;
+  }}
+  .hero-kicker-dot {{
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--verdigris);
+    display: inline-block;
+  }}
+  .hero-title {{
+    margin: 0 0 10px;
+    font-size: clamp(1.55rem, 2.55vw, 2.2rem);
+    line-height: 1.16;
+    letter-spacing: -0.028em;
+    font-weight: 700;
+    color: var(--ink);
+    max-width: 31ch;
+    text-wrap: balance;
+  }}
   .summary {{
-    margin: 14px 0 12px; color: var(--muted); font-size: 14px;
+    margin: 0;
+    color: var(--ink-secondary);
+    font-size: 15px;
+    line-height: 1.55;
+    max-width: 62ch;
   }}
-  .metrics {{
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-    gap: 10px; margin-bottom: 14px;
+
+  /* Asymmetric Contrast Ledger (replaces generic 4-card SaaS strip) */
+  .ledger {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    box-shadow: 0 1px 2px rgba(23, 22, 20, 0.04), 0 10px 26px rgba(23, 22, 20, 0.04);
   }}
-  .metric-card {{
-    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
-    padding: 10px 14px;
+  .ledger-row {{
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding: 7px 0;
   }}
-  .metric-card .k {{ font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.5px; }}
-  .metric-card .v {{ font-size: 18px; font-weight: 700; margin-top: 2px; }}
-  .v.bad {{ color: #fca5a5; }}
-  .v.ok {{ color: #86efac; }}
-  .v.accent {{ color: #7dd3fc; }}
+  .ledger-row + .ledger-row {{
+    border-top: 1px solid var(--surface-recessed);
+  }}
+  .ledger-k {{
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    letter-spacing: 0.01em;
+  }}
+  .ledger-v {{
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }}
+  .ledger-v.bad {{ color: var(--vermilion); }}
+  .ledger-v.ok {{ color: var(--verdigris); }}
+  .ledger-v.accent {{ color: var(--ink); }}
+  .ledger-foot {{
+    margin-top: 8px;
+    padding-top: 9px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }}
+
+  /* Main Workbench */
+  .main-body {{
+    padding: 24px 0 44px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }}
+
+  /* Tactile Playback Rail */
   .timeline-bar {{
-    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
-    padding: 12px 14px; margin-bottom: 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
   }}
   .timeline-top {{
-    display: flex; justify-content: space-between; align-items: center; gap: 10px;
-    margin-bottom: 8px; font-size: 13px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }}
+  .step-heading {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+    flex: 1 1 360px;
   }}
   .phase-tag {{
-    font-family: var(--mono); font-size: 12px; padding: 2px 8px; border-radius: 6px;
-    background: rgba(56,189,248,0.14); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.35);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: var(--surface-recessed);
+    color: var(--ink-secondary);
+    border: 1px solid var(--border);
+    white-space: nowrap;
   }}
-  input[type=range] {{ width: 100%; accent-color: var(--accent); cursor: pointer; }}
-  .step-dots {{ display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }}
+  .step-title {{
+    font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+  }}
+  .controls {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }}
+  .step-counter {{
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+    min-width: 78px;
+    text-align: right;
+    margin-right: 4px;
+  }}
+
+  button, select {{
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 7px;
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    cursor: pointer;
+    transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 120ms var(--ease-out);
+  }}
+  button:disabled {{
+    opacity: 0.42;
+    cursor: not-allowed;
+  }}
+  button:active:not(:disabled) {{
+    transform: scale(0.98);
+  }}
+  button.primary {{
+    background: var(--verdigris);
+    border-color: var(--verdigris);
+    color: #fcfbf8;
+    min-width: 92px;
+  }}
+  select {{
+    padding-right: 24px;
+    font-weight: 500;
+  }}
+
+  .scrubber-row {{
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }}
+  input[type="range"] {{
+    width: 100%;
+    height: 6px;
+    accent-color: var(--verdigris);
+    cursor: pointer;
+    margin: 2px 0;
+  }}
+  .kbd-hint {{
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-muted);
+    white-space: nowrap;
+  }}
+
+  .step-dots {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }}
   .step-dot {{
-    font-size: 12px; padding: 4px 9px; border-radius: 6px;
-    background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 6px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--ink-muted);
   }}
-  .step-dot.active {{ border-color: var(--accent); color: var(--text); background: rgba(56,189,248,0.16); }}
+  .step-dot.active {{
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--surface);
+    font-weight: 600;
+  }}
+
+  /* Split Forensic Comparison Arena */
   .arena {{
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-    gap: 14px; margin-bottom: 14px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    align-items: stretch;
   }}
   .pane {{
-    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
-    padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
   }}
-  .pane.left {{ border-top: 3px solid var(--bad); }}
-  .pane.left.workspace-mode {{ border-top: 3px solid var(--accent); }}
-  .pane.right {{ border-top: 3px solid var(--ok); }}
-  .pane-head {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; }}
-  .pane-title {{ font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); }}
+  .pane.left {{
+    border-left: 4px solid var(--vermilion);
+    background: #faf8f4;
+  }}
+  .pane.left.workspace-mode {{
+    border-left: 4px solid var(--ink-secondary);
+  }}
+  .pane.right {{
+    border-left: 4px solid var(--verdigris);
+    background: #ffffff;
+    box-shadow: 0 2px 6px rgba(23, 22, 20, 0.04), 0 12px 28px rgba(15, 92, 77, 0.06);
+  }}
+  .pane-head {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--surface-recessed);
+  }}
+  .pane-title {{
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }}
   .badge {{
-    font-family: var(--mono); font-size: 11px; font-weight: 700;
-    padding: 2px 8px; border-radius: 999px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 3px 9px;
+    border-radius: 5px;
+    white-space: nowrap;
   }}
-  .badge.ok {{ background: rgba(34,197,94,0.15); color: #86efac; border: 1px solid rgba(34,197,94,0.4); }}
-  .badge.warn {{ background: rgba(245,158,11,0.15); color: #fcd34d; border: 1px solid rgba(245,158,11,0.4); }}
-  .badge.bad {{ background: rgba(239,68,68,0.15); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }}
-  .badge.info {{ background: rgba(56,189,248,0.15); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.4); }}
-  .actor {{ font-size: 15px; font-weight: 600; }}
-  .pane-summary {{ font-size: 14px; color: var(--text); }}
+  .badge.ok {{
+    background: var(--surface-tint-ok);
+    color: var(--verdigris);
+    border: 1px solid var(--verdigris-line);
+  }}
+  .badge.warn {{
+    background: var(--surface-tint-warn);
+    color: var(--ochre);
+    border: 1px solid var(--ochre-line);
+  }}
+  .badge.bad {{
+    background: var(--surface-tint-bad);
+    color: var(--vermilion);
+    border: 1px solid var(--vermilion-line);
+  }}
+  .badge.info {{
+    background: var(--surface-recessed);
+    color: var(--ink-secondary);
+    border: 1px solid var(--border);
+  }}
+  .actor {{
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+  }}
+  .pane-summary {{
+    font-size: 14.5px;
+    color: var(--ink-secondary);
+    line-height: 1.55;
+  }}
   pre.term {{
-    margin: 0; background: #070b14; border: 1px solid #1e293b; border-radius: 8px;
-    padding: 10px 12px; font-family: var(--mono); font-size: 12px; color: #cbd5e1;
-    white-space: pre-wrap; word-break: break-word; overflow-x: auto;
+    margin: auto 0 0;
+    background: var(--term-bg);
+    border: 1px solid var(--term-border);
+    border-radius: 8px;
+    padding: 13px 15px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--term-ink);
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-x: auto;
   }}
-  .inspectors {{
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 14px;
+
+  /* Asymmetric Scale Shift: 7:5 Evidence Drawer */
+  .evidence-grid {{
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: 18px;
+    align-items: stretch;
+  }}
+  .evidence-stack {{
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
   }}
   .card {{
-    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
-    padding: 14px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
   }}
-  .card h3 {{ margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); }}
-  .card h3 code {{ font-family: var(--mono); text-transform: none; color: #7dd3fc; }}
-  .chips {{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }}
-  .chip {{ font-family: var(--mono); font-size: 11px; padding: 3px 7px; border-radius: 6px; }}
-  .chip.vis {{ background: rgba(34,197,94,0.12); color: #86efac; border: 1px solid rgba(34,197,94,0.3); }}
-  .chip.blk {{ background: rgba(239,68,68,0.12); color: #fca5a5; border: 1px solid rgba(239,68,68,0.3); text-decoration: line-through; }}
-  .kv {{ font-size: 13px; margin: 4px 0; }}
-  .kv b {{ color: var(--muted); font-weight: 600; }}
+  .card h3 {{
+    margin: 0 0 12px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ink-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }}
+  .card h3 code {{
+    font-family: var(--mono);
+    text-transform: none;
+    font-size: 12px;
+    color: var(--verdigris);
+    background: var(--surface-tint-ok);
+    padding: 1px 6px;
+    border-radius: 4px;
+  }}
+  .chips {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 5px 0 10px;
+  }}
+  .chip {{
+    font-family: var(--mono);
+    font-size: 11.5px;
+    padding: 3px 8px;
+    border-radius: 5px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }}
+  .chip.vis {{
+    background: var(--surface-tint-ok);
+    color: var(--verdigris);
+    border: 1px solid var(--verdigris-line);
+  }}
+  .chip.blk {{
+    background: var(--surface-tint-bad);
+    color: var(--vermilion);
+    border: 1px solid var(--vermilion-line);
+    text-decoration: line-through;
+  }}
+  .kv {{
+    font-size: 13.5px;
+    margin: 4px 0;
+    color: var(--ink-secondary);
+    overflow-wrap: anywhere;
+  }}
+  .kv b {{
+    color: var(--ink);
+    font-weight: 600;
+  }}
+  .repro-meta {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink-secondary);
+    font-variant-numeric: tabular-nums;
+  }}
+  .repro-pill {{
+    background: var(--surface-recessed);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 2px 8px;
+  }}
+  .ablation-bars {{
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }}
+  .abar-row {{
+    display: grid;
+    grid-template-columns: 88px minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink-secondary);
+    font-variant-numeric: tabular-nums;
+  }}
+  .abar-track {{
+    height: 8px;
+    border-radius: 4px;
+    background: var(--surface-recessed);
+    overflow: hidden;
+  }}
+  .abar-fill {{
+    height: 100%;
+    border-radius: 4px;
+    background: var(--ink-muted);
+  }}
+  .abar-fill.full {{
+    background: var(--verdigris);
+  }}
+
+  /* Grounded Obsidian Tryout Action Dock */
   .cli-bar {{
-    margin-top: 16px; background: var(--panel); border: 1px solid var(--border);
-    border-radius: 10px; padding: 10px 14px; display: flex; flex-wrap: wrap;
-    justify-content: space-between; align-items: center; gap: 10px;
+    background: var(--term-bg);
+    color: var(--term-ink);
+    border: 1px solid var(--term-border);
+    border-radius: 12px;
+    padding: 18px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
   }}
-  .cli-code {{ font-family: var(--mono); font-size: 12px; color: #7dd3fc; }}
+  .cli-copy-col {{
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    flex: 1 1 320px;
+  }}
+  .cli-label {{
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--term-muted);
+  }}
+  .cli-code {{
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--term-accent);
+    overflow-wrap: anywhere;
+  }}
+  .cli-actions {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }}
+  .cli-bar button {{
+    background: #23211e;
+    border-color: #3d3933;
+    color: var(--term-ink);
+    min-width: 112px;
+    text-align: center;
+  }}
+  .cli-bar button.primary {{
+    background: var(--verdigris);
+    border-color: #167a67;
+    color: #fcfbf8;
+    min-width: 176px;
+  }}
+  .cli-bar button.secondary-wide {{
+    min-width: 176px;
+  }}
+  .cli-bar a {{
+    color: var(--term-accent);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    padding: 6px 8px;
+  }}
+
+  /* Hover motion strictly gated to fine pointer devices (Emil Never-Ship rule) */
+  @media (hover: hover) and (pointer: fine) {{
+    button:not(.primary):not(.active):hover:not(:disabled), select:hover {{
+      border-color: var(--border-strong);
+      background: var(--surface-recessed);
+    }}
+    button.primary:hover:not(:disabled) {{
+      background: var(--verdigris-deep);
+      border-color: var(--verdigris-deep);
+    }}
+    .scenario-tab:not(.active):hover {{
+      color: var(--ink);
+      background: transparent;
+      border-color: transparent;
+    }}
+    .repo-link:hover {{
+      border-color: var(--border-strong);
+      background: var(--surface-recessed);
+    }}
+    .cli-bar button:not(.primary):hover:not(:disabled) {{
+      background: #2f2c28;
+      border-color: #5a544b;
+    }}
+    .cli-bar button.primary:hover:not(:disabled) {{
+      background: #147360;
+      border-color: #1f917a;
+    }}
+    .cli-bar a:hover {{
+      text-decoration: underline;
+    }}
+  }}
+
+  /* Responsive mobile reflow (390px verified zero overflow) */
+  @media (max-width: 960px) {{
+    .hero-grid, .arena, .evidence-grid {{
+      grid-template-columns: minmax(0, 1fr);
+    }}
+    .hero-grid {{
+      padding: 24px 0 22px;
+      gap: 18px;
+    }}
+    .scenario-tabs {{
+      display: none;
+    }}
+    .scenario-select-wrap {{
+      display: block;
+    }}
+    .kbd-hint {{
+      display: none;
+    }}
+  }}
+  @media (max-width: 540px) {{
+    .wrap, .topbar-inner {{
+      padding-left: 16px;
+      padding-right: 16px;
+    }}
+    .pane, .timeline-bar, .card, .cli-bar, .ledger {{
+      padding: 14px;
+    }}
+    .cli-bar button, .cli-bar button.primary, .cli-bar button.secondary-wide {{
+      min-width: 0;
+      flex: 1 1 140px;
+    }}
+  }}
+
+  /* Reduced motion parity */
+  @media (prefers-reduced-motion: reduce) {{
+    *, *::before, *::after {{
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }}
+  }}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
+<header class="topbar">
+  <div class="topbar-inner">
     <div class="brand">
-      <h1>persona-org · Replay Studio</h1>
-      <span class="pill">ZERO API KEY · OFFLINE</span>
+      <h1 class="brand-wordmark">persona-org · Replay Studio</h1>
     </div>
-    <div class="controls">
-      <select id="scenarioSelect" aria-label="Select replay scenario"></select>
-      <button id="prevBtn" type="button">◀ Prev</button>
-      <button id="playBtn" type="button" class="primary">▶ Play</button>
-      <button id="nextBtn" type="button">Next ▶</button>
-      <select id="speedSelect" aria-label="Playback speed">
-        <option value="4500">0.5x</option>
-        <option value="2600" selected>1x</option>
-        <option value="1300">2x</option>
-        <option value="700">4x</option>
-      </select>
+    <div class="nav-right">
+      <div id="scenarioTabs" class="scenario-tabs" role="tablist" aria-label="Replay scenarios"></div>
+      <div class="scenario-select-wrap">
+        <select id="scenarioSelect" aria-label="Select replay scenario"></select>
+      </div>
+      <a class="repo-link" href="https://github.com/shangliy/persona-org" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
     </div>
-  </header>
-
-  <div id="scenarioSummary" class="summary"></div>
-  <div id="metricsRow" class="metrics"></div>
-
-  <div class="timeline-bar">
-    <div class="timeline-top">
-      <div><span id="phaseTag" class="phase-tag"></span> <strong id="stepTitle"></strong></div>
-      <div id="stepCounter" style="font-family:var(--mono); color:var(--muted);"></div>
-    </div>
-    <input id="scrubber" type="range" min="0" max="0" value="0">
-    <div id="stepDots" class="step-dots"></div>
   </div>
+</header>
 
-  <div class="arena">
-    <section id="leftPane" class="pane left">
+<section class="hero-stage">
+  <canvas id="paperStage" class="paper-canvas" aria-hidden="true"></canvas>
+  <div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>ZERO API KEY · OFFLINE TRACE REPLAY</span></div>
+        <h2 id="scenarioTitle" class="hero-title">Shared review agrees. Blind review proves.</h2>
+        <p id="scenarioSummary" class="summary"></p>
+      </div>
+      <aside id="metricsRow" class="ledger" aria-label="Headline comparison metrics"></aside>
+    </div>
+  </div>
+</section>
+
+<main class="wrap main-body">
+  <section class="timeline-bar" aria-label="Step playback controls">
+    <div class="timeline-top">
+      <div class="step-heading">
+        <span id="phaseTag" class="phase-tag"></span>
+        <strong id="stepTitle" class="step-title"></strong>
+      </div>
+      <div class="controls">
+        <span id="stepCounter" class="step-counter"></span>
+        <button id="prevBtn" type="button">◀ Prev</button>
+        <button id="playBtn" type="button" class="primary">▶ Play</button>
+        <button id="nextBtn" type="button">Next ▶</button>
+        <select id="speedSelect" aria-label="Playback speed">
+          <option value="4500">0.5x</option>
+          <option value="2600" selected>1x</option>
+          <option value="1300">2x</option>
+          <option value="700">4x</option>
+        </select>
+      </div>
+    </div>
+    <div class="scrubber-row">
+      <input id="scrubber" type="range" min="0" max="0" value="0" aria-label="Timeline step scrubber">
+      <span class="kbd-hint">← / → step · Space play</span>
+    </div>
+    <div id="stepDots" class="step-dots"></div>
+  </section>
+
+  <section class="arena" aria-label="Side-by-side comparison">
+    <article id="leftPane" class="pane left">
       <div class="pane-head">
         <span id="leftPaneTitle" class="pane-title">Baseline · Shared-Context Agents</span>
         <span id="leftBadge" class="badge"></span>
@@ -1009,8 +1660,8 @@ def render_replay_html(
       <div id="leftActor" class="actor"></div>
       <div id="leftSummary" class="pane-summary"></div>
       <pre id="leftTerm" class="term"></pre>
-    </section>
-    <section id="rightPane" class="pane right">
+    </article>
+    <article id="rightPane" class="pane right">
       <div class="pane-head">
         <span id="rightPaneTitle" class="pane-title">persona-org · Isolated Blind Critics + Gates</span>
         <span id="rightBadge" class="badge"></span>
@@ -1018,41 +1669,43 @@ def render_replay_html(
       <div id="rightActor" class="actor"></div>
       <div id="rightSummary" class="pane-summary"></div>
       <pre id="rightTerm" class="term"></pre>
-    </section>
-  </div>
+    </article>
+  </section>
 
-  <div class="inspectors">
-    <section class="card">
-      <h3>AST Context Firewall</h3>
-      <div id="fwPersona" class="kv"></div>
-      <div class="kv"><b>VISIBLE SLOTS:</b></div>
-      <div id="fwVisible" class="chips"></div>
-      <div class="kv"><b>PHYSICALLY BLOCKED:</b></div>
-      <div id="fwBlocked" class="chips"></div>
-    </section>
-    <section class="card">
-      <h3>Execution Proof (<code>execution_proven</code>)</h3>
+  <section class="evidence-grid" aria-label="Forensic evidence and isolation inspection">
+    <article class="card">
+      <h3><span>Execution Proof</span><code>execution_proven</code></h3>
       <div id="reproBox"></div>
-    </section>
-    <section class="card">
-      <h3>Blinded Ablation &amp; Self-Evolution</h3>
-      <div id="ablationBox"></div>
-    </section>
-  </div>
+    </article>
+    <div class="evidence-stack">
+      <article class="card">
+        <h3><span>AST Context Firewall</span></h3>
+        <div id="fwPersona" class="kv"></div>
+        <div class="kv"><b>Visible slots</b></div>
+        <div id="fwVisible" class="chips"></div>
+        <div class="kv"><b>Physically blocked</b></div>
+        <div id="fwBlocked" class="chips"></div>
+      </article>
+      <article class="card">
+        <h3><span>Blinded Ablation &amp; Self-Evolution</span></h3>
+        <div id="ablationBox"></div>
+      </article>
+    </div>
+  </section>
 
-  <div class="cli-bar">
-    <div style="display:flex; flex-direction:column; gap:4px; min-width:260px; flex:1;">
+  <footer class="cli-bar" aria-label="Zero-install tryout and CLI commands">
+    <div class="cli-copy-col">
+      <span class="cli-label">Run this replay offline or drop the read-only blind reviewer into Claude Code / Cursor in 10 seconds</span>
       <div class="cli-code" id="cliSnippet">uv tool install git+https://github.com/shangliy/persona-org.git &amp;&amp; porg up --replay</div>
-      <div style="font-size:12px; color:var(--muted);">Or try the read-only blind reviewer in 10 seconds with zero Python install:</div>
     </div>
-    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+    <div class="cli-actions">
       <button id="copyClaudeBtn" type="button" class="primary">Copy 10s Claude Tryout</button>
-      <button id="copyCursorBtn" type="button">Copy 10s Cursor Tryout</button>
+      <button id="copyCursorBtn" type="button" class="secondary-wide">Copy 10s Cursor Tryout</button>
       <button id="copyCliBtn" type="button">Copy CLI</button>
-      <a href="https://github.com/shangliy/persona-org" target="_blank" rel="noopener noreferrer" style="color:var(--accent); font-size:13px; text-decoration:none; padding:0 4px;">GitHub ↗</a>
+      <a href="https://github.com/shangliy/persona-org" target="_blank" rel="noopener noreferrer">Repo ↗</a>
     </div>
-  </div>
-</div>
+  </footer>
+</main>
 
 <script>
 const REPLAY_DATA = {data_json};
@@ -1065,12 +1718,70 @@ const copyResetTimers = new WeakMap();
 
 const el = id => document.getElementById(id);
 
+function setFormattedText(node, rawText) {{
+  node.innerHTML = "";
+  const text = String(rawText || "");
+  const parts = text.split(/(`[^`]+`)/g);
+  parts.forEach(part => {{
+    if (part.length >= 2 && part.startsWith("`") && part.endsWith("`")) {{
+      const code = document.createElement("code");
+      code.className = "inline-code";
+      code.textContent = part.slice(1, -1);
+      node.appendChild(code);
+    }} else if (part) {{
+      node.appendChild(document.createTextNode(part));
+    }}
+  }});
+}}
+
+function drawArchivalPaperStage() {{
+  const canvas = el("paperStage");
+  if (!canvas || !canvas.getContext) return;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 10 || rect.height < 10) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, rect.width, rect.height);
+
+  const step = 32;
+  ctx.strokeStyle = "rgba(138, 128, 112, 0.11)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 0.5; x < rect.width; x += step) {{
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, rect.height);
+  }}
+  for (let y = 0.5; y < rect.height; y += step) {{
+    ctx.moveTo(0, y);
+    ctx.lineTo(rect.width, y);
+  }}
+  ctx.stroke();
+
+  let seed = 1337;
+  const rand = () => {{
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }};
+  const specks = Math.min(900, Math.floor((rect.width * rect.height) / 420));
+  for (let i = 0; i < specks; i++) {{
+    const x = rand() * rect.width;
+    const y = rand() * rect.height;
+    const alpha = 0.025 + rand() * 0.045;
+    ctx.fillStyle = rand() > 0.5 ? "rgba(23, 22, 20, " + alpha.toFixed(3) + ")" : "rgba(15, 92, 77, " + (alpha * 0.85).toFixed(3) + ")";
+    ctx.fillRect(x, y, 1.2, 1.2);
+  }}
+}}
+
 function setChips(container, items, cls) {{
   container.innerHTML = "";
   if (!items || !items.length) {{
     const span = document.createElement("span");
-    span.style.color = "var(--muted)";
-    span.style.fontSize = "12px";
+    span.style.color = "var(--ink-muted)";
+    span.style.fontSize = "12.5px";
     span.textContent = "None";
     container.appendChild(span);
     return;
@@ -1083,41 +1794,75 @@ function setChips(container, items, cls) {{
   }});
 }}
 
+function renderScenarioTabs() {{
+  const tabs = el("scenarioTabs");
+  if (!tabs) return;
+  tabs.innerHTML = "";
+  REPLAY_DATA.scenarios.forEach(s => {{
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.role = "tab";
+    const active = s.id === currentScenario.id;
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+    btn.className = "scenario-tab" + (active ? " active" : "");
+    btn.textContent = s.short_title || s.title;
+    btn.onclick = () => selectScenario(s.id);
+    tabs.appendChild(btn);
+  }});
+}}
+
+function selectScenario(id) {{
+  stopPlay();
+  currentScenario = REPLAY_DATA.scenarios.find(s => s.id === id) || REPLAY_DATA.scenarios[0];
+  stepIdx = 0;
+  const sel = el("scenarioSelect");
+  if (sel) sel.value = currentScenario.id;
+  renderScenarioTabs();
+  renderMetrics();
+  renderStep();
+}}
+
 function renderMetrics() {{
   const m = currentScenario.headline_metrics || {{}};
   const isWs = currentScenario.mode === "workspace";
+  el("scenarioTitle").textContent = currentScenario.title || "Replay Studio";
   el("leftPane").className = "pane left" + (isWs ? " workspace-mode" : "");
   el("leftPaneTitle").textContent = isWs ? "Trace Metadata · Local Run" : "Baseline · Shared-Context Agents";
   el("rightPaneTitle").textContent = isWs ? "Decision / Outcome Payload" : "persona-org · Isolated Blind Critics + Gates";
 
   const row = el("metricsRow");
   row.innerHTML = "";
-  const cards = isWs
+  const primaryRows = isWs
     ? [
         ["Recorded Decisions", m.baseline_rubber_stamp || "0 decisions", "accent"],
         ["Recorded Outcomes", m.porg_rubber_stamp || "0 outcomes", "ok"],
-        ["Replay API Cost", m.api_cost_replay || "$0.00 (offline)", "accent"],
-        ["Trace Source", m.recorded_live_cost || "Local trace", ""],
       ]
     : [
         ["Baseline Outcome", m.baseline_rubber_stamp || "-", "bad"],
         ["persona-org Outcome", m.porg_rubber_stamp || "-", "ok"],
-        ["Replay API Cost", m.api_cost_replay || "$0.00", "accent"],
-        ["Recorded Live Cost", m.recorded_live_cost || "-", ""],
       ];
-  cards.forEach(([k, v, cls]) => {{
+  primaryRows.forEach(([k, v, cls]) => {{
     const div = document.createElement("div");
-    div.className = "metric-card";
-    const dk = document.createElement("div");
-    dk.className = "k";
+    div.className = "ledger-row";
+    const dk = document.createElement("span");
+    dk.className = "ledger-k";
     dk.textContent = k;
-    const dv = document.createElement("div");
-    dv.className = "v " + cls;
+    const dv = document.createElement("span");
+    dv.className = "ledger-v " + cls;
     dv.textContent = v;
     div.appendChild(dk);
     div.appendChild(dv);
     row.appendChild(div);
   }});
+  const foot = document.createElement("div");
+  foot.className = "ledger-foot";
+  const f1 = document.createElement("span");
+  f1.textContent = "Replay: " + (m.api_cost_replay || "$0.00 (offline)");
+  const f2 = document.createElement("span");
+  f2.textContent = (isWs ? "Source: " : "Live ref: ") + (m.recorded_live_cost || "-");
+  foot.appendChild(f1);
+  foot.appendChild(f2);
+  row.appendChild(foot);
 }}
 
 function renderDots() {{
@@ -1140,9 +1885,9 @@ function renderStep() {{
   const st = steps[stepIdx];
   const singleStep = steps.length <= 1;
 
-  el("scenarioSummary").textContent = currentScenario.summary || "";
+  setFormattedText(el("scenarioSummary"), currentScenario.summary || "");
   el("phaseTag").textContent = st.phase + " · " + st.timestamp;
-  el("stepTitle").textContent = st.title;
+  setFormattedText(el("stepTitle"), st.title || "");
   el("stepCounter").textContent = "Step " + (stepIdx + 1) + " / " + steps.length;
   el("scrubber").max = String(Math.max(0, steps.length - 1));
   el("scrubber").value = String(stepIdx);
@@ -1156,20 +1901,20 @@ function renderStep() {{
   el("leftActor").textContent = L.actor || "";
   el("leftBadge").textContent = L.badge || "";
   el("leftBadge").className = "badge " + (L.tone || "info");
-  el("leftSummary").textContent = L.summary || "";
+  setFormattedText(el("leftSummary"), L.summary || "");
   el("leftTerm").textContent = L.transcript || "";
 
   const R = st.porg || {{}};
   el("rightActor").textContent = R.actor || "";
   el("rightBadge").textContent = R.badge || "";
   el("rightBadge").className = "badge " + (R.tone || "info");
-  el("rightSummary").textContent = R.summary || "";
+  setFormattedText(el("rightSummary"), R.summary || "");
   el("rightTerm").textContent = R.transcript || "";
 
   const fw = st.firewall || {{}};
   el("fwPersona").innerHTML = "";
   const b = document.createElement("b");
-  b.textContent = "Active Persona: ";
+  b.textContent = "Active persona: ";
   el("fwPersona").appendChild(b);
   el("fwPersona").appendChild(document.createTextNode(fw.persona || "n/a"));
   setChips(el("fwVisible"), fw.visible || [], "vis");
@@ -1179,16 +1924,27 @@ function renderStep() {{
   rBox.innerHTML = "";
   if (!st.repro) {{
     const p = document.createElement("div");
-    p.style.color = "var(--muted)";
-    p.style.fontSize = "13px";
-    p.textContent = "No command execution in this step.";
+    p.style.color = "var(--ink-muted)";
+    p.style.fontSize = "13.5px";
+    p.textContent = st.ablation
+      ? "Execution verification already passed in the prior gate round. This step runs post-mission blinded ablation and FTS5 skill promotion."
+      : "No command execution in this step. Advance to the blind interrogation step to inspect live counterexample execution.";
     rBox.appendChild(p);
   }} else {{
     const r = st.repro;
     const exitDisp = (r.exit_code === null || r.exit_code === undefined) ? "n/a" : String(r.exit_code);
     const meta = document.createElement("div");
-    meta.className = "kv";
-    meta.textContent = "Proof Level: L" + (r.proof_level || 4) + " · Status: " + (r.status || "") + " · Exit: " + exitDisp;
+    meta.className = "repro-meta";
+    [
+      "Proof L" + (r.proof_level || 4),
+      "Status: " + (r.status || "n/a"),
+      "Exit: " + exitDisp,
+    ].forEach(label => {{
+      const sp = document.createElement("span");
+      sp.className = "repro-pill";
+      sp.textContent = label;
+      meta.appendChild(sp);
+    }});
     const pre = document.createElement("pre");
     pre.className = "term";
     pre.textContent = "$ " + (r.cmd || "") + "\\n\\nObserved: " + (r.observed || "") + "\\nExpected: " + (r.expected || "");
@@ -1200,16 +1956,15 @@ function renderStep() {{
   aBox.innerHTML = "";
   if (!st.ablation) {{
     const p = document.createElement("div");
-    p.style.color = "var(--muted)";
-    p.style.fontSize = "13px";
+    p.style.color = "var(--ink-muted)";
+    p.style.fontSize = "13.5px";
     p.textContent = "Runs after mission completion to prune or promote candidate skills via 3-arm blinded ablation.";
     aBox.appendChild(p);
   }} else {{
     const a = st.ablation;
     const rows = [
       ["Candidate", a.target],
-      ["Decision", a.decision + " (" + a.win_rate + " wins, n=" + a.replicates + ")"],
-      ["Arm Means", "minimal=" + a.mean_minimal + " | domain=" + a.mean_domain_only + " | full=" + a.mean_full],
+      ["Decision", a.decision + " (" + a.win_rate + ", n=" + a.replicates + ")"],
       ["Lift vs Minimal", a.delta_vs_minimal],
       ["Judge", a.judge_family],
     ];
@@ -1222,6 +1977,33 @@ function renderStep() {{
       d.appendChild(document.createTextNode(String(v)));
       aBox.appendChild(d);
     }});
+    const bars = document.createElement("div");
+    bars.className = "ablation-bars";
+    [
+      ["minimal", a.mean_minimal, false],
+      ["domain", a.mean_domain_only, false],
+      ["full", a.mean_full, true],
+    ].forEach(([lbl, val, isFull]) => {{
+      if (typeof val !== "number" || Number.isNaN(val)) return;
+      const pct = Math.max(0, Math.min(100, Math.round(val * 100)));
+      const rowEl = document.createElement("div");
+      rowEl.className = "abar-row";
+      const nameEl = document.createElement("span");
+      nameEl.textContent = lbl;
+      const track = document.createElement("div");
+      track.className = "abar-track";
+      const fill = document.createElement("div");
+      fill.className = "abar-fill" + (isFull ? " full" : "");
+      fill.style.width = pct + "%";
+      track.appendChild(fill);
+      const numEl = document.createElement("span");
+      numEl.textContent = val.toFixed(2);
+      rowEl.appendChild(nameEl);
+      rowEl.appendChild(track);
+      rowEl.appendChild(numEl);
+      bars.appendChild(rowEl);
+    }});
+    if (bars.children.length) aBox.appendChild(bars);
   }}
 }}
 
@@ -1281,18 +2063,32 @@ function init() {{
     if (s.id === currentScenario.id) opt.selected = true;
     sel.appendChild(opt);
   }});
-  sel.onchange = () => {{
-    stopPlay();
-    currentScenario = REPLAY_DATA.scenarios.find(s => s.id === sel.value) || REPLAY_DATA.scenarios[0];
-    stepIdx = 0;
-    renderMetrics();
-    renderStep();
-  }};
+  sel.onchange = () => selectScenario(sel.value);
   el("prevBtn").onclick = () => {{ stopPlay(); stepIdx = Math.max(0, stepIdx - 1); renderStep(); }};
   el("nextBtn").onclick = () => {{ stopPlay(); stepIdx = Math.min(currentScenario.steps.length - 1, stepIdx + 1); renderStep(); }};
   el("playBtn").onclick = () => {{ if (timer) stopPlay(); else startPlay(); }};
   el("speedSelect").onchange = () => {{ if (timer) startPlay(); }};
   el("scrubber").oninput = e => {{ stopPlay(); stepIdx = Number(e.target.value) || 0; renderStep(); }};
+
+  document.addEventListener("keydown", e => {{
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+    if (tag === "input" || tag === "select" || tag === "textarea") return;
+    if (e.key === "ArrowLeft") {{
+      e.preventDefault();
+      stopPlay();
+      stepIdx = Math.max(0, stepIdx - 1);
+      renderStep();
+    }} else if (e.key === "ArrowRight") {{
+      e.preventDefault();
+      stopPlay();
+      stepIdx = Math.min(currentScenario.steps.length - 1, stepIdx + 1);
+      renderStep();
+    }} else if (e.key === " ") {{
+      e.preventDefault();
+      if (timer) stopPlay(); else startPlay();
+    }}
+  }});
+
   function bindCopyButton(btnId, textFn, defaultLabel) {{
     const btn = el(btnId);
     if (!btn) return;
@@ -1316,8 +2112,12 @@ function init() {{
   bindCopyButton("copyClaudeBtn", () => TRYOUT_CLAUDE_CMD, "Copy 10s Claude Tryout");
   bindCopyButton("copyCursorBtn", () => TRYOUT_CURSOR_CMD, "Copy 10s Cursor Tryout");
   bindCopyButton("copyCliBtn", () => el("cliSnippet").textContent, "Copy CLI");
+
+  renderScenarioTabs();
   renderMetrics();
   renderStep();
+  drawArchivalPaperStage();
+  window.addEventListener("resize", drawArchivalPaperStage, {{ passive: true }});
 }}
 init();
 </script>
