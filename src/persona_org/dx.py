@@ -10,6 +10,7 @@ import shlex
 import shutil
 from typing import Any
 
+from . import readme_studio
 from .project import ProjectRuntime, infer_template_for_goal
 from .providers import ProviderError, ProviderRegistry
 from .scheduler import TaskScheduler
@@ -595,6 +596,9 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
         if gstatus in ("achieved", "killed"):
             return {"action": "DONE", "reason": f"Project goal status is `{gstatus}`."}
 
+        if (sched.project.team_dir / "readme-studio.enabled").is_file() and readme_studio.is_redesign(sched.project.spec.goal["statement"]):
+            return readme_studio.next_stage(sched.project)
+
     route = pick_primary_route(sched)
     steps = sched.team.task_routes[route]["steps"]
     decisions = [r for r in sched.bb.read_decisions() if r.get("record_type") == "DECISION"]
@@ -727,6 +731,8 @@ def start_project(
     inferred_tmpl, inferred_dom = infer_template_for_goal(idea, domain_hint=domain)
     if sync_pool_from is not None and not auto_staff:
         raise ValueError("--sync-pool requires --auto-staff")
+    if auto_staff and template is None and domain is None and readme_studio.is_redesign(idea):
+        inferred_tmpl, inferred_dom = "software-dev", "coding-software"
     pid_guess = slugify(idea)
     cand_dir = (dest or (Path.cwd() / pid_guess)).resolve()
     resumed_existing = (cand_dir / "PROJECT.yaml").is_file() and not force
@@ -799,12 +805,18 @@ def start_project(
         "run_result": None,
     }
 
+    marker = sched.project.team_dir / "readme-studio.enabled"
+    studio = (auto_staff or marker.is_file()) and readme_studio.is_redesign(saved_goal) and sched.team.name == "software-dev"
+    if studio:
+        out["team_plan"]["readme_studio"] = readme_studio.plan()
     if pool_report is not None:
         out["team_plan"]["pool_sync"] = pool_report
     if mismatch:
         out["next_step"] = "Goal mismatch. Review the saved goal or use a fresh project directory."
         return out
     changed = refresh_proposal(sched, out["team_plan"])
+    if studio and not marker.exists():
+        marker.touch(exist_ok=False)
     if changed:
         out["plan_changed"] = True
         out["next_step"] = "The goal, team or budget changed. Confirm the revised proposal before launch."
@@ -814,6 +826,15 @@ def start_project(
     if invalid:
         write_board_markdown(sched)
         out["next_step"] = "Resolve unavailable primary assignments before launching the team."
+        return out
+    if studio:
+        if auto_approve_criteria and goal.get("status") in ("proposed", "confirmed"):
+            sched.project.set_goal_status("active")
+        write_board_markdown(sched)
+        out["studio_next"] = compute_next_action(sched)
+        out["next_step"] = "Use the README Studio skill and status --next. The host coordinates independent work."
+        if auto_approve_criteria:
+            out["status"] = out["studio_next"]["action"]
         return out
     if not auto_approve_criteria:
         write_board_markdown(sched)
@@ -980,6 +1001,9 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
                 for draft in report["drafts"]:
                     names = ", ".join(draft["studios"] + draft["people"])
                     lines.append(f"    Draft only ({draft['branch']}): {names}")
+            if studio := plan.get("readme_studio"):
+                lines.append("  README Studio (host-led): " + " → ".join(stage["name"] for stage in studio["stages"]))
+                lines.append(f"  Three independent concepts, blind comparison, minimum {studio['minimum_score']}/100.")
             lines.append("  Proposed team:")
             for m in plan["members"]:
                 lines.append(f"    {m['role']} = {m['person_id']} ({m['name']}) — {m['reason']}")
@@ -1208,6 +1232,9 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
 
     if kind == "next":
         lines = [f"Next Action -> {payload['action']}"]
+        if payload.get("evidence_dir"):
+            lines.append(f"  Evidence: {payload['evidence_dir']}")
+            lines.extend(f"    Missing: {name}" for name in payload.get("missing", []))
         if payload.get("parallel_group"):
             lines.append(f"  Group:     {payload['parallel_group']} ({len(payload.get('branches') or [])} concurrent branches)")
             for br in payload.get("branches") or []:
