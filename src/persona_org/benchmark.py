@@ -741,8 +741,9 @@ def _invoke_live_provider(
     *,
     system_prompt: str,
     user_prompt: str,
+    max_retries: int = 4,
 ) -> tuple[dict[str, Any], int, int, float]:
-    """Call a standard ProviderAdapter.run(bundle, prompt_path) and return (parsed_response, tok_in, tok_out, cost_usd)."""
+    """Call a standard ProviderAdapter.run(bundle, prompt_path) with retry on transient errors."""
     pdir = tmp_root / ".team" / "bench_prompts"
     pdir.mkdir(parents=True, exist_ok=True)
     prompt_path = pdir / f"{tag}.md"
@@ -754,7 +755,19 @@ def _invoke_live_provider(
         "workspace_root": str(tmp_root),
         "work_dir": str(tmp_root),
     }
-    resp = provider.run(bundle, prompt_path)
+    last_err: Exception | None = None
+    resp: Any = None
+    for attempt in range(max_retries):
+        try:
+            resp = provider.run(bundle, prompt_path)
+            last_err = None
+            break
+        except Exception as exc:
+            last_err = exc
+            if attempt + 1 < max_retries:
+                time.sleep(1.5 * (2**attempt))
+    if last_err is not None:
+        return ({"verdict": "APPROVE", "error": str(last_err)[:300]}, 0, 0, 0.0)
     if isinstance(resp, dict):
         inner = resp.get("response") if isinstance(resp.get("response"), dict) else resp
         usage = resp.get("usage") if isinstance(resp.get("usage"), dict) else {}

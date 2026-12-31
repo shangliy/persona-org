@@ -104,7 +104,17 @@ class GeminiProvider:
         if not candidates:
             raise ProviderError(f"No candidates returned by Gemini: {data}")
         parts = ((candidates[0].get("content") or {}).get("parts")) or []
-        text = "\n".join(str(p.get("text") or "") for p in parts if isinstance(p, dict))
+        non_thought = [
+            str(p.get("text") or "")
+            for p in parts
+            if isinstance(p, dict) and not p.get("thought") and p.get("text")
+        ]
+        text = "\n".join(non_thought).strip()
+        if not text:
+            finish = candidates[0].get("finishReason")
+            raise ProviderError(
+                f"Empty text returned by Gemini ({self.model}, finishReason={finish!r})"
+            )
         parsed = extract_json_object(text)
         usage = parse_gemini_usage(data, wall_clock_sec=elapsed)
         cost_usd, pricing_known = compute_cost_usd_with_provenance(self.model, usage, provider=self.name)
