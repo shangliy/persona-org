@@ -6,6 +6,7 @@ on:
     paths:
       - "src/persona_org/replay.py"
       - "src/persona_org/replay.html"
+      - "src/persona_org/workshop/*"
       - "docs/intro.html"
       - "docs/figures/*"
       - ".github/workflows/pages-replay.yml"
@@ -39,9 +40,10 @@ jobs:
           porg up --replay --export _site/index.html --json
       - name: Include the illustrated introduction
         run: |
-          mkdir -p _site/intro/figures
+          mkdir -p _site/intro/figures _site/src/persona_org/workshop
+          cp src/persona_org/workshop/{scene.css,harbor.woff,crew.webp} _site/src/persona_org/workshop/
           cp docs/intro.html _site/intro/index.html
-          cp docs/figures/{team-workshop.png,handoff.svg,team-progress.svg,benchmark.svg} _site/intro/figures/
+          cp docs/figures/{observatory.webp,team-workshop.png,handoff.svg,team-progress.svg,benchmark.svg} _site/intro/figures/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

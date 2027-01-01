@@ -1,0 +1,185 @@
+@font-face {font-family:Harbor; src:url(harbor.woff) format("woff"); font-display:swap}
+:root {color-scheme:dark; --accent:#88edd2; --orange:#ffa36a; --green:#8aefc4; --paper:#0c0a21; --ink:#faf4df; --ink-muted:#c6bddc; --gold:#ffd574; --line:#574478; --panel:#241c41; --well:#100d26}
+* {box-sizing:border-box}
+body {margin:0;  color:var(--ink);  font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;  overflow-wrap:anywhere}
+.wrap {width:min(1120px,92%);  margin:auto}
+nav a {font-weight:650;  color:inherit;  text-decoration:none;  padding:10px 0;  position:relative}
+nav [aria-current] {color:var(--gold)}
+.brand {display:flex;  align-items:center;  gap:10px;  margin-right:auto;  color:#ffedbb}
+a {color:var(--accent);  text-underline-offset:.2em}
+a:hover {text-decoration:underline}
+:focus-visible {outline:3px solid var(--accent);  outline-offset:4px}
+h1,h2,h3,p,pre {margin:0}
+h1,h2 {line-height:1.04;  letter-spacing:-.045em;  text-wrap:balance;  color:#fff1cb}
+h2 {font-size:clamp(28px,3vw,43px)}
+h3 {font-size:20px;  letter-spacing:-.03em}
+.eyebrow {color:var(--accent);  font:bold 13px/1.4 ui-monospace,monospace;  letter-spacing:.06em;  text-transform:uppercase;  margin-bottom:10px}
+button,select {color:var(--ink);  font:inherit;  font-size:15px;  font-weight:650;  padding:9px 16px;  min-height:44px;  cursor:pointer;  max-width:100%}
+button:disabled,select:disabled {cursor:default;  opacity:.52}
+code,pre {font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
+pre {white-space:pre-wrap;  overflow-wrap:anywhere;  font-size:14px;  line-height:1.6}
+footer {border-top:1px solid var(--line);  padding:24px 0 48px}
+button:hover:not(:disabled),select:hover {border-color:var(--accent);  background-color:#433675}
+.primary:hover:not(:disabled) {filter:brightness(1.08)}
+body {overflow-x:clip; background-color:var(--paper); background-image:radial-gradient(#57406c 1px,transparent 1px),radial-gradient(#353053 1px,transparent 1px); background-position:21px 41px,0 0; background-size:137px 137px,77px 77px}
+header {background:#100d24; color:var(--ink-muted)}
+nav {display:flex; align-items:center; gap:clamp(18px,3.5vw,40px); min-height:59px; font-size:15px}
+nav .brand {font:25px Harbor; color:#ffeaba; letter-spacing:0; text-shadow:0 2px #874448}
+.brand svg {width:34px; height:34px}
+nav [aria-current]:after {content:""; position:absolute; left:0; width:100%; background:var(--gold); bottom:0; height:2px}
+nav [aria-current]:before {position:absolute; bottom:-3px; left:calc(50% - 4px); width:8px; height:8px; background:var(--gold); transform:rotate(45deg); content:""; box-shadow:0 0 10px #f90}
+
+/* The sky holds the heading on desktop. Phones stack the scene above it. */
+.hero {isolation:isolate; display:flex; position:relative; min-height:clamp(385px,35vw,500px); padding:0 0 40px; align-items:center}
+.hero:before {content:""; position:absolute; z-index:-2; inset:0 calc((100% - min(100vw,1530px))/2); --shade:linear-gradient(0deg,var(--paper),transparent 23%),linear-gradient(90deg,#09092599,transparent 42%); background-position:center 48%; background-size:cover; background-repeat:no-repeat; mask-image:linear-gradient(90deg,transparent,black 5%,black 95%,transparent)}
+.hero>div {display:block; width:36%; position:relative; text-shadow:0 2px 4px #0a0322}
+.hero h1,.chapter h2 {font:clamp(38px,4vw,58px)/1.1 Harbor,sans-serif; letter-spacing:-.018em; color:#fff0bc; text-shadow:0 3px #ad5c38,0 6px #421e47,2px 6px 0 #240f32; max-width:10em}
+.hero .eyebrow {font:700 12px monospace; color:#ffdb80; letter-spacing:.105em; margin:0 0 16px}
+.hero .eyebrow:before,.chapter .eyebrow:before {content:'✦'; font-size:15px; margin-right:9px}
+.hero p {text-wrap:pretty; font-size:17px; line-height:1.5; color:#fff4ee; text-shadow:0 2px 5px #090523,0 0 6px #090523,0 0 22px #090523; margin-top:19px; max-width:40ch}
+
+/* Brass frame and inset controls */
+main .demo,main .console {position:relative; margin-top:-42px; background:linear-gradient(125deg,#342550,#19162f 67%,#261a41); border-radius:3px; border:2px solid #eca858; box-shadow:0 0 0 3px #201029,0 0 0 5px #925343,inset 0 0 0 3px #442749,inset 0 0 0 4px #8c5d56,0 14px 28px #08051e8c; overflow:visible}
+.trim {pointer-events:none; position:absolute; inset:-6px; z-index:1}
+.trim i {position:absolute; width:22px; height:22px; clip-path:polygon(0 0,100% 0,100% 30%,70% 30%,70% 70%,30% 70%,30% 100%,0 100%); background:linear-gradient(135deg,#ffffaf 8%,#ffcd6c 28%,#ae5433 31%,#fbac4c 41%,#703343 61%); box-shadow:inset 2px 2px #ffdf8f}
+.trim i:before {content:""; position:absolute; left:5px; top:5px; width:5px; height:5px; background:#643041; box-shadow:1px 1px #ffee98}
+.trim i:nth-child(2) {right:0; transform:rotate(90deg)}
+.trim i:nth-child(3) {bottom:0; right:0; transform:rotate(180deg)}
+.trim i:nth-child(4) {bottom:0; transform:rotate(270deg)}
+.trim:after {content:"✦"; position:absolute; top:-12px; left:calc(50% - 14px); width:24px; height:24px; background:#42213c; transform:rotate(45deg); color:#ffdc77; border:2px solid #f0af58; text-align:center; font:22px/24px serif; box-shadow:0 0 0 2px #471e32}
+button,select,#scenarioSelect,.switch input {border-radius:3px; border:1px solid #78668d; background-color:#362950; box-shadow:0 0 0 2px #160c2b,inset 0 2px #58426a,inset 0 -4px #211630}
+select,#scenarioSelect {color:#fff3ce; padding-left:14px}
+.primary,.primary:hover:not(:disabled),.step-dot.active,.switch input:checked {background:linear-gradient(#ffe796,#ffc05c); color:#3c1830; border:1px solid #fecc66; box-shadow:0 0 0 2px #39132b,inset 0 2px #fff3b7,inset 0 -4px #c36a37}
+button:active:not(:disabled) {transform:translateY(1px)}
+.hint {margin-top:24px; color:#b4afcd; text-align:center}
+.chapter {padding:50px 0; border-color:#55435b}
+.chapter h2 {font-size:clamp(27px,3vw,37px); max-width:none; text-shadow:0 2px #965347}
+.cards article {border:none; padding-top:0}
+.cards article h3 {color:#ffc574}
+.icon {height:58px; width:58px; flex-shrink:0; background-image:url(crew.webp); background-size:670% auto; background-position:var(--pos); display:inline-block; border:2px solid #ffdb88; box-shadow:0 0 0 2px #603241,0 0 0 3px #190d2b; border-radius:5px}
+.eng {--pos:37% 64%}
+.rev {--pos:61% 65%}
+.keep {--pos:89% 67%}
+.cards h3 {display:flex; align-items:center; gap:14px; margin:0 0 16px}
+
+/* Lesson and prompt */
+.ticket {padding:0; background:none; color:#ffdc90; margin-bottom:16px; gap:16px; justify-content:start}
+.ticket b,.pane-title {font:23px Harbor,monospace; letter-spacing:0; text-transform:none}
+.demo {display:grid; grid-template-columns:1.02fr 1fr; gap:38px; align-items:center; padding:30px}
+.choices,.result {display:block; padding:0; border:none}
+.choices {display:grid; grid-template-columns:1fr; gap:16px}
+.switch {gap:10px}
+.switch input:checked + span {color:#3c1830}
+.note {padding:20px 22px; background:repeating-linear-gradient(#fff1ce00 0 25px,#a6652512 25px 26px),linear-gradient(100deg,#f6cd91,#ffebbc 12%,#ffedc3 86%,#f4ca8a); border-radius:4px; color:#402538; box-shadow:0 1px #fff2c3,0 4px #bb734a,0 6px #663047,0 10px 14px #0f0829aa; position:relative}
+.note:after {content:""; position:absolute; top:0; left:0; right:0; bottom:0; pointer-events:none; border:1px solid #ab633f80; margin:6px}
+.byline {display:flex; align-items:center; gap:15px; font-size:18px; font-weight:bold; line-height:1.25}
+.byline small {display:block; font:700 11px/1.6 monospace; color:#824735; letter-spacing:.11em}
+.byline .icon {width:49px; height:49px}
+.note output,.demo[data-included] .note output {background:none; color:inherit; border:none; padding:14px 0 0; min-height:82px; line-height:1.45}
+.note output strong {color:#7c3f30}
+.demo[data-included=true] output strong {color:#176552}
+.route {display:block; width:88%; margin:17px auto 0; max-width:330px}
+.route text {font-size:17px}
+
+/* Replay controls and reviewers */
+.console {padding:24px 27px}
+.current {color:#ffebb0}
+.progress {margin:10px 0}
+.arena {gap:22px; margin:27px 0 0}
+.pane {background:linear-gradient(110deg,#2c2148,#18132f); border:1px solid #665381; border-radius:4px; padding:20px 24px; box-shadow:inset 0 3px #ba86ce}
+.right {box-shadow:inset 0 3px #52e0c3}
+.pane-title {font-size:21px}
+.pane-head {justify-content:flex-start; gap:15px}
+.pane-head .icon {width:48px; height:48px}
+.badge {font-size:12px; border-radius:2px}
+.actor {color:#e9c3a6}
+.term {border-left:2px solid #a57abe; color:#eee1ff}
+.right .term {border-color:#68c8b2}
+#stepTitle {font-size:20px}
+#playBtn {min-width:95px}
+
+@media(min-width:761px) and (max-width:1150px) {
+  .wrap {width:92%}
+  .hero>div {width:40%}
+  .hero h1 {font-size:clamp(34px,4.6vw,48px)}
+  .hero p {font-size:16px}
+  .hero:before {--shade:linear-gradient(0deg,var(--paper),transparent 23%),linear-gradient(90deg,#090925ee 8%,#090925ba 33%,transparent 55%)}
+  .hero {min-height:425px}
+  .demo {gap:18px; padding:26px 22px}
+  .note {padding:16px}
+  .switch span {font-size:14px}
+  .pane-title {font-size:18px}
+  .pane-head {gap:9px}
+  .pane {padding:16px}
+  .badge {font-size:11px}
+}
+
+@media(max-width:760px) {
+  .eyebrow {font-size:12px; margin-bottom:8px}
+  body .wrap {width:calc(100% - 40px)}
+  nav {font-size:14px; min-height:52px; gap:13px}
+  nav .brand {font-size:18px; gap:5px}
+  nav .brand svg {width:24px; height:24px}
+  .hero {min-height:0; display:block; padding:clamp(155px,51vw,290px) 0 52px}
+  .hero:before {inset:0 -20px auto; height:clamp(212px,65vw,360px); --shade:linear-gradient(0deg,var(--paper) 1%,#0c0a2100 38%); background-position:92% 50%; mask-image:none}
+  .hero>div {width:auto}
+  .hero .eyebrow {display:inline-block; background:#130f29e6; padding:3px 7px 3px 0; box-shadow:0 0 12px 4px #130f29b3; font-size:11px; margin:0 0 9px -1px; line-height:1.3; text-shadow:0 1px 3px #100c29,0 0 6px #100c29,0 0 15px #100c29}
+  .hero h1 {font-size:clamp(26px,7.2vw,40px); text-wrap:pretty; text-shadow:0 2px #944134,0 3px #35133e; max-width:none}
+  .hero p {font-size:15px; line-height:1.42; margin-top:10px; max-width:56ch}
+  main .demo,main .console {margin-top:-22px; padding:19px 14px 16px}
+  .demo {grid-template-columns:minmax(0,1fr); gap:15px}
+  .ticket {margin-bottom:10px}
+  .ticket b {font-size:18px}
+  .choices {gap:9px}
+  legend,.target {font-size:14px}
+  select,.switch {margin-top:4px}
+  .switch {gap:7px}
+  .switch span {font-size:13px}
+  .note {padding:13px 16px}
+  .byline {font-size:15px; gap:10px}
+  .byline small {font-size:10px}
+  .byline .icon {width:34px; height:34px}
+  .note output,.demo[data-included] .note output {padding-top:9px; font-size:14px; min-height:68px}
+  .note output strong {font-size:16px}
+  .route {max-width:250px; margin-top:12px}
+  .hint {text-align:left; font-size:14px}
+  .chapter {padding:30px 0}
+  .cards {gap:24px}
+  .cards h3 {margin-bottom:12px}
+  .console select {margin:0}
+  #playBtn {min-width:0}
+  .progress {margin:4px 0}
+  #stepTitle {font-size:16px}
+  .pane {padding:16px}
+  .pane-head {gap:10px}
+  .pane-title {font-size:17px}
+  .badge {font-size:11px; padding:4px 5px}
+  .pane-head .icon {width:35px; height:35px}
+  .arena {gap:16px; margin-top:22px}
+}
+
+@media(max-width:365px) {
+  nav {gap:9px; font-size:12px}
+  nav .brand {font-size:16px}
+  nav .brand svg {width:20px}
+  body .wrap {width:calc(100% - 32px)}
+  .hero:before {left:-16px; right:-16px}
+  .switch span {font-size:12px}
+  .controls>* {font-size:13px}
+  .pane-title {font-size:15px}
+}
+
+@media(min-width:1151px) {
+  .hero p {max-width:31ch}
+  .hero>div {width:33%}
+  .hero h1 {font-size:clamp(46px,3.8vw,54px)}
+}
+
+@media(min-width:1450px) {
+  .hero>div {padding-left:18px}
+}
+
+@media (forced-colors:active) {
+  .switch input:checked {border:4px solid Highlight}
+  .trim {display:none}
+}

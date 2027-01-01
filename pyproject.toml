@@ -47,6 +47,7 @@ where = ["src"]
 persona_org = [
     "_py_guard/*.py",
     "replay.html",
+    "workshop/*",
     "skills/*",
     "skills/**/*",
     "starters/**/*",

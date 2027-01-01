@@ -3,66 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>persona-org · What reaches the next review?</title>
+<title>persona-org · What does Mira keep?</title>
 <style>
-:root {
-  color-scheme:dark;
-  --accent:#88edd2; --ink:#f5efff; --ink-muted:#beb8df; --paper:#100e27; --line:#48416c;
-  --orange:#ffa36a; --gold:#ffda78; --green:#8aefc4; --panel:#211c40; --well:#120f2c;
-}
-* {box-sizing:border-box}
-body {margin:0; color:var(--ink); background:var(--paper); font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; overflow-wrap:anywhere}
-.wrap {width:min(1120px,92%); margin:auto}
-header {background:#14102d; border-bottom:1px solid #332b53; color:var(--ink-muted)}
-nav {display:flex; align-items:center; min-height:64px; gap:clamp(18px,3.5vw,40px)}
-nav a {font-weight:650; color:inherit; text-decoration:none; padding:10px 0; position:relative}
-nav [aria-current] {color:var(--gold)}
-nav [aria-current]:after {content:""; position:absolute; left:0; bottom:2px; width:100%; height:3px; background:var(--gold)}
-.brand {display:flex; align-items:center; gap:10px; margin-right:auto; color:#ffedbb; font:bold 23px monospace; letter-spacing:-1px}
-a {color:var(--accent); text-underline-offset:.2em}
-a:hover {text-decoration:underline}
-:focus-visible {outline:3px solid var(--accent); outline-offset:4px}
-h1,h2,h3,p,pre {margin:0}
-h1,h2 {line-height:1.04; letter-spacing:-.045em; text-wrap:balance; color:#fff1cb}
-h1 {font-size:clamp(38px,4.15vw,60px); font-weight:800; text-shadow:0 3px #522b53}
-h2 {font-size:clamp(28px,3vw,43px)}
-h3 {font-size:20px; letter-spacing:-.03em}
-.hero {display:grid; grid-template-columns:1.15fr 1fr; align-items:center; gap:24px; padding:30px 0}
-.hero p {font-size:18px; max-width:58ch; color:#d2cdea; margin-top:14px; text-wrap:pretty}
-.eyebrow {color:var(--accent); font:bold 13px/1.4 ui-monospace,monospace; letter-spacing:.06em; text-transform:uppercase; margin-bottom:10px}
-.workshop {width:100%; height:auto; display:block}
-button,select {color:var(--ink); border:1px solid #766da2; background:#332b59; border-radius:5px; font:inherit; font-size:15px; font-weight:650; padding:9px 16px; min-height:44px; cursor:pointer; max-width:100%; box-shadow:inset 0 -3px #201939}
-button:hover:not(:disabled),select:hover {border-color:var(--accent); background:#433675}
-.primary,.primary:hover:not(:disabled) {background:var(--gold); color:var(--well); border-color:#ffedb8; box-shadow:inset 0 -3px #d98c44}
-.primary:hover:not(:disabled) {background:#ffea9d}
-button:disabled,select:disabled {cursor:default; opacity:.52}
-code,pre {font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
-pre {white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.6}
-footer {border-top:1px solid var(--line); padding:24px 0 48px}
-@media(max-width:760px){
-  .wrap {width:calc(100% - 32px)}
-  nav {min-height:54px; font-size:14px; gap:16px}
-  .brand {font-size:18px; gap:6px}
-  .brand svg {width:22px; height:24px}
-  .hero {display:grid; grid-template-columns:1.35fr 1fr; gap:8px; padding:20px 0 18px}
-  .hero>div {display:contents}
-  .hero .eyebrow,.hero p {grid-column:1/-1; margin:0}
-  .hero p {font-size:16px}
-  .hero h1 {font-size:clamp(26px,7.2vw,40px)}
-  .eyebrow {font-size:12px; margin-bottom:8px}
-  .workshop {grid-area:2/2}
-}
-@media(max-width:365px){
-  nav {gap:10px; font-size:13px}
-  .brand {font-size:16px}
-  .brand svg {width:18px}
-}
-.workshop {aspect-ratio:1.87; overflow:hidden; border-radius:6px; position:relative}
-.workshop img {width:228%; height:auto; position:absolute; left:-60.5%; bottom:0}
-.demo {border:1px solid #6b589c; border-radius:8px; background:var(--panel); overflow:hidden}
-.ticket {display:flex; gap:12px; align-items:center; justify-content:space-between; color:#ffe6a8; background:#3d3065; padding:12px 24px; font-weight:700}
-.ticket span {font:700 13px monospace; letter-spacing:.06em}
-.choices {display:grid; grid-template-columns:1fr 1.45fr; gap:30px; padding:22px 24px}
+.hero:before {background-image:var(--shade),url(figures/observatory.webp)}
+.ticket {display:flex}
 fieldset {border:none; min-width:0; padding:0; margin:0}
 legend,.target {padding:0; font-weight:700; font-size:15px}
 select {display:block; width:100%; margin-top:7px}
@@ -72,15 +16,12 @@ select {display:block; width:100%; margin-top:7px}
   background:#332b59; border:1px solid #766da2; border-radius:5px; cursor:pointer}
 .switch span {position:relative; pointer-events:none; display:grid; min-height:44px; align-items:center;
   text-align:center; font-weight:650; font-size:15px}
-.switch input:checked {background:var(--gold); border:2px solid #ffefbd; box-shadow:inset 0 -3px #d98c44}
-.switch input:checked + span {color:var(--well)}
+
 .switch input:hover {border-color:var(--accent)}
-@media(forced-colors:active){.switch input:checked {border:4px solid Highlight}}
-.result {position:relative; display:grid; grid-template-columns:1fr 1.45fr; gap:30px; align-items:center; border-top:1px solid var(--line); padding:24px}
-.route {width:100%; max-width:440px}
+
 output {display:block; background:var(--well); border-left:4px solid #ad91ea; border-radius:5px; padding:15px 20px; min-height:106px}
 output strong {font-size:20px; display:block; margin-bottom:3px}
-[data-included="true"] output {background:#133438; border-color:var(--green)}
+
 [data-included="true"] .track {stroke:var(--gold); stroke-dasharray:none}
 [data-included="true"] .mail {fill:var(--accent)}
 [data-included="true"] .delivery {transform:translate(328px,14px)}
@@ -113,9 +54,9 @@ pre {padding:20px; border-radius:6px; background:var(--panel); color:#fff}
 .links {display:flex; flex-wrap:wrap; gap:16px 25px; font-weight:650}
 .print {display:none}
 @media(max-width:760px) {
-  .choices,.result,.cards,.duo {grid-template-columns:1fr; gap:16px}
+  .cards,.duo {grid-template-columns:1fr; gap:16px}
   .choices,.result {padding:16px}
-  .ticket {padding:10px 16px; font-size:15px}
+
   .switch {gap:5px}
   .switch span {font-size:14px}
   .route {max-width:300px; justify-self:center}
@@ -127,7 +68,10 @@ pre {padding:20px; border-radius:6px; background:var(--panel); color:#fff}
   .hint {font-size:14px}
   pre {font-size:13px; padding:14px}
 }
-@media(max-width:350px){.ticket span {display:none}}
+
+</style>
+<link rel="stylesheet" href="../src/persona_org/workshop/scene.css">
+<style>
 @page {size:12in 6.75in; margin:0}
 @media print {
   * {print-color-adjust:exact; -webkit-print-color-adjust:exact}
@@ -140,9 +84,12 @@ pre {padding:20px; border-radius:6px; background:var(--panel); color:#fff}
   .chapter {display:flex; flex-direction:column; align-items:stretch; justify-content:center}
   .duo {gap:26px}
   .chapter:last-child {break-after:auto}
-  h1 {font-size:56px}
+  .hero {padding:0 40px}
+  .hero:before {inset:0; background-size:100% auto; background-position:center; mask-image:none}
+  .hero h1 {font-size:48px}
+  .hero p {font-size:19px; max-width:31ch}
   h2 {font-size:48px}
-  .hero p, h3 {font-size:26px}
+  h3 {font-size:26px}
   .eyebrow,.chart div {font-size:20px}
   pre {font-size:21px; margin:16px 0}
 }
@@ -163,33 +110,39 @@ pre {padding:20px; border-radius:6px; background:var(--panel); color:#fff}
 <main class="wrap">
   <section class="hero">
     <div>
-      <div class="eyebrow">persona-org &nbsp; / &nbsp; Interactive intro</div>
-      <h1>What reaches the next review?</h1>
-      <p>Mira reviewed the Atlas README and missed an install step. Should she get a reminder when she reviews Orbit?</p>
+      <div class="eyebrow">Lesson 01 &nbsp; / &nbsp; Interactive intro</div>
+      <h1>What does Mira keep?</h1>
+      <p>Mira missed an install step on Atlas. Should she get a reminder when she reviews Orbit?</p>
     </div>
-    <picture class="workshop"><img src="figures/team-workshop.png" alt="Two robots build a glowing star together." width="2172" height="724"></picture>
   </section>
 
   <form class="demo web" data-included="false">
-    <div class="ticket"><b>Try approving a lesson</b><span>LESSON 01</span></div>
-    <div class="choices">
-      <label class="target">Review
-        <select name="task">
-          <option>Orbit · README</option>
-          <option>Orbit · cache</option>
-          <option>Atlas · README</option>
-        </select>
-      </label>
-      <fieldset>
-        <legend>Lesson status</legend>
-        <div class="switch">
-          <label><input type="radio" name="status" value="pending" checked><span>Pending</span></label>
-          <label><input type="radio" name="status" value="approved"><span>Approved</span></label>
-          <label><input type="radio" name="status" value="withdrawn"><span>Withdrawn</span></label>
-        </div>
-      </fieldset>
+    <div class="trim" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="decide">
+      <div class="ticket"><b>Try approving a lesson</b></div>
+      <div class="choices">
+        <label class="target">Review
+          <select name="task">
+            <option>Orbit · README</option>
+            <option>Orbit · cache</option>
+            <option>Atlas · README</option>
+          </select>
+        </label>
+        <fieldset>
+          <legend>Lesson status</legend>
+          <div class="switch">
+            <label><input type="radio" name="status" value="pending" checked><span>Pending</span></label>
+            <label><input type="radio" name="status" value="approved"><span>Approved</span></label>
+            <label><input type="radio" name="status" value="withdrawn"><span>Withdrawn</span></label>
+          </div>
+        </fieldset>
+      </div>
     </div>
     <div class="result">
+      <div class="note">
+        <div class="byline"><span class="icon rev" aria-hidden="true"></span><span><small>BLIND REVIEWER</small>Mira’s next prompt</span></div>
+        <output aria-live="polite" aria-atomic="true"><strong>Orbit · README · Absent</strong>Waiting for approval. Try changing its status.</output>
+      </div>
       <svg class="route" viewBox="0 0 360 80" aria-hidden="true">
         <g shape-rendering="crispEdges">
           <path d="M37 28H176" stroke="#bc96fa" stroke-width="4"/>
@@ -212,7 +165,6 @@ pre {padding:20px; border-radius:6px; background:var(--panel); color:#fff}
           <text x="358" y="70" text-anchor="end">Mira’s prompt</text>
         </g>
       </svg>
-      <output aria-live="polite" aria-atomic="true"><strong>Orbit · README · Absent</strong>Waiting for approval. Try changing its status.</output>
     </div>
     <noscript>Enable JavaScript to try the controls. Only the approved Orbit README review includes the reminder.</noscript>
   </form>
@@ -233,9 +185,9 @@ Orbit     README   withdrawn    absent</pre>
     <div class="eyebrow">persona-org / Collaboration</div>
     <h2>Who gets to see what?</h2>
     <div class="cards">
-      <article><h3>01 &nbsp; Engineer</h3><p>Submits the patch. On Atlas, a command worked in CI because a dependency was already installed.</p></article>
-      <article><h3>02 &nbsp; Blind reviewer</h3><p>Mira checks the spec and diff without the engineer’s private reasoning. Later, the team records the missed step.</p></article>
-      <article><h3>03 &nbsp; You</h3><p>Approve the reminder for future README reviews. It stays out of unrelated tasks and Atlas’s own blind review.</p></article>
+      <article><h3><span class="icon eng" aria-hidden="true"></span>Engineer</h3><p>Submits the patch. On Atlas, a command worked in CI because a dependency was already installed.</p></article>
+      <article><h3><span class="icon rev" aria-hidden="true"></span>Blind reviewer</h3><p>Mira checks the spec and diff without the engineer’s private reasoning. Later, the team records the missed step.</p></article>
+      <article><h3><span class="icon keep" aria-hidden="true"></span>You</h3><p>Approve the reminder for future README reviews. It stays out of unrelated tasks and Atlas’s own blind review.</p></article>
     </div>
   </section>
   <section class="chapter">
