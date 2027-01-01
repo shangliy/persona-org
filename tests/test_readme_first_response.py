@@ -72,8 +72,13 @@ def test_readme_first_response(goal, tmp_path, monkeypatch, capsys):
     stages = {s["name"]: s for s in studio["stages"]}
     expected = {
         "DISCOVERY": {"pa_lead", "me", "arch_dev"},
-        "RESEARCH": {"research_scientist", "gtm_operator"},
-        "POSITIONING": {"brand_lead", "story_teller", "geo_semantic_eng"},
+        "RESEARCH": {"research_scientist", "gtm_operator", "fe_taste_director"},
+        "POSITIONING": {
+            "brand_lead",
+            "story_teller",
+            "geo_semantic_eng",
+            "fe_taste_director",
+        },
         "CONCEPTS": {"fe_taste_director", "fe_ui_engineer", "fe_motion_engineer"},
         "BLIND_COMPARISON": {"fe_taste_critic", "rev_reader"},
         "IMPLEMENT": {"eng_dev", "pa_dogfooder"},
@@ -89,6 +94,9 @@ def test_readme_first_response(goal, tmp_path, monkeypatch, capsys):
         assert set(line.split(" — ")[1].split(", ")) == owners
 
     assert "differentiator" in stages["DISCOVERY"]["task"]
+    assert "product and visual benchmarks" in stages["RESEARCH"]["task"]
+    assert "art direction" in stages["POSITIONING"]["task"]
+    assert "reject all" in stages["BLIND_COMPARISON"]["task"]
     assert "anonymously" in stages["BLIND_COMPARISON"]["task"]
     assert {
         f"{c}/{f}" for c in "ABC" for f in ("story.md", "demo.md", "desktop.png")

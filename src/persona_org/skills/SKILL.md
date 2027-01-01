@@ -33,14 +33,47 @@ For `@porg 优化这个repo的readme`, `$porg improve this repo's README` and eq
 **Stages**
 
 1. Discovery. Product lead, founder representative and architect independently inspect code, CLI behavior, tests, examples and release history. Write `discovery.md` with target user, painful job, first success, strongest demonstrable differentiator, alternatives, unsupported claims and exact source anchors. Treat founder intent as a hypothesis unless supplied. For persona-org, explicitly test reusable People, cross-project learning, staffing and independent verification as competing value propositions. Do not assume any wins.
-2. Research. Actually visit primary sources and product demos, record links and dates in `comparisons.md`. Compare positioning, visual identity, first action, proof and onboarding. For persona-org cover Claude Code, OpenCode, OpenClaw, Hermes Agent, CrewAI, AutoGen, LangGraph, Superpowers, BMAD, Mem0 and Letta where available. For other repositories choose relevant alternatives. Respect explicit offline instructions, disclose missing evidence and never invent findings.
-3. Strategy. Have independent contributors propose at least three product positions before sharing drafts. Compare with the existing README only now. Record tradeoffs and selected narrative in `positioning.md`. Include a first action, real demonstration, reasons to trust and a route to deeper docs. Use the project's language.
+2. Research. Start from the user's job and the hardest thing the product must show. Search for direct alternatives, adjacent products solving the same communication problem and outstanding visual examples outside the category. Follow user suggestions and look for stronger examples independently. Visit primary pages and demos. In `comparisons.md` log searches, dates, links, exclusions and why the chosen examples set the bar. The art director must inspect rendered work and save the chosen visual reference as `visual-reference.png` in the evidence directory only. Derive one observable test from each of two distinct sources before opening the existing README. Respect offline constraints, use verifiable saved sources where available and flag gaps if blocked.
+3. Strategy. Compare at least three independent product positions, then audit the existing README. In `positioning.md` record the selected story, tradeoffs, first action, real demonstration, proof and deeper docs. Use the project's language. Have the art director define how a product-specific motif, typography, color and spacing connect the opening, demonstration and diagrams. State what to omit and why. Borrow principles from references and create original work.
 4. Competition. Dispatch three fresh, isolated design workers. Give each a common evidence brief and distinct concept direction. Do not share others' drafts, ranking or preferences. Build A, B and C separately, each with a complete first screen, actual product demo or verified reproducible example, and main content outline. Save `story.md`, `demo.md` and rendered `desktop.png` inside each letter's folder. Differentiate the underlying promise, hierarchy and art direction. Color variants do not count.
-5. Blind comparison. Shuffle the designs, strip names and reasoning, give independent cold reviewers only the anonymized prompts with rendered evidence. Use the same weights for each. Save the scores, objections, mapping, winner and why it won in `comparison.md`. Select autonomously unless the user requested a decision.
+5. Blind comparison. Shuffle the designs and hide authors, rationale and preferences. Give cold reviewers rendered designs, the same rubric and both benchmark tests with source evidence. Compare each design with the references. In `comparison.md` save scores, objections, mapping and reasons. Choose the strongest design that passes both tests. If none qualifies or reviewers find a blocking weakness, use `reject_all`. Rework the designs within budget, refresh status and repeat blind comparison with the new digest. If blocked, report the unresolved gap. Never lower the bar to force a winner.
 6. Implement the winner in the target. Preserve unrelated edits and working links. Cite primary evidence, run commands, record a genuine product demo, verify GitHub markdown and render at 390px and 1440px in light and dark mode. Use the frontend craft gate when available. Label local previews honestly. Save `final/README.md`, `final/verification.md` and `final/{light,dark}-{390,1440}.png`.
-7. Independent acceptance. Dispatch separate cold visual, first-time reader, skeptical developer and technical evidence reviews. Store actual reports in `final/{visual,recall,skeptic,evidence}.md`. For first impressions show the opening alone before asking what the product does, what distinguishes it and what to try. A simulated review is never a measured five-second human test. Label human and simulated results separately. Do not send anything to external participants without authorization.
+7. Independent acceptance. Dispatch separate cold visual, first-time reader, skeptical developer and technical evidence reviews. Store actual reports in `final/{visual,recall,skeptic,evidence}.md`. For the 20 visual points assess distinctiveness, hierarchy, consistency across the whole page and readability against the reference. Treat regressions on either benchmark test as blockers. For first impressions show the opening alone before asking what the product does, what distinguishes it and what to try. A simulated review is never a measured five-second human test. Label human and simulated results separately. Do not send anything to external participants without authorization.
 8. In `final/scorecard.yaml` record `winner` (A/B/C), `review_digest` from the review action, `blocking_findings` (list), `recall_source` (human or simulated), `recall_pass` (boolean), and integer points under `scores` using these maxima: value 20, visual 20, demo 20, differentiation 15, comprehension 10, evidence 10, mobile 5. Base points on independent reports. Fix and re-review below 90/100, failed recall, unsupported claims or open blockers. If evidence is unavailable report incomplete verification. Never self-certify, invent agent runs, or treat file checks as proof of quality.
-9. Return the winning rationale, alternatives, previews, evidence, remaining limitations and verified outcomes. When recording a verified README correction, use `porg evolve outcome --result fail --summary "..." --tags topic:readme` in the project and leave it pending for review. Include README in future relevant task prompts. Do not publish, push or merge without authorization.
+9. Return the winning rationale, alternatives, previews, evidence, remaining limitations and verified outcomes. For a verified user correction identify what was missed, whether it concerned staffing, skill, workflow or evaluation, and how to test the next attempt. Record this with `porg evolve outcome --result fail --summary "..." --tags topic:readme` in the project and leave it pending for review. Include README in future relevant task prompts and check for recurrence before delivery. Do not publish, push or merge without authorization.
+
+**Evidence format**
+
+Start `comparisons.md` with YAML front matter like this. Replace all examples with actual observations. Put the full research notes after the closing delimiter.
+
+```yaml
+---
+search: "Which tools show an approval decision end to end?"
+product:
+  url: https://example.org/product
+  observation: "The demo names the reviewer who stopped a release."
+  criterion: "Can a reader identify who stopped the change and why?"
+visual:
+  url: https://example.org/design
+  observation: "A status symbol recurs in the illustration and the output."
+  criterion: "Can a reader trace the same decision across the page without relying on color?"
+---
+```
+
+Start `comparison.md` with the following fields. Copy `comparison_digest` from the current blind comparison action. Use the original concept letter after unblinding. Either failed check or `reject_all` returns the team to concepts even with a perfect score. The final scorecard must match the winner.
+
+```yaml
+---
+comparison_digest: "<from status --next --json>"
+winner: reject_all
+product:
+  passed: true
+  evidence: "B shows the reviewer and failing check in the first example."
+visual:
+  passed: false
+  evidence: "All three switch from symbols to color-only labels in the demo."
+---
+```
 
 ## v0.3 Eight-Verb CLI Surface (Legacy Aliases Supported)
 
