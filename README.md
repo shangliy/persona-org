@@ -17,15 +17,17 @@
   <a href="https://github.com/shangliy/persona-org/issues">💬&nbsp;Community</a>
 </p>
 
-Give **persona-org** a goal. The `porg` CLI assembles a team and routes work between roles. **Approve a lesson** from one README review and the same reviewer can use it on the next project.
+Give **persona-org** a goal. The `porg` CLI assembles a team and routes work between roles. In the [offline demo](examples/review_memory.py), Mira’s approved reminder about a missing install step follows her from Atlas to Orbit.
 
-### Example · It worked in CI
+**Orbit** · README `included` · Cache `absent`
+
+### Fixing the missing step
 
 ![A reviewer spots a missing install step. An architect asks for a clean test. An engineer hands back a patch and log.](docs/figures/handoff.svg)
 
 CI already had `orbit`. The engineer adds the install step to the README and tests a clean checkout. The [reviewer](src/persona_org/templates/software-dev/personas/blind_reviewer/PERSONA.md) sees the revised patch without the debate. **You decide whether to merge.**
 
-**Next project** · The approved install reminder appears in the next README review. A cache review skips it. [Run the five checks](#try-the-memory-demo) · [How teams evolve](#how-teams-evolve)
+[Run the five checks](#try-the-memory-demo) · [How teams evolve](#how-teams-evolve)
 
 ## Quickstart
 
