@@ -26,6 +26,8 @@ class SlotDefinition:
     format: str = "text"  # text | markdown | json | jsonl
     verifier: str | None = None
     builtin: str | None = None  # "decisions" | "portfolio"
+    blind_hidden: bool = False
+    accepts_handoff: tuple[str, ...] = ()
 
 
 DEFAULT_SLOT_DEFINITIONS: dict[str, SlotDefinition] = {
@@ -133,6 +135,12 @@ def parse_slot_definitions(public_slots: Any) -> dict[str, SlotDefinition]:
                 defs[name] = SlotDefinition(name=name, scope="work", path=cfg)
             elif isinstance(cfg, dict):
                 fb = cfg.get("fallback_paths") or (base.fallback_paths if base else ())
+                raw_ah = cfg.get("accepts_handoff") or ()
+                if isinstance(raw_ah, (str, bytes)) or not isinstance(raw_ah, (list, tuple)):
+                    raise ValueError(f"Slot {name!r} accepts_handoff must be a list of project IDs, got {raw_ah!r}")
+                raw_bh = cfg.get("blind_hidden", False)
+                if type(raw_bh) is not bool:
+                    raise ValueError(f"Slot {name!r} blind_hidden must be a bool, got {raw_bh!r}")
                 defs[name] = SlotDefinition(
                     name=name,
                     scope=str(cfg.get("scope") or (base.scope if base else "work")),
@@ -142,6 +150,8 @@ def parse_slot_definitions(public_slots: Any) -> dict[str, SlotDefinition]:
                     format=str(cfg.get("format") or (base.format if base else "text")),
                     verifier=cfg.get("verifier") or (base.verifier if base else None),
                     builtin=cfg.get("builtin") or (base.builtin if base else None),
+                    blind_hidden=raw_bh,
+                    accepts_handoff=tuple(str(x).strip() for x in raw_ah if str(x).strip()),
                 )
             else:
                 raise ValueError(f"Invalid slot config for {name!r}: {cfg!r}")

@@ -39,6 +39,7 @@ from .erc import (
 )
 from .gate import verify_execution_proven_findings
 from .growth import GrowthDaemon, GrowthDirector, install_evolution_hooks, record_outcome
+from .handoff import DEFAULT_MAX_HANDOFF_BYTES, dispatch_cross_team_handoff
 from .mcp_server import PersonaMCPServer
 from .mission import MissionRunner, prepare_mission, serve_mission_studio
 from .org_dsl import compile_org_source, decompile_project_to_org_py
@@ -59,6 +60,8 @@ from .scheduler import TaskScheduler
 from .schema_doc import SCHEMA_TARGETS, render_schema_doc
 from .skills_engine import default_org_skills_dir, discover_skills
 from .spec import MAX_PERSONA_BODY_BYTES, validate_organization
+from .team_builder import build_team, plan_team_blueprint
+from .team_chat import run_chat_repl, send_team_message
 from .templates import describe_templates, list_templates, scaffold_project, scaffold_workspace
 from .triggers import (
     SUPPORTED_HOSTS,
@@ -134,9 +137,11 @@ def _run_web_board_server(
     host: str,
     port: int,
     allow_non_local: bool,
+    enable_chat: bool = False,
 ) -> int:
     srv = serve_board_web(
         sched,
+        enable_chat=enable_chat,
         host=host,
         port=port,
         allow_non_local=allow_non_local,
@@ -199,7 +204,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="action",
         required=True,
         title="commands",
-        metavar="{up,new,run,status,people,evolve,schema,mcp}",
+        metavar="{up,new,run,chat,handoff,status,people,evolve,schema,mcp}",
     )
 
     # =========================================================================
@@ -244,6 +249,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_new.add_argument("goal", nargs="?", default=None, help="Plain-language project idea or goal")
     p_new.add_argument("--from", dest="from_org", type=Path, default=None, help="Compile an existing org.py OrgDSL file")
     p_new.add_argument("--synth", action="store_true", help="Synthesize a minimal org.py (with native Gate) instead of legacy template")
+    p_new.add_argument("--build-team", dest="build_team_mode", action="store_true", help="Auto-plan roles & skill gaps, search external skills + mine local memory, forge skills/People, and compile org.py")
+    p_new.add_argument("--search-web", action="store_true", help="Query live external skill registries (skills.sh) during --build-team")
+    p_new.add_argument("--install-external", action="store_true", help="Clone, security-audit, and install missing external skills during --build-team")
+    p_new.add_argument("--mine-memory", dest="memory_roots", action="append", type=Path, default=[], help="Only these local memory/report/KB paths to mine during --build-team (repeatable)")
+    p_new.add_argument("--no-storyteller", action="store_true", help="Omit the clarity storyteller role from --build-team")
+    p_new.add_argument("--parallel", action="store_true", help="Include a parallel cross-family peer builder during --build-team")
     p_new.add_argument("--decompile", action="store_true", help="Decompile current workspace into a clean org.py")
     p_new.add_argument("--out", type=Path, default=None, help="Output path for --synth / --decompile")
     p_new.add_argument("--dir", "--dest", dest="dest", type=Path, default=None, help="Target project directory")
@@ -290,6 +301,21 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Auto-approve safe Person memory card proposals after --loop reflection (Skill/org upgrades remain HITL)",
     )
+
+    # 2b. `porg chat`: Direct interactive Human-to-Team conversation (terminal REPL or --web Meeting Room)
+    p_chat = sub.add_parser(
+        "chat",
+        help="Talk directly to your Team (`@architect`, `@engineer`, `@blind_reviewer`, `@storyteller`, `@all`, `/gate`)",
+    )
+    p_chat.add_argument("--work-dir", type=Path, default=None)
+    p_chat.add_argument("--to", dest="chat_to", default=None, help="Initial teammate role or person_id (e.g. architect, storyteller, all)")
+    p_chat.add_argument("--provider", default="auto", choices=("auto", "claude", "codex"), help="Local CLI provider for direct replies")
+    p_chat.add_argument("--model", default=None, help="Optional model override")
+    p_chat.add_argument("--once", default=None, help="Send a single message non-interactively and print reply")
+    p_chat.add_argument("--web", action="store_true", help="Open localhost Looseleaf Team Meeting Room + Kanban web UI")
+    p_chat.add_argument("--host", default="127.0.0.1")
+    p_chat.add_argument("--port", type=int, default=8765)
+
 
     # 3. `porg status`: Unified board / next / inbox / approve / doctor
     p_stat = sub.add_parser(
@@ -447,7 +473,24 @@ def build_parser() -> argparse.ArgumentParser:
     ppl_init.add_argument("--skills-dir", type=Path, default=None)
     ppl_init.add_argument("--force", action="store_true", help="Overwrite existing People with the same person_id")
 
-    # 5. `porg evolve`: Trace-driven diagnosis, AST org.py mutation, prose audit, blinded ablation & GrowthDirector
+    ppl_bt = ppl_sub.add_parser(
+        "build-team",
+        help="Plan roles & skills for a goal, search web + mine previous memory to build missing skills, and forge the team",
+    )
+    ppl_bt.add_argument("goal", help="Plain-language project goal or problem statement")
+    ppl_bt.add_argument("--dest", "--dir", dest="dest", type=Path, default=None, help="Optional target directory to compile org.py + TEAM_BLUEPRINT.json")
+    ppl_bt.add_argument("--domain", default=None)
+    ppl_bt.add_argument("--budget", type=float, default=25.0)
+    ppl_bt.add_argument("--search-web", action="store_true", help="Search live skills.sh registry for missing skills")
+    ppl_bt.add_argument("--install-external", action="store_true", help="Clone, supply-chain audit, and install missing external skills")
+    ppl_bt.add_argument("--mine-memory", dest="memory_roots", action="append", type=Path, default=[], help="Only these local memory/KB/project paths to mine")
+    ppl_bt.add_argument("--no-storyteller", action="store_true")
+    ppl_bt.add_argument("--parallel", action="store_true")
+    ppl_bt.add_argument("--plan-only", action="store_true", help="Only inspect the role/skill blueprint without creating People or files")
+    ppl_bt.add_argument("--scope", choices=("global", "local"), default="global")
+    ppl_bt.add_argument("--force", action="store_true")
+
+    # 5. `porg evolve`: Trace-driven diagnosis, AST org.py mutation & Pareto OrgArchive
     p_evo = sub.add_parser(
         "evolve",
         help="Trace diagnosis (`diagnose`), AST `org.py` mutation (`mutate`), prose audit (`audit-prose`), blinded ablation (`ablate`), `GrowthDirector` (`outcome`/`reflect`/`growth`/`watch`/`install-hooks`), & `receipt`",
@@ -756,6 +799,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_gp = sub.add_parser("goal-prompt")
     p_gp.add_argument("--work-dir", type=Path, default=None)
+
+    p_hnd = sub.add_parser("handoff", help="Deliver a ticket to a declared cross-team inbox")
+    p_hnd.add_argument("--to", dest="target_workspace", type=Path, required=True)
+    p_hnd.add_argument("--slot", required=True)
+    p_hnd.add_argument("--message", default=None)
+    p_hnd.add_argument("--file", dest="body_file", type=Path, default=None)
+    p_hnd.add_argument("--ticket-id", default=None)
+    p_hnd.add_argument("--evidence", action="append", default=[])
+    p_hnd.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_HANDOFF_BYTES)
+    p_hnd.add_argument("--target-team", default=None)
 
     p_dae = sub.add_parser("daemon")
     p_dae.add_argument("--work-dir", type=Path, default=None)
@@ -1269,6 +1322,29 @@ def main(argv: list[str] | None = None) -> int:
                 return _emit(res, pretty_kind="compile", as_json=args.as_json)
             if not args.goal:
                 raise ValueError("`porg new` requires a goal string, `--from org.py`, or `--decompile`")
+            if getattr(args, "build_team_mode", False):
+                ws_bt, _ = resolve_workspace_and_workdir(args.workspace, None)
+                has_ws = (ws_bt / "PROJECT.yaml").is_file() or (ws_bt / "teams").is_dir() or (ws_bt / "skills").is_dir()
+                res = build_team(
+                    args.goal,
+                    dest=args.dest,
+                    domain=args.domain,
+                    include_storyteller=not getattr(args, "no_storyteller", False),
+                    parallel_builders=bool(getattr(args, "parallel", False)),
+                    search_web=bool(getattr(args, "search_web", False)),
+                    install_external=bool(getattr(args, "install_external", False)),
+                    mine_memory=bool(args.memory_roots),
+                    memory_roots=getattr(args, "memory_roots", None) or (),
+                    workspace_root=(ws_bt if has_ws else Path.cwd()),
+                    budget_usd=args.budget,
+                    people_scope=args.people_scope,
+                    force=args.force,
+                )
+                if args.out:
+                    args.out.parent.mkdir(parents=True, exist_ok=True)
+                    args.out.write_text(res["blueprint"]["org_py"], encoding="utf-8")
+                    res["written_to"] = str(args.out.resolve())
+                return _emit(res)
             if getattr(args, "synth", False):
                 ws_syn, _ = resolve_workspace_and_workdir(args.workspace, None)
                 has_ws = (ws_syn / "PROJECT.yaml").is_file() or (ws_syn / "teams").is_dir() or (ws_syn / "skills").is_dir()
@@ -1591,6 +1667,37 @@ def main(argv: list[str] | None = None) -> int:
                     }
                 items = [uniq_sk[k] for k in sorted(uniq_sk.keys())]
                 return _emit({"skills": items, "count": len(items)}, pretty_kind="skills-list", as_json=args.as_json)
+            if args.ppl_action == "build-team":
+                ws_ref = ws_ppl if has_ppl_ws else Path.cwd()
+                if args.plan_only:
+                    bp = plan_team_blueprint(
+                        args.goal,
+                        domain=args.domain,
+                        include_storyteller=not args.no_storyteller,
+                        parallel_builders=args.parallel,
+                        workspace_root=ws_ref,
+                        memory_roots=args.memory_roots or (),
+                        search_web=args.search_web,
+                        mine_memory=bool(args.memory_roots),
+                        budget_usd=args.budget,
+                    )
+                    return _emit(bp.to_dict())
+                res = build_team(
+                    args.goal,
+                    dest=args.dest,
+                    domain=args.domain,
+                    include_storyteller=not args.no_storyteller,
+                    parallel_builders=args.parallel,
+                    search_web=args.search_web,
+                    install_external=args.install_external,
+                    mine_memory=bool(args.memory_roots),
+                    memory_roots=args.memory_roots or (),
+                    workspace_root=ws_ref,
+                    budget_usd=args.budget,
+                    people_scope=args.scope,
+                    force=args.force,
+                )
+                return _emit(res)
             reg_ppl = PeopleRegistry(ws_ppl if has_ppl_ws else None)
             if args.ppl_action == "create":
                 if args.scope == "local":
@@ -1898,6 +2005,32 @@ def main(argv: list[str] | None = None) -> int:
             res = build_goal_prompt(ws, resolved_wd, team=args.team)
             return _emit(res, pretty_kind="goal-prompt", as_json=args.as_json)
 
+        if args.action == "handoff":
+            if bool(args.message) == bool(args.body_file):
+                raise ValueError("`porg handoff` requires exactly one of `--message` or `--file`")
+            if args.body_file is not None:
+                if args.body_file.is_symlink() or not args.body_file.is_file():
+                    raise ValueError(f"Handoff --file must be a regular file (not symlink): {args.body_file}")
+                if args.body_file.stat().st_size > args.max_bytes:
+                    raise ValueError(
+                        f"Handoff --file size ({args.body_file.stat().st_size} bytes) exceeds --max-bytes ({args.max_bytes})"
+                    )
+                body_text = args.body_file.read_text(encoding="utf-8")
+            else:
+                body_text = str(args.message)
+            res = dispatch_cross_team_handoff(
+                ws,
+                args.target_workspace,
+                slot=args.slot,
+                body=body_text,
+                ticket_id=args.ticket_id,
+                evidence_refs=args.evidence or (),
+                max_bytes=args.max_bytes,
+                source_team=args.team,
+                target_team=args.target_team,
+            )
+            return _emit(res)
+
         if args.action == "status" and getattr(args, "show_doctor", False):
             res = run_doctor(args.workspace, providers_config=args.providers_config)
             return _emit(res, pretty_kind="doctor", as_json=args.as_json)
@@ -2174,6 +2307,36 @@ def main(argv: list[str] | None = None) -> int:
                     domain=args.domain,
                     context_tags=tags,
                 )
+            )
+
+        if args.action == "chat":
+            if args.web:
+                return _run_web_board_server(
+                    sched,
+                    host=args.host,
+                    port=args.port,
+                    allow_non_local=False,
+                    enable_chat=True,
+                )
+            if args.once is not None:
+                res = send_team_message(
+                    sched,
+                    args.once,
+                    target=args.chat_to,
+                    provider=args.provider,
+                    model=args.model,
+                )
+                if args.as_json:
+                    return _emit(res)
+                for rep in res["replies"]:
+                    print(f"=== {rep.get('display_name')} (@{rep.get('role')}) ===")
+                    print(rep.get("text") or "")
+                return 0
+            return run_chat_repl(
+                sched,
+                initial_role=args.chat_to,
+                provider=args.provider,
+                model=args.model,
             )
 
         if args.action == "loop":

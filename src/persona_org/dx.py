@@ -926,9 +926,14 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
                 lines.append(f"Project:    ERROR: {pj['error']}")
             else:
                 b = pj["budget"]
+                b_str = (
+                    f"${b['spent_usd']:.4f}/unlimited {b['currency']}"
+                    if b.get("max_total_usd") is None
+                    else f"${b['remaining_usd']:.2f}/${b['max_total_usd']:.2f} {b['currency']}"
+                )
                 lines.append(
                     f"Project:    {pj['project_id']} | goal={pj['goal_status']} | "
-                    f"budget=${b['remaining_usd']:.2f}/${b['max_total_usd']:.2f} {b['currency']} "
+                    f"budget={b_str} "
                     f"(iter {b['iterations']}/{b['max_iterations']})"
                 )
         lines.append(f"Cloud APIs: {', '.join(payload['ready_api_providers']) or '(none configured)'}")

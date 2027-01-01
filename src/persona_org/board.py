@@ -202,7 +202,11 @@ def render_board_markdown(data: dict[str, Any]) -> str:
         lines.append("- _(No acceptance criteria defined yet.)_")
 
     lines.extend(["", "## 2. Budget & Resource Meter", ""])
-    if b.get("max_total_usd", 0) > 0:
+    if b.get("max_total_usd") is None:
+        lines.append(
+            f"- **Spend:** `${b['spent_usd']:.4f}` / unlimited {b['currency']}"
+        )
+    elif b.get("max_total_usd", 0) > 0 or p.get("has_project"):
         lines.append(
             f"- **Spend:** `${b['spent_usd']:.4f}` / `${b['max_total_usd']:.2f}` {b['currency']} `{_bar(b['spent_usd'], b['max_total_usd'])}`"
         )
@@ -270,13 +274,18 @@ def render_board_terminal(data: dict[str, Any]) -> str:
     b = data["budget"]
     inb = data["inbox"]
     sep = "=" * 72
+    budget_str = (
+        f"${b['spent_usd']:.4f}/unlimited {b['currency']}"
+        if b.get("max_total_usd") is None
+        else f"${b['spent_usd']:.4f}/${b['max_total_usd']:.2f} {b['currency']} {_bar(b['spent_usd'], b['max_total_usd'], 12)}"
+    )
     lines = [
         sep,
         f"PERSONA-ORG LIVE BOARD  |  {p['name']}",
         f"Team: {data['team']}  |  State: {data['state_status']}  |  Goal: {p['goal_status']}",
         sep,
         f"Goal:   {p['goal_statement'][:180]}",
-        f"Budget: ${b['spent_usd']:.4f}/${b['max_total_usd']:.2f} {b['currency']} {_bar(b['spent_usd'], b['max_total_usd'], 12)}"
+        f"Budget: {budget_str}"
         f"  |  Tokens: {b['spent_tokens']:,}  |  Iter: {b['iterations']}/{b.get('max_iterations') or '-'}",
         "-" * 72,
         "AGENTS:",
@@ -313,7 +322,7 @@ def render_board_terminal(data: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def render_board_html(initial_data: dict[str, Any], *, csrf_token: str = "") -> str:
+def render_board_html(initial_data: dict[str, Any], *, csrf_token: str = "", enable_chat: bool = False) -> str:
     """Render a tactile Looseleaf Paper-and-Ink live Kanban web dashboard (zero third-party runtime deps)."""
     title = html.escape(str(initial_data["project"]["name"]))
     boot_json = json.dumps(initial_data, ensure_ascii=False).replace("</", "<\\/")
@@ -586,6 +595,138 @@ def render_board_html(initial_data: dict[str, Any], *, csrf_token: str = "") -> 
       font-family: var(--mono);
       font-size: 0.8rem;
     }}
+    .chat-sheet {{
+      background: var(--paper-hi);
+      border: 1.6px solid var(--ink);
+      border-top: 4px solid var(--terracotta);
+      box-shadow: var(--shadow);
+      padding: 16px;
+      margin-bottom: 18px;
+      min-width: 0;
+    }}
+    .chat-header {{
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1.2px dashed rgba(30, 36, 33, 0.35);
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+    }}
+    .chat-header h2 {{
+      margin: 0;
+      font-size: 0.98rem;
+      border: none;
+      padding: 0;
+    }}
+    .chip-bar {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }}
+    .chip {{
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 5px 9px;
+      border: 1.4px solid var(--ink);
+      background: var(--paper);
+      color: var(--ink);
+      cursor: pointer;
+    }}
+    .chip.active {{
+      background: var(--terracotta);
+      color: #fff;
+      box-shadow: 2px 2px 0 var(--ink);
+    }}
+    .chip.blind-chip {{
+      border-color: var(--blue);
+      color: var(--blue);
+    }}
+    .chip.blind-chip.active {{
+      background: var(--blue);
+      color: #fff;
+    }}
+    .chat-log {{
+      max-height: 360px;
+      overflow-y: auto;
+      background: var(--paper);
+      border: 1.4px solid var(--ink);
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      min-width: 0;
+    }}
+    .msg {{
+      padding: 9px 11px;
+      margin-bottom: 9px;
+      border: 1.2px solid rgba(30, 36, 33, 0.35);
+      background: var(--paper-hi);
+      min-width: 0;
+    }}
+    .msg.user {{
+      background: var(--forest-wash);
+      border-color: var(--forest);
+    }}
+    .msg.gate {{
+      background: var(--chalk);
+      color: #F6F1E6;
+      border-color: var(--ink);
+    }}
+    .msg-head {{
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 0.73rem;
+      margin-bottom: 4px;
+    }}
+    .msg-body {{
+      font-size: 0.88rem;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }}
+    .msg.gate .msg-body {{
+      font-family: var(--mono);
+      font-size: 0.78rem;
+    }}
+    .chat-composer {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: stretch;
+    }}
+    .chat-input {{
+      flex: 1 1 260px;
+      min-width: 0;
+      min-height: 44px;
+      max-height: 140px;
+      padding: 9px 11px;
+      font-family: var(--sans);
+      font-size: 0.9rem;
+      color: var(--ink);
+      background: var(--paper);
+      border: 1.6px solid var(--ink);
+      resize: vertical;
+    }}
+    .chat-select {{
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      padding: 6px 8px;
+      border: 1.4px solid var(--ink);
+      background: var(--paper);
+      color: var(--ink);
+    }}
+    .chat-tools {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }}
     @media (max-width: 960px) {{
       .grid-top {{ grid-template-columns: 1fr; }}
       .kanban {{ grid-template-columns: 1fr; }}
@@ -608,6 +749,29 @@ def render_board_html(initial_data: dict[str, Any], *, csrf_token: str = "") -> 
     </header>
 
     <div id="status-banner" class="status-banner" role="alert"></div>
+
+    <section style="display:{'block' if enable_chat else 'none'}" class="chat-sheet" aria-label="Direct Team Meeting Room">
+      <div class="chat-header">
+        <h2>Team chat</h2>
+        <span class="meta">Sends context to your selected CLI. Provider charges may apply.</span>
+        <div class="chat-tools">
+          <label class="meta" for="chat-provider">Provider:</label>
+          <select id="chat-provider" class="chat-select">
+            <option value="auto">auto (claude/codex)</option>
+            <option value="claude">claude</option>
+            <option value="codex">codex (openai)</option>
+          </select>
+        </div>
+      </div>
+      <div id="chat-chips" class="chip-bar"></div>
+      <div id="chat-log" class="chat-log">
+        <div class="empty">Select a teammate chip above (or type @role / @all) to talk directly to your Team.</div>
+      </div>
+      <div class="chat-composer">
+        <textarea id="chat-input" class="chat-input" rows="2" placeholder="Message your teammate directly (Enter to send, Shift+Enter for newline; prefix @role or @all)..."></textarea>
+        <button class="btn primary" id="btn-send-chat" type="button">Send</button>
+      </div>
+    </section>
 
     <section class="grid-top">
       <article class="sheet">
@@ -693,14 +857,19 @@ def render_board_html(initial_data: dict[str, Any], *, csrf_token: str = "") -> 
         : `<li class="empty">No acceptance criteria defined yet.</li>`;
 
       document.getElementById("iter-pill").textContent = `iter ${{b.iterations || 0}}/${{b.max_iterations || "-"}}`;
-      document.getElementById("usd-text").textContent = `$${{Number(b.spent_usd || 0).toFixed(4)}} / $${{Number(b.max_total_usd || 0).toFixed(2)}} ${{b.currency || "USD"}}`;
-      document.getElementById("usd-bar").style.width = pct(b.spent_usd, b.max_total_usd) + "%";
+      const isUnlimitedUsd = (b.max_total_usd === null);
+      document.getElementById("usd-text").textContent = isUnlimitedUsd
+        ? `$${{Number(b.spent_usd || 0).toFixed(4)}} / unlimited ${{b.currency || "USD"}}`
+        : `$${{Number(b.spent_usd || 0).toFixed(4)}} / $${{Number(b.max_total_usd || 0).toFixed(2)}} ${{b.currency || "USD"}}`;
+      document.getElementById("usd-bar").style.width = isUnlimitedUsd ? "0%" : (pct(b.spent_usd, b.max_total_usd) + "%");
       document.getElementById("tok-text").textContent = `${{Number(b.spent_tokens || 0).toLocaleString()}} / ${{Number(b.max_total_tokens || 0).toLocaleString()}}`;
       document.getElementById("tok-bar").style.width = pct(b.spent_tokens, b.max_total_tokens) + "%";
       const isRsi = (p.domain === "rsi-benchmark") || ((d.archive_runs || []).length > 0);
       document.getElementById("budget-extra").textContent = isRsi
         ? `Inference: $${{Number(b.inference_usd || 0).toFixed(4)}} (${{Number(b.inference_tokens || 0).toLocaleString()}} tok) | RSI Search: $${{Number(b.rsi_search_usd || 0).toFixed(4)}} (${{Number(b.rsi_search_tokens || 0).toLocaleString()}} tok)`
-        : `Remaining: $${{Number(b.remaining_usd ?? 0).toFixed(4)}} ${{b.currency || "USD"}} | Cached tokens: ${{Number(b.cached_tokens || 0).toLocaleString()}}`;
+        : (isUnlimitedUsd
+          ? `Remaining: unlimited ${{b.currency || "USD"}} | Cached tokens: ${{Number(b.cached_tokens || 0).toLocaleString()}}`
+          : `Remaining: $${{Number(b.remaining_usd ?? 0).toFixed(4)}} ${{b.currency || "USD"}} | Cached tokens: ${{Number(b.cached_tokens || 0).toLocaleString()}}`);
       if ((d.warnings || []).length) {{
         showBanner("Warnings: " + d.warnings.join(" | "));
       }}
@@ -808,7 +977,114 @@ last_verdict=${{esc(r.last_verdict || "none")}}</div>
       }}
     }}
 
-    document.getElementById("btn-refresh").addEventListener("click", refreshBoard);
+    let ACTIVE_TARGET = "auto";
+    let CHAT_BUSY = false;
+
+    function renderChatChips(targets) {{
+      const el = document.getElementById("chat-chips");
+      if (!targets || !targets.length) {{
+        el.innerHTML = "";
+        return;
+      }}
+      if (ACTIVE_TARGET === "auto") {{
+        const pref = targets.find(t => t.role === "storyteller") || targets.find(t => t.role === "architect") || targets[0];
+        if (pref) ACTIVE_TARGET = pref.role;
+      }}
+      const items = targets.map(t => {{
+        const cls = "chip" + (t.blind ? " blind-chip" : "") + (ACTIVE_TARGET === t.role ? " active" : "");
+        const tag = t.blind ? " [BLIND]" : "";
+        return `<button type="button" class="${{cls}}" data-target="${{esc(t.role)}}">@${{esc(t.role)}} · ${{esc(t.person_id)}}${{tag}}</button>`;
+      }});
+      items.push(`<button type="button" class="chip${{ACTIVE_TARGET === "all" ? " active" : ""}}" data-target="all">@all (roundtable)</button>`);
+      el.innerHTML = items.join("");
+      el.querySelectorAll("button[data-target]").forEach(btn => {{
+        btn.addEventListener("click", () => {{
+          ACTIVE_TARGET = btn.getAttribute("data-target") || "auto";
+          renderChatChips(targets);
+          document.getElementById("chat-input").focus();
+        }});
+      }});
+    }}
+
+    function renderChatHistory(history) {{
+      const el = document.getElementById("chat-log");
+      if (!history || !history.length) {{
+        el.innerHTML = `<div class="empty">No messages yet. Pick a teammate above (e.g. @architect, @storyteller, @all) and talk directly to your Team.</div>`;
+        return;
+      }}
+      const atBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 80;
+      el.innerHTML = history.map(m => {{
+        const k = m.kind || "agent";
+        const who = m.display_name || m.sender || "agent";
+        const sub = k === "user"
+          ? `to ${{esc(m.target || "")}}`
+          : (k === "gate"
+            ? `${{esc(m.verdict || "")}}`
+            : `@${{esc(m.role || "")}}${{m.blind ? " [BLIND]" : ""}} · ${{esc(m.provider || "")}} · ${{esc(m.elapsed_s ?? 0)}}s · $${{Number(m.cost_usd || 0).toFixed(4)}}`);
+        const ts = String(m.timestamp || "").slice(11, 19);
+        return `<div class="msg ${{esc(k)}}"><div class="msg-head"><strong>${{esc(who)}}</strong><span>${{sub}} ${{ts ? "· " + esc(ts) + "Z" : ""}}</span></div><div class="msg-body">${{esc(m.text || "")}}</div></div>`;
+      }}).join("");
+      if (atBottom) el.scrollTop = el.scrollHeight;
+    }}
+
+    async function refreshChat() {{
+      if (!{json.dumps(enable_chat)}) return;
+      try {{
+        const res = await fetch("/api/chat", {{ cache: "no-store" }});
+        if (!res.ok) return;
+        const data = await res.json();
+        renderChatChips(data.targets || []);
+        renderChatHistory(data.history || []);
+      }} catch (_e) {{}}
+    }}
+
+    async function sendChat(overrideMsg) {{
+      if (CHAT_BUSY) return;
+      const inputEl = document.getElementById("chat-input");
+      const msg = (overrideMsg !== undefined ? overrideMsg : inputEl.value).trim();
+      if (!msg) return;
+      CHAT_BUSY = true;
+      const sendBtn = document.getElementById("btn-send-chat");
+      sendBtn.disabled = true;
+      sendBtn.textContent = "Thinking...";
+      if (overrideMsg === undefined) inputEl.value = "";
+      try {{
+        const res = await fetch("/api/chat", {{
+          method: "POST",
+          headers: {{
+            "Content-Type": "application/json",
+            "X-Persona-Org-CSRF": CSRF_TOKEN,
+          }},
+          body: JSON.stringify({{
+            message: msg,
+            target: ACTIVE_TARGET,
+            provider: document.getElementById("chat-provider").value,
+          }}),
+        }});
+        const payload = await res.json();
+        if (!res.ok) {{
+          throw new Error(payload.error || ("HTTP " + res.status));
+        }}
+        showBanner("");
+        await refreshChat();
+        await refreshBoard();
+      }} catch (e) {{
+        showBanner("Chat error: " + (e && e.message ? e.message : String(e)));
+      }} finally {{
+        CHAT_BUSY = false;
+        sendBtn.disabled = false;
+        sendBtn.textContent = "Send";
+      }}
+    }}
+
+    document.getElementById("btn-send-chat").addEventListener("click", () => sendChat());
+    document.getElementById("chat-input").addEventListener("keydown", (ev) => {{
+      if (ev.key === "Enter" && !ev.shiftKey) {{
+        ev.preventDefault();
+        sendChat();
+      }}
+    }});
+    document.getElementById("btn-refresh").addEventListener("click", () => {{ refreshBoard(); refreshChat(); }});
     document.getElementById("btn-approve-all").addEventListener("click", async () => {{
       try {{
         const res = await fetch("/api/approve", {{
@@ -831,7 +1107,8 @@ last_verdict=${{esc(r.last_verdict || "none")}}</div>
     }});
 
     render(INITIAL_DATA);
-    setInterval(refreshBoard, 2500);
+    refreshChat();
+    setInterval(() => {{ refreshBoard(); if (!CHAT_BUSY) refreshChat(); }}, 2500);
   </script>
 </body>
 </html>
@@ -848,12 +1125,15 @@ def serve_board_web(
     host: str = "127.0.0.1",
     port: int = 8765,
     allow_non_local: bool = False,
+    chat_backend: Any | None = None,
+    enable_chat: bool = False,
 ) -> ThreadingHTTPServer:
     """Create a CSRF-protected localhost live Kanban HTTP server for `porg board --web`."""
     if host not in _LOOPBACK_HOSTS and not allow_non_local:
         raise ValueError(
             f"Refusing to bind Web Kanban to non-loopback host {host!r} without allow_non_local=True"
         )
+    enable_chat = (enable_chat or chat_backend is not None) and host in _LOOPBACK_HOSTS
     csrf_token = secrets.token_urlsafe(24)
     write_lock = threading.Lock()
 
@@ -867,7 +1147,11 @@ def serve_board_web(
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                # The client closed the tab while the response was in flight.
+                return
 
         def _check_origin_and_csrf(self) -> str | None:
             token = (self.headers.get("X-Persona-Org-CSRF") or "").strip()
@@ -889,18 +1173,65 @@ def serve_board_web(
             return None
 
         def do_GET(self) -> None:
+            if enable_chat and urlparse("//" + self.headers.get("Host", "")).hostname not in _LOOPBACK_HOSTS:
+                self.send_error(403)
+                return
             if self.path in ("/", "/index.html"):
                 data = collect_board_data(sched)
-                html_doc = render_board_html(data, csrf_token=csrf_token).encode("utf-8")
+                html_doc = render_board_html(data, csrf_token=csrf_token, enable_chat=enable_chat).encode("utf-8")
                 self._send(200, html_doc, "text/html; charset=utf-8")
                 return
             if self.path == "/api/board":
                 data = collect_board_data(sched)
                 self._send(200, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json")
                 return
+            if enable_chat and self.path == "/api/chat":
+                from .team_chat import list_chat_targets, read_chat_history
+                payload = {
+                    "targets": list_chat_targets(sched),
+                    "gates": sorted((getattr(sched.team, "gates", None) or {}).keys()),
+                    "history": read_chat_history(sched, limit=60),
+                }
+                self._send(200, json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json")
+                return
             self._send(404, b'{"error":"not found"}', "application/json")
 
         def do_POST(self) -> None:
+            if enable_chat and self.path == "/api/chat":
+                auth_err = self._check_origin_and_csrf()
+                if auth_err:
+                    self._send(403, json.dumps({"error": auth_err}).encode("utf-8"), "application/json")
+                    return
+                try:
+                    raw_len = self.headers.get("Content-Length")
+                    length = int(raw_len) if raw_len is not None else 0
+                    if length <= 0 or length > _MAX_POST_BODY_BYTES:
+                        raise ValueError(f"POST /api/chat requires JSON payload (1..{_MAX_POST_BODY_BYTES} bytes)")
+                    body = json.loads(self.rfile.read(length).decode("utf-8"))
+                    if not isinstance(body, dict):
+                        raise ValueError("JSON body must be an object")
+                    msg = str(body.get("message") or "").strip()
+                    if not msg:
+                        raise ValueError("message must be non-empty")
+                    if msg.split()[0] == "/gate" or body.get("allow_write"):
+                        raise ValueError("Browser chat only supports consultations")
+                    from .team_chat import send_team_message
+                    res = send_team_message(
+                        sched,
+                        msg,
+                        target=str(body.get("target") or "auto"),
+                        provider=str(body.get("provider") or "auto"),
+                        model=str(body.get("model") or "") or None,
+                        backend=chat_backend,
+                    )
+                    self._send(200, json.dumps(res, ensure_ascii=False).encode("utf-8"), "application/json")
+                except Exception as exc:
+                    self._send(
+                        400,
+                        json.dumps({"error": str(exc), "type": type(exc).__name__}).encode("utf-8"),
+                        "application/json",
+                    )
+                return
             if self.path == "/api/approve":
                 auth_err = self._check_origin_and_csrf()
                 if auth_err:

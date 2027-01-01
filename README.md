@@ -281,6 +281,9 @@ porg bench analyze benchmarks/n60-live-gemini-realistic/traces.jsonl
 | `porg up` | Open the dashboard or replay a review. |
 | `porg start` | Plan a project and match available teammates. |
 | `porg new` | Compile a team from an `org.py` file. |
+| `porg people build-team --plan-only` | Preview roles, skills and gaps without creating profiles. |
+| `porg chat` | Ask a teammate or the whole team a question. |
+| `porg handoff` | Deliver a ticket to a receiving project’s declared inbox. |
 | `porg run` | Run a check, a step or a loop. |
 | `porg status` | Show the next action, inbox or board. |
 | `porg people` | List, equip, assign and share teammates. |
@@ -289,6 +292,8 @@ porg bench analyze benchmarks/n60-live-gemini-realistic/traces.jsonl
 | `porg bench` | Run benchmarks or analyze traces. |
 | `porg schema` | Inspect project and response formats. |
 | `porg mcp` | Start the MCP server or register host skills. |
+
+[Plan a team, chat with a reviewer and deliver a handoff](docs/TEAM_WORKFLOWS.md)
 
 <details>
 <summary>Explore examples, checks and host shortcuts</summary>

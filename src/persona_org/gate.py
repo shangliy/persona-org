@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import time
 from typing import Any
@@ -51,6 +52,8 @@ class GateSpec:
     require_diff_changed_slot: str = ""
     timeout_sec: int = 180
     output_slot: str = ""
+    audit_file: str = ""
+    advisory: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name.strip():
@@ -74,6 +77,26 @@ class GateSpec:
             raise ValueError(
                 f"Gate {self.name!r} output_slot must be a string, got {type(self.output_slot).__name__}"
             )
+        if not isinstance(self.audit_file, str):
+            raise ValueError(
+                f"Gate {self.name!r} audit_file must be a string, got {type(self.audit_file).__name__}"
+            )
+        if type(self.advisory) is not bool:
+            raise ValueError(
+                f"Gate {self.name!r} advisory must be a strict bool, got {self.advisory!r}"
+            )
+        if self.audit_file:
+            validate_relative_path_str(self.audit_file, label=f"Gate {self.name!r} audit_file", allow_dot=False)
+        if self.advisory:
+            if not self.cmd.strip():
+                raise ValueError(f"Advisory Gate {self.name!r} requires a non-empty `cmd`")
+            if not self.output_slot.strip():
+                raise ValueError(f"Advisory Gate {self.name!r} requires a non-empty `output_slot`")
+            if self.audit_file or self.require_non_empty_diff or self.require_diff_changed_slot:
+                raise ValueError(
+                    f"Advisory Gate {self.name!r} cannot combine `advisory=True` with "
+                    "`audit_file`, `require_non_empty_diff`, or `require_diff_changed_slot`"
+                )
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"name": self.name}
@@ -89,6 +112,10 @@ class GateSpec:
             out["timeout_sec"] = int(self.timeout_sec)
         if self.output_slot:
             out["output_slot"] = self.output_slot
+        if self.audit_file:
+            out["audit_file"] = self.audit_file
+        if self.advisory:
+            out["advisory"] = True
         return out
 
     @classmethod
@@ -129,6 +156,18 @@ class GateSpec:
             raise ValueError(
                 f"Gate {name!r} output_slot must be a string, got {type(raw_out_slot).__name__}"
             )
+        raw_audit_file = data.get("audit_file", "")
+        if raw_audit_file is None:
+            raw_audit_file = ""
+        if not isinstance(raw_audit_file, str):
+            raise ValueError(
+                f"Gate {name!r} audit_file must be a string, got {type(raw_audit_file).__name__}"
+            )
+        raw_advisory = data.get("advisory", False)
+        if type(raw_advisory) is not bool:
+            raise ValueError(
+                f"Gate {name!r} advisory must be a strict bool, got {raw_advisory!r}"
+            )
         return cls(
             name=name,
             cmd=raw_cmd.strip(),
@@ -137,6 +176,8 @@ class GateSpec:
             require_diff_changed_slot=raw_diff_slot.strip(),
             timeout_sec=raw_timeout,
             output_slot=raw_out_slot.strip(),
+            audit_file=raw_audit_file.strip(),
+            advisory=raw_advisory,
         )
 
 
@@ -221,29 +262,85 @@ def run_gate(
             slot_paths[gate.require_diff_changed_slot],
             label=f"Gate require_diff_changed_slot ({gate.require_diff_changed_slot!r})",
         )
-        if validated_diff_slot.exists() and validated_diff_slot.is_dir():
-            raise GateExecutionError(
-                f"Gate require_diff_changed_slot points to a directory: {validated_diff_slot}"
-            )
+        if validated_diff_slot.exists():
+            st_diff = os.lstat(validated_diff_slot)
+            if not stat.S_ISREG(st_diff.st_mode):
+                raise GateExecutionError(
+                    f"Gate require_diff_changed_slot must be a regular file (not dir/symlink/FIFO): {validated_diff_slot}"
+                )
 
     raw_out_slot_path: Path | None = None
-    if gate.output_slot and slot_paths and gate.output_slot in slot_paths:
-        raw_out_slot_path = slot_paths[gate.output_slot]
-        pre_out = _validate_gate_slot_path(
-            ws,
-            wdir,
-            raw_out_slot_path,
-            label=f"Gate output_slot ({gate.output_slot!r})",
-        )
-        if pre_out.exists() and pre_out.is_dir():
-            raise GateExecutionError(f"Gate output_slot points to a directory: {pre_out}")
+    if gate.output_slot:
+        if not slot_paths or gate.output_slot not in slot_paths:
+            if gate.advisory:
+                raise GateExecutionError(
+                    f"Advisory Gate {gate.name!r} output_slot {gate.output_slot!r} is not mapped to a workspace path"
+                )
+        else:
+            raw_out_slot_path = slot_paths[gate.output_slot]
+            pre_out = _validate_gate_slot_path(
+                ws,
+                wdir,
+                raw_out_slot_path,
+                label=f"Gate output_slot ({gate.output_slot!r})",
+            )
+            if pre_out.exists() and pre_out.is_dir():
+                raise GateExecutionError(f"Gate output_slot points to a directory: {pre_out}")
 
     failures: list[str] = []
     diff_bytes = 0
     diff_sha = ""
+    validated_audit_path: Path | None = None
+    if gate.audit_file:
+        try:
+            # Always resolve audit_file relative to workspace_root (matching Slot paths)
+            # so Gate(cwd="sub", audit_file=slot) can never silently hash a stale file under cwd!
+            validated_audit_path = safe_resolve_under(
+                ws, gate.audit_file, label=f"Gate audit_file ({gate.audit_file!r})", allow_dot=False
+            )
+            safe_validate_contained_path(
+                ws, validated_audit_path, label=f"Gate audit_file ({gate.audit_file!r})", allow_root=False
+            )
+        except ValueError as exc:
+            raise GateExecutionError(str(exc)) from exc
+        if validated_audit_path.exists():
+            st_audit = os.lstat(validated_audit_path)
+            if not stat.S_ISREG(st_audit.st_mode):
+                raise GateExecutionError(
+                    f"Gate audit_file must be a regular file (not dir/symlink/FIFO): {validated_audit_path}"
+                )
 
-    # 1. Diff-based deterministic checks
-    if gate.require_non_empty_diff or gate.require_diff_changed_slot:
+    # 1. Artifact / diff-based deterministic checks
+    if validated_audit_path is not None:
+        if not validated_audit_path.exists():
+            failures.append(f"AUDIT_FILE_MISSING: `{gate.audit_file}` does not exist under workspace root")
+        else:
+            st_audit = os.lstat(validated_audit_path)
+            if not stat.S_ISREG(st_audit.st_mode):
+                raise GateExecutionError(
+                    f"Gate audit_file must be a regular file (not dir/symlink/FIFO): {validated_audit_path}"
+                )
+            raw_bytes = validated_audit_path.read_bytes()
+            diff_bytes = len(raw_bytes)
+            diff_sha = hashlib.sha256(raw_bytes).hexdigest()
+            if gate.require_non_empty_diff and not raw_bytes.strip():
+                failures.append(
+                    f"NON_EMPTY_DIFF_FAILED: audit_file `{gate.audit_file}` is empty (0 non-whitespace bytes)."
+                )
+            compare_sha = prior_diff_sha256
+            if not compare_sha and validated_diff_slot is not None and validated_diff_slot.exists():
+                st_diff = os.lstat(validated_diff_slot)
+                if not stat.S_ISREG(st_diff.st_mode):
+                    raise GateExecutionError(
+                        f"Gate require_diff_changed_slot must be a regular file: {validated_diff_slot}"
+                    )
+                compare_sha = hashlib.sha256(validated_diff_slot.read_bytes()).hexdigest()
+            if compare_sha and diff_sha == compare_sha:
+                failures.append(
+                    f"MUST_MODIFY_FAILED: audit_file `{gate.audit_file}` SHA-256 ({diff_sha[:12]}) is identical to prior "
+                    f"({compare_sha[:12]}). Prose-only completion is disallowed."
+                )
+    elif gate.require_non_empty_diff or gate.require_diff_changed_slot:
         try:
             proc_diff = subprocess.run(
                 ["git", "diff"],
@@ -309,11 +406,12 @@ def run_gate(
             )
             elapsed = round(time.monotonic() - t0, 3)
             combined = (proc.stdout + "\n" + proc.stderr).strip()
+            tail_limit = 16384 if gate.advisory else 2000
             cmd_result = {
                 "cmd": gate.cmd,
                 "returncode": proc.returncode,
                 "elapsed_s": elapsed,
-                "output_tail": combined[-2000:],
+                "output_tail": combined[-tail_limit:],
             }
             if proc.returncode != 0:
                 failures.append(
@@ -322,8 +420,9 @@ def run_gate(
         except subprocess.TimeoutExpired as exc:
             elapsed = round(time.monotonic() - t0, 3)
             partial = (_decode_stream(exc.stdout) + "\n" + _decode_stream(exc.stderr)).strip()
+            tail_limit = 16384 if gate.advisory else 2000
             tail = (
-                f"Command timed out after {gate.timeout_sec}s\n{partial[-1800:]}"
+                f"Command timed out after {gate.timeout_sec}s\n{partial[-(tail_limit - 120):]}"
                 if partial
                 else f"Command timed out after {gate.timeout_sec}s"
             )
@@ -331,7 +430,7 @@ def run_gate(
                 "cmd": gate.cmd,
                 "returncode": 124,
                 "elapsed_s": elapsed,
-                "output_tail": tail[-2000:],
+                "output_tail": tail[-tail_limit:],
             }
             fail_msg = f"GATE_CMD_TIMEOUT: `{gate.cmd}` exceeded {gate.timeout_sec}s"
             if partial:
@@ -353,6 +452,7 @@ def run_gate(
         "gate": gate.name,
         "ok": ok,
         "verdict": verdict,
+        "advisory": gate.advisory,
         "cwd": gate.cwd,
         "diff_bytes": diff_bytes,
         "diff_sha256": diff_sha,
@@ -360,8 +460,12 @@ def run_gate(
         "cmd_result": cmd_result,
         "checked_at": datetime.now(timezone.utc).isoformat(),
     }
+    if gate.audit_file:
+        report["audit_file"] = gate.audit_file
+    if gate.output_slot:
+        report["output_slot"] = gate.output_slot
 
-    # 3. Persist structured report to output_slot if configured (re-validated after cmd execution!)
+    # 3. Atomically persist structured report to output_slot if configured (re-validated after cmd execution!)
     if raw_out_slot_path is not None:
         out_path = _validate_gate_slot_path(
             ws,
@@ -372,7 +476,38 @@ def run_gate(
         if out_path.exists() and out_path.is_dir():
             raise GateExecutionError(f"Gate output_slot points to a directory: {out_path}")
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+        out_bytes = json.dumps(report, indent=2, ensure_ascii=False).encode("utf-8")
+        report["output_sha256"] = hashlib.sha256(out_bytes).hexdigest()
+        tmp_path = out_path.parent / f".{out_path.name}.tmp-{uuid.uuid4().hex[:8]}"
+        try:
+            tmp_fd = os.open(
+                str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644
+            )
+            try:
+                view = memoryview(out_bytes)
+                written = 0
+                while written < len(out_bytes):
+                    n = os.write(tmp_fd, view[written:])
+                    if n <= 0:
+                        raise GateExecutionError(f"Short write persisting gate output to {tmp_path}")
+                    written += n
+                os.fsync(tmp_fd)
+            finally:
+                os.close(tmp_fd)
+            # Re-validate destination right before atomic swap (blocks TOCTOU symlink creation)
+            _validate_gate_slot_path(
+                ws,
+                wdir,
+                raw_out_slot_path,
+                label=f"Gate output_slot ({gate.output_slot!r})",
+            )
+            os.replace(tmp_path, out_path)
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
         report["output_path"] = str(out_path)
 
     # 4. Append auditable decision record to <state_dirname>/decisions.jsonl
@@ -395,6 +530,19 @@ def record_gate_decision(
     dec_path = team_dir / "decisions.jsonl"
     verdict = str(report.get("verdict") or ("GATE_PASS" if report.get("ok") else "GATE_FAIL"))
     payload_snapshot = dict(report)
+    if gate.advisory:
+        # Keep decisions.jsonl lean for advisory action gates: store metadata + output_sha256, never raw output_tail.
+        cr = payload_snapshot.get("cmd_result")
+        if isinstance(cr, dict):
+            payload_snapshot["cmd_result"] = {
+                "cmd": cr.get("cmd"),
+                "returncode": cr.get("returncode"),
+                "elapsed_s": cr.get("elapsed_s"),
+            }
+        raw_fails = payload_snapshot.get("failures") or []
+        payload_snapshot["failures"] = [
+            str(f).splitlines()[0][:240] for f in raw_fails
+        ]
     core = {
         "schema_version": 1,
         "record_type": "DECISION",
@@ -402,6 +550,7 @@ def record_gate_decision(
         "persona": f"gate:{gate.name}",
         "role_type": "gate",
         "protocol": "GATE",
+        "advisory": bool(gate.advisory),
         "provider": "deterministic",
         "model_family": "deterministic",
         "model_id": "local-gate",

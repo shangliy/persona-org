@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import fnmatch
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 from typing import Any
 
@@ -225,6 +226,36 @@ def safe_resolve_under(
     if not allow_dot and resolved == root_resolved:
         raise ValueError(f"{label} cannot point to root directory itself: {rel!r}")
     return resolved
+
+
+def glob_matches_relpath(rel_posix: str, pattern: str) -> bool:
+    """Match a normalized POSIX relative path against a pathlib-style glob (including `**` matching 0+ dirs)."""
+    norm_path = Path(rel_posix).as_posix()
+    norm_pat = Path(pattern).as_posix()
+    if not norm_path or not norm_pat:
+        return False
+    p_parts = norm_path.split("/")
+    g_parts = norm_pat.split("/")
+
+    memo: dict[tuple[int, int], bool] = {}
+
+    def _match(pi: int, gi: int) -> bool:
+        key = (pi, gi)
+        if key in memo:
+            return memo[key]
+        if gi == len(g_parts):
+            res = pi == len(p_parts)
+        elif g_parts[gi] == "**":
+            # '**' matches zero segments OR consumes one segment and stays on '**'
+            res = _match(pi, gi + 1) or (pi < len(p_parts) and _match(pi + 1, gi))
+        elif pi == len(p_parts):
+            res = False
+        else:
+            res = fnmatch.fnmatchcase(p_parts[pi], g_parts[gi]) and _match(pi + 1, gi + 1)
+        memo[key] = res
+        return res
+
+    return _match(0, 0) or PurePosixPath(norm_path).match(norm_pat)
 
 
 def safe_validate_contained_path(
@@ -603,6 +634,26 @@ def load_team(
     if not isinstance(bb, dict):
         raise ValueError(f"Invalid blackboard section in {path}")
     slots = _extract_declared_slot_names(bb.get("public_slots"))
+    pub_slots_raw = bb.get("public_slots")
+    if isinstance(pub_slots_raw, dict):
+        for sname, scfg in pub_slots_raw.items():
+            if not isinstance(scfg, dict):
+                continue
+            if "blind_hidden" in scfg and type(scfg["blind_hidden"]) is not bool:
+                raise ValueError(f"Slot {sname!r} blind_hidden must be a strict bool in {path}")
+            if "accepts_handoff" in scfg:
+                ah = scfg["accepts_handoff"]
+                if not isinstance(ah, list) or any(
+                    not isinstance(x, str) or (x != "*" and not _NAME_RE.fullmatch(x.strip()))
+                    for x in ah
+                ):
+                    raise ValueError(
+                        f"Slot {sname!r} accepts_handoff must be a list of project slugs or '*' in {path}: {ah!r}"
+                    )
+                if ah and (sname == "decisions" or scfg.get("builtin") or scfg.get("blind_hidden")):
+                    raise ValueError(
+                        f"Slot {sname!r} cannot enable accepts_handoff on decisions/builtin/blind_hidden slot in {path}"
+                    )
 
     gates_raw = data.get("gates") or {}
     if not isinstance(gates_raw, dict):
@@ -673,6 +724,55 @@ def load_team(
         raise ValueError("circuit_breakers.max_rejected_rounds must be >= 1")
 
     if personas is not None:
+        if isinstance(pub_slots_raw, dict):
+            blind_names = {
+                pname
+                for pname in roster
+                if pname in personas and personas[pname].context_contract.get("anonymize_sources")
+            }
+            for sname, scfg in pub_slots_raw.items():
+                if not isinstance(scfg, dict) or not scfg.get("accepts_handoff"):
+                    continue
+                s_path = str(scfg.get("path") or "").strip()
+                norm_s = Path(s_path).as_posix() if s_path else ""
+                state_dir = str(bb.get("state_dirname") or ".team").strip() or ".team"
+                state_pfx = Path(state_dir).as_posix().rstrip("/")
+                if norm_s and (norm_s == state_pfx or norm_s.startswith(state_pfx + "/")):
+                    raise ValueError(
+                        f"Slot {sname!r} enables accepts_handoff on internal state path {s_path!r} in {path}"
+                    )
+                if norm_s:
+                    for oname, ocfg in pub_slots_raw.items():
+                        if oname == sname or not isinstance(ocfg, dict):
+                            continue
+                        opaths = [Path(str(ocfg["path"])).as_posix()] if ocfg.get("path") else []
+                        for fb in ocfg.get("fallback_paths") or ():
+                            if fb:
+                                opaths.append(Path(str(fb)).as_posix())
+                        if norm_s in opaths:
+                            raise ValueError(
+                                f"Slot {sname!r} enables accepts_handoff but aliases path {norm_s!r} of slot {oname!r} in {path}"
+                            )
+                        oglob = str(ocfg.get("glob") or "").strip()
+                        if oglob and glob_matches_relpath(norm_s, oglob):
+                            raise ValueError(
+                                f"Slot {sname!r} enables accepts_handoff but matches glob {oglob!r} of slot {oname!r} in {path}"
+                            )
+                for bp in sorted(blind_names):
+                    if sname in personas[bp].context_contract.get("reads_public", ()):
+                        raise ValueError(
+                            f"Slot {sname!r} enables accepts_handoff but is readable by blind persona {bp!r} in {path}"
+                        )
+                for gname, gcfg in gates_raw.items():
+                    if gcfg.get("output_slot") == sname or gcfg.get("require_diff_changed_slot") == sname:
+                        raise ValueError(
+                            f"Slot {sname!r} enables accepts_handoff but is owned by gate {gname!r} in {path}"
+                        )
+                    af = str(gcfg.get("audit_file") or "").strip()
+                    if norm_s and af and Path(af).as_posix() == norm_s:
+                        raise ValueError(
+                            f"Slot {sname!r} enables accepts_handoff but aliases audit_file of gate {gname!r} in {path}"
+                        )
         for pname in roster:
             if pname not in personas:
                 raise ValueError(f"Roster persona {pname!r} missing from personas/")

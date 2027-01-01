@@ -323,7 +323,7 @@ def diagnose_project_org(sched: TaskScheduler) -> dict[str, Any]:
     # 7. Check budget concentration
     if sched.project is not None:
         b = sched.project.budget_summary()
-        if b["max_total_usd"] > 0 and (b["spent_usd"] / b["max_total_usd"]) > 0.75:
+        if b["max_total_usd"] is not None and b["max_total_usd"] > 0 and (b["spent_usd"] / b["max_total_usd"]) > 0.75:
             suggestions.append(
                 {
                     "kind": "cost_pressure",

@@ -28,7 +28,13 @@ class ValidatorViolationError(ValueError):
 
 
 _ANCHOR_RE = re.compile(
-    r"(?:\bL\d+\b|\bline\s+\d+\b|:\d+\b|\b[A-Za-z0-9_.-]+\.(?:py|tex|md|yaml|yml|json|diff|txt|ts|js|rs|go|sh)\b|\bslot[:=]\s*[a-z0-9_-]+|`[A-Za-z0-9_./:-]{2,}`)",
+    r"(?:\bL\d+\b|\bline\s+\d+\b|:\d+\b"
+    r"|\b[A-Za-z0-9_.-]+\.(?:py|tex|md|yaml|yml|json|jsonl|diff|patch|txt|toml|csv|log|ts|js|rs|go|sh)\b"
+    r"|\bslot[:=]\s*[a-z0-9_-]+"
+    r"|\bslot\s+[a-z][a-z0-9]*(?:[_-][a-z0-9]+)+\b"
+    r"|\b[A-Za-z][A-Za-z0-9_.]*=[+-]?\d+(?:\.\d+)?%?x?\b"
+    r"|\b[A-Za-z][A-Za-z0-9_]*\.[A-Za-z][A-Za-z0-9_]*=[A-Za-z0-9_.+-]+\b"
+    r"|`[A-Za-z0-9_./:-]{2,}`)",
     re.I,
 )
 _EPISTEMIC_TAG_RE = re.compile(r"\[(?:OBSERVED|EXTRACTED|INFERRED|UNKNOWN)\]")
