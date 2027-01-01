@@ -1,21 +1,63 @@
-# persona-org
+![persona-org — four AI teammates research, build, inspect and save a lesson in a rooftop workshop](docs/figures/team-workshop.png)
 
-**Reuse the same AI reviewer across repos. Choose which lessons follow them.** The `porg` CLI assembles a team from saved profiles and lets you inspect each prompt before a model sees it.
+<h1 align="center">Build an AI team that learns from feedback</h1>
 
-## What reaches Mira’s prompt?
+<p align="center">
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="https://shangliy.github.io/persona-org/">Replay</a> ·
+  <a href="#how-teams-evolve">How it learns</a>
+</p>
 
-Mira reviews two projects, Atlas and Orbit. The demo turns a missing install step in Atlas’s README into a reminder for future reviews.
+Give **persona-org** a goal. The `porg` CLI matches AI teammates to roles, routes work between them and lets you choose what they carry into the next project.
 
-Run the [offline demo](examples/review_memory.py) from the repo root in a Python 3.10+ virtual environment. No API key or model needed.
+### Example · Fix the quickstart
+
+> **Reviewer** · “The first command calls `orbit`. Where do I install it?”
+>
+> **Architect** · “CI installs it in advance. Add that step and test from a fresh checkout.”
+>
+> **Engineer** · “Here’s the updated patch and the clean install log.”
+
+The [reviewer](src/persona_org/templates/software-dev/personas/blind_reviewer/PERSONA.md) sees the revised patch without the debate. **You decide whether to merge.**
+
+**Next project** · Approve a reminder about the missing step. It can follow the reviewer to another README, while a cache review skips it. [Run the five checks](#try-the-memory-demo).
+
+## Quickstart
+
+From this repo’s root, use a Python 3.10+ virtual environment to plan a README redesign. No API key needed. The starter command adds profiles to your local pool.
 
 ```sh
 python -m pip install -e .
+porg people init-starters
+porg start "Improve the README" \
+  --auto-staff --dest ../review
+```
+
+On a fresh install, look for engineer `eng_dev`, reviewer `rev_code` and a gap for art direction. The plan shows seven stages, named teammates, unfilled roles and a budget. **Planning stops for confirmation.** Your coding agent coordinates the redesign after approval.
+
+[Install guide](INSTALL.md) · [Add specialists](#plan-a-larger-team) · [Review a patch](#review-a-patch-in-your-own-repo)
+
+## How teams evolve
+
+![A notebook for a personal lesson, a toolbox for a shared skill and connected steps for a workflow](docs/figures/team-progress.svg)
+
+- **A person remembers a lesson.** Record a missed check with `porg evolve outcome`. Inspect the proposed card and decide whether that teammate should use it again.
+- **A team shares a skill.** Turn useful cards into a reusable `SKILL.md` with `porg people graduate`. Equip another teammate with the same procedure.
+- **A workflow gains a check.** For a custom `org.py`, use `porg evolve diagnose` to find missing safeguards. Run `porg evolve mutate` to preview changes in `org.evolved.py`. In the [worked example](tests/test_gate_and_evolve.py#L147-L202), the proposal adds a test gate and requires reviewers to cite evidence.
+
+### What changed on this page
+
+Three AI designers worked independently. Reviewers compared anonymous drafts and spotted a mobile layout problem. The maintainer caught a larger miss. The page explained one reviewer’s memory but barely showed the team.
+
+We changed the design brief to require a visible handoff. Then we tried the correction in a separate test pool. After approval, the visual critic received it on another project’s README review. The same critic’s settings review left it out.
+
+### Try the memory demo
+
+```sh
 python examples/review_memory.py
 ```
 
-Of five checks, **only Orbit’s README review prints `included`** after approval. Atlas prints `absent` because a blind review skips lessons from its own project.
-
-![A porg printer shows Mira’s approved README lesson in Orbit’s prompt and leaves it out of Atlas’s own blind review.](docs/figures/review-receipt.svg)
+In the [offline example](examples/review_memory.py), Mira reviews Atlas and Orbit. Atlas’s README skipped an install step. The script checks five prompts in two temporary projects. Only Orbit’s README review after approval prints `included`. The example runs without a model and checks prompt contents, so it cannot tell you whether the next review gets better.
 
 <details>
 <summary>See all five checks and why they differ</summary>
@@ -40,13 +82,90 @@ Orbit   Review README  withdrawn  absent
 
 </details>
 
-[Review a patch](#review-a-patch-in-your-own-repo) · [Assemble a team](#plan-a-larger-team) · [Watch a replay](https://shangliy.github.io/persona-org/) · [Install](INSTALL.md)
+<details>
+<summary>Save a correction for the next project</summary>
+
+From the project where the mistake happened, record the outcome and inspect the proposals. For this sample, use a disposable project with a reviewer assigned and a temporary `PERSONA_ORG_HOME` set before creating the project. Approving a lesson can change a reviewer’s global profile.
+
+```sh
+porg evolve outcome --result fail \
+  --summary "README skipped the install step." \
+  --tags topic:readme
+porg evolve growth --status pending --json
+```
+
+Find the `person_card` proposal. Check the target person, the text and any card it would displace. To accept it, substitute its `proposal_id`.
+
+```sh
+porg evolve growth --approve PROPOSAL_ID
+```
+
+To preview withdrawal later, substitute the proposal’s `target_id` and `payload.card_id`. Add `--apply` only when ready to withdraw it.
+
+```sh
+porg people evolve PERSON_ID --card CARD_ID
+```
+
+Topic matching uses literal terms. Untagged cards can still be selected by utility.
+
+</details>
+
+## Different goals, different teams
+
+| Goal | Who hands off to whom | What must change |
+| --- | --- | --- |
+| [Fix a patch](src/persona_org/templates/software-dev/teams/software-dev/TEAM.yaml) | Reviewer → architect → engineer | The diff or test report |
+| [Revise a paper](src/persona_org/templates/paper-iteration/teams/paper-iteration/TEAM.yaml) | Reviewer → professor → PhD student | Manuscript or experiment report |
+| [Rewrite a launch post](src/persona_org/templates/gtm-brand/teams/gtm-brand/TEAM.yaml) | Skeptical buyer → strategist → GTM operator | The draft |
+
+Follow [two rounds of paper review](tests/test_loop_hitl_and_memory.py#L54-L136). Scripted reviewers and authors take five turns. The scheduler pauses for a human decision before submission.
+
+Explore the [offline showcase](examples/showcase/) to see checks fail and pass on scripted revisions. Run `porg templates` to see the available teams.
+
+## Plan a larger team
+
+The quickstart creates a plan in `../review`. Run the following command from the same directory to see the pending decision.
+
+```sh
+porg --workspace ../review \
+  status --next --json
+```
+
+<details>
+<summary>Bring in specialists from a shared pool</summary>
+
+If your team maintains a Git repository of People, pass its trusted local path or an HTTPS URL you can access. This example assumes a sibling checkout called `persona-pool`.
+
+```bash
+porg start "Improve the README" \
+  --auto-staff --dest ../review \
+  --sync-pool ../persona-pool
+```
+
+Missing profiles and their bundled skills are imported into your local pool. Existing profiles and assignments stay in place. The default branch supplies new candidates. Other branches appear for inspection only when they add People or blueprints. Check `team_plan.pool_sync` with `--json` for rejected profiles. Set `PORG_POOL_REPO` to reuse a trusted source on future runs.
+
+</details>
+
+<details>
+<summary>Use the shortcut in a coding agent</summary>
+
+Run `porg mcp --setup-all-hosts` to install the bundled skills in supported hosts. In Codex, try the following prompt.
+
+```text
+$porg Improve the README and test the first-run experience.
+```
+
+The host coordinates product discovery, research, positioning, three independent designs, anonymous comparison, implementation and final review. Ask to see the evidence behind the scores.
+
+[Host setup](INSTALL.md) · [Try the standalone prompts without Python](tryouts/README.md)
+
+</details>
 
 ## Review a patch in your own repo
 
 A **Persona** defines a job and what it can see. A **Person** is the teammate who fills it, with their own skills and lessons. In the [blind reviewer role](src/persona_org/templates/software-dev/personas/blind_reviewer/PERSONA.md), the reviewer gets the spec and diff. The builder’s notes and earlier decisions stay out.
 
-From a Git repo with staged changes, create a fresh review workspace next to it. To keep this walkthrough out of your regular people pool, first run `export PERSONA_ORG_HOME="$(mktemp -d)"` in a separate shell. Use that shell for all the steps below.
+From a Git repo with staged changes, create a fresh review workspace next to it. To keep this walkthrough out of your regular people pool, first run `export PERSONA_ORG_HOME="$(mktemp -d)"` in a separate shell. Run `unset PORG_POOL_REPO` there to use only the starters. Use that shell for the rest of this example.
 
 ```sh
 porg people init-starters
@@ -90,77 +209,6 @@ def discounted(price, percent):
 ```
 
 The reviewer returned `REQUEST_CHANGES` at `price.py:2`. A 10% discount on 200 should yield 180. The function returns 190. The CLI recorded the counterexample alongside the decision.
-
-</details>
-
-<details>
-<summary>Save a correction for the next project</summary>
-
-From the project where the mistake happened, record the outcome and inspect the proposals. For this sample, use a disposable project with a reviewer assigned and the isolated `PERSONA_ORG_HOME` above. Approving a lesson can change a reviewer’s global profile.
-
-```sh
-porg evolve outcome --result fail \
-  --summary "README skipped the install step." \
-  --tags topic:readme
-porg evolve growth --status pending --json
-```
-
-Find the `person_card` proposal. Check the target person, the text and any card it would displace. To accept it, substitute its `proposal_id`.
-
-```sh
-porg evolve growth --approve PROPOSAL_ID
-```
-
-To preview withdrawal later, substitute the proposal’s `target_id` and `payload.card_id`. Add `--apply` only when ready to withdraw it.
-
-```sh
-porg people evolve PERSON_ID --card CARD_ID
-```
-
-Topic matching uses literal terms. Untagged cards can still be selected by utility.
-
-</details>
-
-## Plan a larger team
-
-Try a README redesign. Inspect who would research, design and review the page before authorizing any work.
-
-```sh
-porg start "Improve the README" \
-  --auto-staff --dest ../review
-porg --workspace ../review \
-  status --next --json
-```
-
-The plan shows names, skills, gaps, deliverables and budget caps. With just the starter profiles, you’ll see `eng_dev` and `rev_code`, plus gaps such as art direction. Planning makes no model calls.
-
-<details>
-<summary>Bring in specialists from a shared pool</summary>
-
-If your team maintains a Git repository of People, pass its trusted local path or an HTTPS URL you can access. This example assumes a sibling checkout called `persona-pool`.
-
-```bash
-porg start "Improve the README" \
-  --auto-staff --dest ../review \
-  --sync-pool ../persona-pool
-```
-
-Missing profiles and their bundled skills are imported into your local pool. Existing profiles and assignments stay in place. The default branch supplies new candidates. Other branches appear for inspection only when they add People or blueprints. Check `team_plan.pool_sync` with `--json` for rejected profiles. Set `PORG_POOL_REPO` to reuse a trusted source on future runs.
-
-</details>
-
-<details>
-<summary>Use the shortcut in a coding agent</summary>
-
-Run `porg mcp --setup-all-hosts` to install the bundled skills in supported hosts. In Codex, try the following prompt.
-
-```text
-$porg Improve the README and test the first-run experience.
-```
-
-The host coordinates product discovery, research, positioning, three independent designs, anonymous comparison, implementation and final review. Ask to see the evidence behind the scores.
-
-[Host setup](INSTALL.md) · [Try the standalone prompts without Python](tryouts/README.md)
 
 </details>
 
