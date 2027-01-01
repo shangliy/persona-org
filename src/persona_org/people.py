@@ -535,7 +535,7 @@ class PersonRuntime:
             conn.row_factory = sqlite3.Row
             try:
                 sql = """
-                    SELECT c.*, bm25(cards_fts) AS bm25_score
+                    SELECT c.id, bm25(cards_fts) AS bm25_score
                     FROM cards_fts
                     JOIN cards c ON c.id = cards_fts.id
                     WHERE cards_fts MATCH ? AND c.status = 'active'
@@ -549,55 +549,40 @@ class PersonRuntime:
             finally:
                 conn.close()
 
-        scored: list[dict[str, Any]] = []
-        for r in rows:
-            if self._origin_matches(str(r["project_origin"] or ""), exclude_project):
+        # FTS ranks candidates. Check eligibility against the current Markdown cards
+        # even when no rows matched and legacy utility fallback is used.
+        ranks = {r["id"]: -float(r["bm25_score"]) for r in rows}
+        matches, fallback = [], []
+        for c in all_active:
+            if self._origin_matches(c.project_origin, exclude_project):
                 continue
-            if general_only and check_answer_guard(f"{r['title']}\n{r['body']}"):
+            if general_only and (not c.general or check_answer_guard(f"{c.title}\n{c.body}")):
                 continue
-            utility_boost = (int(r["helpful"]) - int(r["unhelpful"])) * 0.5
-            rank = -float(r["bm25_score"]) + utility_boost
-            scored.append(
+            topics = [t[6:].strip() for t in c.tags if t.startswith("topic:")]
+            if topics and not any(
+                topic and re.search(rf"(?<![a-z0-9_]){re.escape(topic)}(?![a-z0-9_])", query, re.I)
+                for topic in topics
+            ):
+                continue
+            # A literal topic can match beyond FTS's token cap or inside Chinese text.
+            target = matches if topics or c.id in ranks else fallback
+            target.append(
                 {
-                    "id": r["id"],
-                    "title": r["title"],
-                    "kind": r["kind"],
-                    "general": bool(r["general"]),
-                    "uses": int(r["uses"]),
-                    "helpful": int(r["helpful"]),
-                    "unhelpful": int(r["unhelpful"]),
-                    "invalidated_if": r["invalidated_if"],
-                    "project_origin": r["project_origin"],
-                    "score": round(rank, 3),
-                    "body": r["body"],
+                    "id": c.id,
+                    "title": c.title,
+                    "kind": c.kind,
+                    "general": c.general,
+                    "uses": c.uses,
+                    "helpful": c.helpful,
+                    "unhelpful": c.unhelpful,
+                    "invalidated_if": c.invalidated_if,
+                    "project_origin": c.project_origin,
+                    "score": round(ranks.get(c.id, 0.0) + (c.helpful - c.unhelpful) * 0.5, 3),
+                    "body": c.body,
                 }
             )
 
-        # Fallback to top utility-ranked cards when FTS returns fewer than top_k
-        if not scored:
-            for c in all_active:
-                if general_only and not c.general:
-                    continue
-                if self._origin_matches(c.project_origin, exclude_project):
-                    continue
-                if general_only and check_answer_guard(f"{c.title}\n{c.body}"):
-                    continue
-                scored.append(
-                    {
-                        "id": c.id,
-                        "title": c.title,
-                        "kind": c.kind,
-                        "general": c.general,
-                        "uses": c.uses,
-                        "helpful": c.helpful,
-                        "unhelpful": c.unhelpful,
-                        "invalidated_if": c.invalidated_if,
-                        "project_origin": c.project_origin,
-                        "score": round((c.helpful - c.unhelpful) * 0.5, 3),
-                        "body": c.body,
-                    }
-                )
-
+        scored = matches or fallback
         scored.sort(key=lambda x: (-x["score"], x["id"]))
         return scored[:top_k]
 

@@ -368,10 +368,12 @@ def build_parser() -> argparse.ArgumentParser:
     fb_grp.add_argument("--helpful", action="store_true")
     fb_grp.add_argument("--unhelpful", action="store_true")
 
-    ppl_ev = ppl_sub.add_parser("evolve", help="Audit or apply memory eviction (negative-utility / stale cards)")
+    ppl_ev = ppl_sub.add_parser("evolve", help="Preview or apply eviction of a specific card or stale/negative-utility cards")
     ppl_ev.add_argument("person_id")
-    ppl_ev.add_argument("--stale-days", type=int, default=30)
-    ppl_ev.add_argument("--apply", action="store_true")
+    ev_target = ppl_ev.add_mutually_exclusive_group()
+    ev_target.add_argument("--stale-days", type=int, default=30)
+    ev_target.add_argument("--card", metavar="ID", help="Target only this active card, regardless of age or utility")
+    ppl_ev.add_argument("--apply", action="store_true", help="Apply eviction (default: preview only)")
 
     ppl_as = ppl_sub.add_parser("assign", help="Assign a concrete Person to a Persona role in current PROJECT.yaml")
     ppl_as.add_argument("role")
@@ -471,7 +473,7 @@ def build_parser() -> argparse.ArgumentParser:
     evo_out.add_argument("--source", default="operator")
     evo_out.add_argument("--missed", action="append", default=[], help="Missed defect/issue (repeatable)")
     evo_out.add_argument("--fp", dest="false_positives", action="append", default=[], help="False positive raised by critic (repeatable)")
-    evo_out.add_argument("--tags", default="")
+    evo_out.add_argument("--tags", default="", help="Comma-separated tags. Use topic:readme to limit card recall to prompts mentioning README.")
     out_evo_grp = evo_out.add_mutually_exclusive_group()
     out_evo_grp.add_argument(
         "--no-reflect",
@@ -1688,6 +1690,23 @@ def main(argv: list[str] | None = None) -> int:
                 )
             if args.ppl_action == "evolve":
                 rt = reg_ppl.require(args.person_id)
+                if args.card is not None:
+                    if args.apply:
+                        card = rt.evict_card(args.card)
+                    else:
+                        card = next((c for c in rt.list_cards() if c.id == args.card), None)
+                        if card is None:
+                            raise ValueError(f"Active card {args.card!r} not found on person {rt.spec.person_id!r}")
+                    return _emit(
+                        {
+                            "person_id": rt.spec.person_id,
+                            "scope": rt.spec.scope,
+                            "card_id": card.id,
+                            "title": card.title,
+                            "applied": args.apply,
+                            "status": card.status if args.apply else "preview",
+                        }
+                    )
                 cands = rt.evict_cards(stale_days=args.stale_days, apply=args.apply)
                 return _emit(
                     {

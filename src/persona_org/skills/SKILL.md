@@ -39,7 +39,7 @@ For `@porg 优化这个repo的readme`, `$porg improve this repo's README` and eq
 6. Implement the winner in the target. Preserve unrelated edits and working links. Cite primary evidence, run commands, record a genuine product demo, verify GitHub markdown and render at 390px and 1440px in light and dark mode. Use the frontend craft gate when available. Label local previews honestly. Save `final/README.md`, `final/verification.md` and `final/{light,dark}-{390,1440}.png`.
 7. Independent acceptance. Dispatch separate cold visual, first-time reader, skeptical developer and technical evidence reviews. Store actual reports in `final/{visual,recall,skeptic,evidence}.md`. For first impressions show the opening alone before asking what the product does, what distinguishes it and what to try. A simulated review is never a measured five-second human test. Label human and simulated results separately. Do not send anything to external participants without authorization.
 8. In `final/scorecard.yaml` record `winner` (A/B/C), `review_digest` from the review action, `blocking_findings` (list), `recall_source` (human or simulated), `recall_pass` (boolean), and integer points under `scores` using these maxima: value 20, visual 20, demo 20, differentiation 15, comprehension 10, evidence 10, mobile 5. Base points on independent reports. Fix and re-review below 90/100, failed recall, unsupported claims or open blockers. If evidence is unavailable report incomplete verification. Never self-certify, invent agent runs, or treat file checks as proof of quality.
-9. Return the winning rationale, alternatives, previews, evidence, remaining limitations and verified outcomes. Save transferable lessons separately for review. Do not publish, push or merge without authorization.
+9. Return the winning rationale, alternatives, previews, evidence, remaining limitations and verified outcomes. When recording a verified README correction, use `porg evolve outcome --result fail --summary "..." --tags topic:readme` in the project and leave it pending for review. Include README in future relevant task prompts. Do not publish, push or merge without authorization.
 
 ## v0.3 Eight-Verb CLI Surface (Legacy Aliases Supported)
 
@@ -80,6 +80,7 @@ porg people skills                               # discover skills across projec
 porg people create rev_sec --persona blind_reviewer --name "Security Auditor" --skill cold-diff-audit
 porg people equip rev_sec cold-diff-audit
 porg people assign blind_reviewer rev_sec
+porg people evolve rev_sec --card CARD_ID       # preview a single withdrawal, add --apply to confirm
 porg people graduate rev_sec --to-skill sec-audit
 porg people pack rev_sec --out ./rev_sec.person.tar.gz
 porg people verify ./rev_sec.person.tar.gz
