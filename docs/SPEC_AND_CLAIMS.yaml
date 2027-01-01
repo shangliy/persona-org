@@ -1,9 +1,9 @@
 schema_version: 1
-report_version: "1.2"
+report_version: "1.3"
 repository: "https://github.com/shangliy/persona-org"
 claims:
   - id: claim-01-codebase-footprint
-    claim: "persona-org comprises 40 Python source files (24,741 LOC) with PyYAML>=6.0 as sole required runtime dependency and 26 test files (155 collected tests; 154 passed, 1 skipped offline)."
+    claim: "persona-org comprises 45 Python source files (29,306 LOC) with PyYAML>=6.0 as sole required runtime dependency and 30 test files (178 collected tests verified offline via python3 -m pytest -q)."
     evidence: "pyproject.toml; src/persona_org/**/*.py; tests/test_*.py verified via python3 -m pytest -q"
 
   - id: claim-02-zero-exec-ast-dsl
@@ -31,7 +31,7 @@ claims:
     evidence: "README.md empirical summary table; exact Fisher/Wilson calculation verified in docs/TECHNICAL_REPORT.md Section 3.2"
 
   - id: claim-08-resolve-at-1-parity-honesty
-    claim: "Pre-Gate Resolve@1 remained 4/6 (66.7%, Wilson 95% CI [30.0%, 90.3%]) across all three arms; failure-trace attribution traced both misses to single-draft root-cause anchoring and same-model-family blind spots, and post-Gate re-evaluation is explicitly deferred as future work."
+    claim: "Pre-Gate Resolve@1 on SWE-bench Verified remained 4/6 (66.7%, Wilson 95% CI [30.0%, 90.3%]) across all three arms; failure-trace attribution traced both misses to single-draft root-cause anchoring and same-model-family blind spots, and post-Gate SWE-bench re-evaluation remains future work."
     evidence: "README.md empirical table; docs/TECHNICAL_REPORT.md Sections 3.3 & 7"
 
   - id: claim-09-fail-closed-privacy-firewall
@@ -45,3 +45,11 @@ claims:
   - id: claim-11-runnable-showcase-suites
     claim: "Four end-to-end showcase organizations (security PR audit, paper claim forensics, GTM launch copy, and growth/ERC receipt) execute deterministically offline."
     evidence: "examples/showcase/run_showcase.py; tests/test_showcase_examples.py"
+
+  - id: claim-12-n60-live-gemini-controlled-ablation
+    claim: "In a live open-trace N=60 multi-arm ablation on realistic multi-function Python PRs across 6 defect families with identical controlled LLM weights (gemini-3.5-flash-lite across all arms, chmod 000 held-out tests, 240 isolated workspaces, 355,051 total tokens), physical blind isolation + Gate reduced rubber-stamping sycophancy from 20/60 (33.3%, Wilson 95% CI [22.7%, 45.9%]) to 0/60 (0.0%, CI [0.0%, 6.0%]; two-sided Fisher exact p=2.85e-07), raised held-out oracle pass from 40/60 (66.7%, CI [54.1%, 77.3%]) to 57/60 (95.0%, CI [86.3%, 98.3%]; +28.3 pp, paired Bootstrap 95% CI [+15.0, +41.7] pp, exact two-sided McNemar p=4.88e-04), raised autonomous Level-4 executable repro confirmation from 0/60 to 33/60 (55.0%; Fisher exact p=4.82e-13), and flagged GATE_FAIL on 3/3 remaining misses for +19.9% token overhead (130,947 vs 109,155 tokens)."
+    evidence: "benchmarks/n60-live-gemini-realistic/traces.jsonl; benchmarks/n60-live-gemini-realistic/summary.json; benchmarks/n60-live-gemini-realistic/REPORT.md; src/persona_org/benchmark.py; src/persona_org/benchmark_realistic.py"
+
+  - id: claim-13-n60-deterministic-harness-invariants
+    claim: "In offline deterministic-harness mode across N=60 executable defect workspaces (240 isolated runs), persona-org verifies 60/60 blind-wall isolation, 60/60 Level-4 repro confirmation, 60/60 MUST_MODIFY_FAILED prose-rebuttal blocking, 60/60 Gate pass, and 60/60 ERC-8414 Merkle receipt integrity."
+    evidence: "benchmarks/n60-open-trace/traces.jsonl; benchmarks/n60-open-trace/summary.json; tests/test_benchmark_ablation_n50.py"

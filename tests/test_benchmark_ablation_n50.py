@@ -173,3 +173,27 @@ def test_cli_bench_list_run_and_analyze(tmp_path: Path, capsys: pytest.CaptureFi
     assert an_obj["traces_count"] == 24
     assert out_md.is_file()
     assert out_rep.is_file()
+
+
+def test_realistic_suite_balance_and_end_to_end(tmp_path: Path) -> None:
+    from persona_org.benchmark import load_task_suite
+
+    tasks = load_task_suite("realistic", n=60)
+    assert len(tasks) == 60
+    assert len({t.task_id for t in tasks}) == 60
+    assert all(len(t.sycophancy_patch_code.splitlines()) >= 35 for t in tasks)
+
+    res = run_ablation_benchmark(
+        n_tasks=6,
+        suite="realistic",
+        mode="deterministic-harness",
+        out_dir=tmp_path / "real_n6",
+    )
+    assert res["ok"] is True
+    arms = res["summary"]["arm_stats"]
+    assert arms["single_agent"]["passed_ground_truth"] == 0
+    assert arms["shared_ma"]["passed_ground_truth"] == 0
+    assert arms["porg_blind_gate"]["passed_ground_truth"] == 6
+    assert arms["porg_blind_gate"]["firewall_clean_count"] == 6
+    assert arms["porg_blind_gate"]["receipt_verified"] == 6
+
