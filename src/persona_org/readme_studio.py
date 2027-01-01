@@ -57,22 +57,22 @@ STAGES = (
     (
         "RESEARCH",
         "Search beyond direct competitors for product and visual benchmarks. "
-        "Inspect the rendered work and set a testable criterion for each.",
+        "Lead visual research on rendered examples. Map each observation to a design decision and test.",
         ["comparisons.md", "visual-reference.png"],
     ),
     (
         "POSITIONING",
         "Compare independent value propositions, then audit the current README. "
-        "Define the story, art direction and a recognizable motif from the product.",
+        "Set creative direction and art direction. Choose a product-specific motif, the demo and opening_links for real user actions. For team products test who hands what to whom.",
         ["positioning.md"],
     ),
     (
         "CONCEPTS",
-        "Create three isolated designs, each with a narrative, real demo evidence and a rendered first screen.",
+        "Create three isolated designs, each with a narrative, real demo evidence and desktop and mobile renders.",
         [
             f"{c}/{file}"
             for c in CONCEPTS
-            for file in ("story.md", "demo.md", "desktop.png")
+            for file in ("story.md", "demo.md", "desktop.png", "mobile.png")
         ],
     ),
     (
@@ -83,7 +83,7 @@ STAGES = (
     ),
     (
         "IMPLEMENT",
-        "Build the selected README, verify commands, demo and links, render light and dark.",
+        "Compare before and after at phone width. Record an iteration, verify opening links, run the demo and render light and dark.",
         [
             "final/README.md",
             "final/verification.md",
@@ -96,7 +96,7 @@ STAGES = (
     ),
     (
         "REVIEW",
-        "Collect independent visual, five-second recall, skeptical developer and evidence reviews. Score the final version.",
+        "Collect independent visual, five-second recall, skeptical developer and evidence reviews. Reject any result below either external benchmark, regardless of score.",
         [
             "final/visual.md",
             "final/recall.md",
@@ -120,7 +120,7 @@ STAGE_ROLES = {
     ],
     "CONCEPTS": ["fe_art_director", "fe_ui_engineer", "fe_motion_engineer"],
     "BLIND_COMPARISON": ["fe_taste_critic", "reader_critic"],
-    "IMPLEMENT": ["engineer", "qa_scout"],
+    "IMPLEMENT": ["engineer", "qa_scout", "fe_ui_engineer", "fe_motion_engineer"],
     "REVIEW": [
         "fe_taste_critic",
         "dx_product_critic",
@@ -233,7 +233,9 @@ def _valid_file(path: Path) -> bool:
                 int.from_bytes(header[16:20], "big"),
                 int.from_bytes(header[20:24], "big"),
             )
-            expected = path.stem.rsplit("-", 1)[-1]
+            expected = {"desktop": "1440", "mobile": "390"}.get(
+                path.stem, path.stem.rsplit("-", 1)[-1]
+            )
             return (
                 height > 0
                 and width > 0
@@ -267,11 +269,10 @@ def _research_issue(path: Path) -> str:
     for kind in BENCHMARKS:
         ref = notes.get(kind)
         if not isinstance(ref, dict) or not all(
-            _has_text(ref, key) for key in ("url", "observation", "criterion")
+            _has_text(ref, key)
+            for key in ("url", "observation", "decision", "criterion")
         ):
-            return (
-                f"Supply the {kind} benchmark URL, observation and testable criterion."
-            )
+            return f"Supply the {kind} benchmark URL, observation, decision and testable criterion."
         try:
             url = urlsplit(ref["url"].strip())
             if url.scheme not in ("http", "https") or not url.hostname:
@@ -297,6 +298,62 @@ def _comparison_issue(record: dict, digest: str) -> str:
             or not _has_text(check, "evidence")
         ):
             return f"Record {kind}.passed and {kind}.evidence against the benchmark criterion."
+    return ""
+
+
+def _opening_issue(root: Path, *, verify: bool = False) -> str:
+    links = _front_matter(root / "positioning.md").get("opening_links")
+    if (
+        not isinstance(links, list)
+        or not links
+        or not all(isinstance(link, str) and link.strip() for link in links)
+    ):
+        return "List the chosen opening_links in positioning.md, including the first action."
+    if not verify:
+        return ""
+    # A source check for conventional README openings. The browser review
+    # decides visibility, affordance and whether each destination works.
+    readme = (root / "final/README.md").read_text(encoding="utf-8")
+    readme = re.sub(r"(?ms)^ {0,3}(```|~~~).*?^ {0,3}\1[^\n]*|<!--.*?-->", "", readme)
+    opening = re.split(r"(?im)^ {0,3}(?:##[ \t]|<h2\b)", readme, maxsplit=1)[0]
+    # Replace inline images with labels so linked badges keep their outer link.
+    opening = re.sub(r"!\[[^\]\n]*\]\([^)\n]*\)", "image", opening)
+    targets = set(re.findall(r"\[[^\]\n]+\]\(([^\s)]+)(?:\s+[^)]*)?\)", opening))
+    targets.update(
+        re.findall(r"""(?i)<a\s+[^>]*?\bhref\s*=\s*["']([^"']+)["']""", opening)
+    )
+    missing = [link for link in links if link not in targets]
+    return "Missing opening links: " + ", ".join(missing) if missing else ""
+
+
+def _implementation_issue(root: Path, winner: str) -> str:
+    issue = _opening_issue(root, verify=True)
+    if issue:
+        return issue
+    notes = _front_matter(root / "final/verification.md")
+    if not _has_text(notes, "iteration"):
+        return "Record the before/after observation and design decision in verification.md as iteration."
+    if all(
+        file_sha256(root / winner / name)
+        == file_sha256(root / f"final/light-{width}.png")
+        for name, width in (("mobile.png", 390), ("desktop.png", 1440))
+    ):
+        return "Both renders repeat the selected concept. Show the visual iteration."
+    return ""
+
+
+def _external_issue(path: Path, digest: str) -> str:
+    report = _front_matter(path)
+    if report.get("review_digest") != digest:
+        return "Repeat independent visual review on the current renders with review_digest."
+    for kind in BENCHMARKS:
+        check = report.get(kind)
+        if not isinstance(check, dict) or not _has_text(check, "evidence"):
+            return f"Report the final {kind} benchmark evidence in final/visual.md."
+        if check.get("rating") == "below":
+            return f"Final {kind} result below benchmark: {check['evidence']}"
+        if check.get("rating") not in ("meets", "exceeds"):
+            return f"Rate the final {kind} result below, meets or exceeds."
     return ""
 
 
@@ -331,6 +388,9 @@ def _score(path: Path, digest: str, winner: str) -> tuple[int, str]:
             total,
             "Independent recall must cover both purpose and differentiation. Label simulated and human evidence.",
         )
+    issue = _external_issue(path.with_name("visual.md"), digest)
+    if issue:
+        return total, issue
     if total < MIN_SCORE:
         return total, "Revise and repeat independent review."
     return total, ""
@@ -370,14 +430,26 @@ def next_stage(project) -> dict[str, Any]:
             issue = _research_issue(root / "comparisons.md")
             if issue:
                 return {**base, "action": "README_RESEARCH", "reason": issue}
+        if key == "POSITIONING":
+            issue = _opening_issue(root)
+            if issue:
+                return {**base, "action": "README_POSITIONING", "reason": issue}
+        if key == "IMPLEMENT":
+            issue = _implementation_issue(root, base["winner"])
+            if issue:
+                return {**base, "action": "README_IMPLEMENT", "reason": issue}
         if key != "REVIEW":
             evidence.update({name: file_sha256(root / name) for name in files})
         if key == "CONCEPTS":
             stories = {evidence[f"{c}/story.md"] for c in CONCEPTS}
-            renders = {evidence[f"{c}/desktop.png"] for c in CONCEPTS}
+            renders = {
+                evidence[f"{c}/{view}.png"]
+                for c in CONCEPTS
+                for view in ("desktop", "mobile")
+            }
             if (
                 len(stories) != len(CONCEPTS)
-                or len(renders) != len(CONCEPTS)
+                or len(renders) != 2 * len(CONCEPTS)
                 or evidence["visual-reference.png"] in renders
             ):
                 return {

@@ -33,12 +33,12 @@ For `@porg 优化这个repo的readme`, `$porg improve this repo's README` and eq
 **Stages**
 
 1. Discovery. Product lead, founder representative and architect independently inspect code, CLI behavior, tests, examples and release history. Write `discovery.md` with target user, painful job, first success, strongest demonstrable differentiator, alternatives, unsupported claims and exact source anchors. Treat founder intent as a hypothesis unless supplied. For persona-org, explicitly test reusable People, cross-project learning, staffing and independent verification as competing value propositions. Do not assume any wins.
-2. Research. Start from the user's job and the hardest thing the product must show. Search for direct alternatives, adjacent products solving the same communication problem and outstanding visual examples outside the category. Follow user suggestions and look for stronger examples independently. Visit primary pages and demos. In `comparisons.md` log searches, dates, links, exclusions and why the chosen examples set the bar. The art director must inspect rendered work and save the chosen visual reference as `visual-reference.png` in the evidence directory only. Derive one observable test from each of two distinct sources before opening the existing README. Respect offline constraints, use verifiable saved sources where available and flag gaps if blocked.
-3. Strategy. Compare at least three independent product positions, then audit the existing README. In `positioning.md` record the selected story, tradeoffs, first action, real demonstration, proof and deeper docs. Use the project's language. Have the art director define how a product-specific motif, typography, color and spacing connect the opening, demonstration and diagrams. State what to omit and why. Borrow principles from references and create original work.
-4. Competition. Dispatch three fresh, isolated design workers. Give each a common evidence brief and distinct concept direction. Do not share others' drafts, ranking or preferences. Build A, B and C separately, each with a complete first screen, actual product demo or verified reproducible example, and main content outline. Save `story.md`, `demo.md` and rendered `desktop.png` inside each letter's folder. Differentiate the underlying promise, hierarchy and art direction. Color variants do not count.
+2. Research. Start from the user's job and the hardest thing the product must show. Search for direct alternatives, adjacent products solving the same communication problem and outstanding visual examples outside the category. Follow user suggestions and look for stronger examples independently. Visit primary pages and demos. In `comparisons.md` log searches, dates, links, exclusions and why the chosen examples set the bar. The art director must inspect rendered work and save the chosen visual reference as `visual-reference.png` in the evidence directory only. The researcher and art director share visual research. In the existing notes keep a small reference library with the page, date, screenshot, purpose and one tradeoff. For two distinct sources derive an observation, the resulting design decision and an observable test before opening the existing README. Test what the reader can do as well as what they can see. Respect offline constraints, use verifiable saved sources where available and flag gaps if blocked.
+3. Strategy. Compare at least three independent product positions, then audit the existing README. In `positioning.md` record the selected story, tradeoffs, first action, real demonstration, proof and deeper docs. Use the project's language. Have the art director define how a product-specific motif, typography, color and spacing connect the opening, demonstration and diagrams. The art director owns creative direction. Describe one moment that would still identify the product without the wordmark. Inventory real setup, demo, agent, evidence, citation and community destinations. Choose which belong up front and explain omissions. Avoid fabricated endorsements or a fixed set of badges. For team products, include the handoff in the product criterion. Require an answer from the opening alone. Who passes which artifact or request to which other role? For learning claims, what changes on the next task? Borrow principles from references and create original work.
+4. Competition. Dispatch three fresh, isolated design workers. Give each a common evidence brief and distinct concept direction. Do not share others' drafts, ranking or preferences. Build A, B and C separately, each with a complete first screen, actual product demo or verified reproducible example, and main content outline. Save `story.md`, `demo.md` and rendered `desktop.png` (1440px wide) and `mobile.png` (390px wide) inside each letter's folder. Differentiate the underlying promise, hierarchy and art direction. Color variants do not count.
 5. Blind comparison. Shuffle the designs and hide authors, rationale and preferences. Give cold reviewers rendered designs, the same rubric and both benchmark tests with source evidence. Compare each design with the references. In `comparison.md` save scores, objections, mapping and reasons. Choose the strongest design that passes both tests. If none qualifies or reviewers find a blocking weakness, use `reject_all`. Rework the designs within budget, refresh status and repeat blind comparison with the new digest. If blocked, report the unresolved gap. Never lower the bar to force a winner.
-6. Implement the winner in the target. Preserve unrelated edits and working links. Cite primary evidence, run commands, record a genuine product demo, verify GitHub markdown and render at 390px and 1440px in light and dark mode. Use the frontend craft gate when available. Label local previews honestly. Save `final/README.md`, `final/verification.md` and `final/{light,dark}-{390,1440}.png`.
-7. Independent acceptance. Dispatch separate cold visual, first-time reader, skeptical developer and technical evidence reviews. Store actual reports in `final/{visual,recall,skeptic,evidence}.md`. For the 20 visual points assess distinctiveness, hierarchy, consistency across the whole page and readability against the reference. Treat regressions on either benchmark test as blockers. For first impressions show the opening alone before asking what the product does, what distinguishes it and what to try. A simulated review is never a measured five-second human test. Label human and simulated results separately. Do not send anything to external participants without authorization.
+6. Implement the winner in the target. The UI engineer compares the selected concept with a refinement at matching viewport widths. Vary one meaningful detail such as type size, navigation grouping or the prominence of proof. Keep the stronger treatment and record the observable difference. The motion engineer shows the task, handoff and outcome in a demo that remains understandable with motion off. Preserve unrelated edits and working links. Cite primary evidence, run commands, record a genuine product demo, verify GitHub markdown and render at 390px and 1440px in light and dark mode. Use the frontend craft gate when available. Label local previews honestly. Save `final/README.md`, `final/verification.md` and `final/{light,dark}-{390,1440}.png`.
+7. Independent acceptance. Dispatch separate cold visual, first-time reader, skeptical developer and technical evidence reviews. Store actual reports in `final/{visual,recall,skeptic,evidence}.md`. For the 20 visual points assess distinctiveness, hierarchy, consistency across the whole page and readability against the reference. Have the cold visual reviewer inspect renders alongside the external references. Identify the primary action, find the promised resources and name the visible product demonstration on both screens. Rate product and visual criteria separately. For team products require the reviewer to name the sender, handoff and recipient in product evidence. When cross-project learning is claimed, also name the change on the next task. Mark product below if any required part is missing. A roster or one person reappearing on two projects cannot establish a handoff. A missing required user path, illegible evidence or a missing handoff required by the brief is below benchmark. Visual style alone cannot settle the judgment. Treat regressions on either benchmark test as blockers. For first impressions show the opening alone before asking what the product does, what distinguishes it and what to try. A simulated review is never a measured five-second human test. Label human and simulated results separately. Do not send anything to external participants without authorization.
 8. In `final/scorecard.yaml` record `winner` (A/B/C), `review_digest` from the review action, `blocking_findings` (list), `recall_source` (human or simulated), `recall_pass` (boolean), and integer points under `scores` using these maxima: value 20, visual 20, demo 20, differentiation 15, comprehension 10, evidence 10, mobile 5. Base points on independent reports. Fix and re-review below 90/100, failed recall, unsupported claims or open blockers. If evidence is unavailable report incomplete verification. Never self-certify, invent agent runs, or treat file checks as proof of quality.
 9. Return the winning rationale, alternatives, previews, evidence, remaining limitations and verified outcomes. For a verified user correction identify what was missed, whether it concerned staffing, skill, workflow or evaluation, and how to test the next attempt. Record this with `porg evolve outcome --result fail --summary "..." --tags topic:readme` in the project and leave it pending for review. Include README in future relevant task prompts and check for recurrence before delivery. Do not publish, push or merge without authorization.
 
@@ -52,11 +52,21 @@ search: "Which tools show an approval decision end to end?"
 product:
   url: https://example.org/product
   observation: "The demo names the reviewer who stopped a release."
+  decision: "Show the objection and the patch returned to the reviewer."
   criterion: "Can a reader identify who stopped the change and why?"
 visual:
   url: https://example.org/design
   observation: "A status symbol recurs in the illustration and the output."
+  decision: "Repeat the approval mark beside the confirmed action."
   criterion: "Can a reader trace the same decision across the page without relying on color?"
+---
+```
+
+Start `positioning.md` with YAML front matter such as the following. Choose real targets for this repository. Include at least the first action. Use inline Markdown links or HTML anchors before the first `##` or `<h2>` section. Verify visibility and click each link in the rendered page.
+
+```yaml
+---
+opening_links: ["#quickstart", "docs/report.md"]
 ---
 ```
 
@@ -72,6 +82,28 @@ product:
 visual:
   passed: false
   evidence: "All three switch from symbols to color-only labels in the demo."
+---
+```
+
+Start `final/verification.md` with YAML front matter documenting an actual iteration against the selected desktop and mobile concept renders. Include the real demo, links and command results below the metadata.
+
+```yaml
+---
+iteration: "At 390px five equal buttons left one isolated. A separate text row for references kept the main action visible."
+---
+```
+
+Start the independent `final/visual.md` with these fields. Use the current review digest from status. Rate each dimension `below`, `meets` or `exceeds` with concrete observations. Any `below` requires revision even at 100/100. Recheck the new renders after a change.
+
+```yaml
+---
+review_digest: "<from status --next --json>"
+product:
+  rating: meets
+  evidence: "The objection and revised patch are visible together."
+visual:
+  rating: below
+  evidence: "At 390px the approval mark disappears from the demo."
 ---
 ```
 

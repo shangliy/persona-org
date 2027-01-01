@@ -81,7 +81,12 @@ def test_readme_first_response(goal, tmp_path, monkeypatch, capsys):
         },
         "CONCEPTS": {"fe_taste_director", "fe_ui_engineer", "fe_motion_engineer"},
         "BLIND_COMPARISON": {"fe_taste_critic", "rev_reader"},
-        "IMPLEMENT": {"eng_dev", "pa_dogfooder"},
+        "IMPLEMENT": {
+            "eng_dev",
+            "pa_dogfooder",
+            "fe_ui_engineer",
+            "fe_motion_engineer",
+        },
         "REVIEW": {"fe_taste_critic", "dx_critic", "skeptic_dev", "rev_code"},
     }
     assert [s["name"] for s in studio["stages"]] == list(expected)
@@ -95,11 +100,18 @@ def test_readme_first_response(goal, tmp_path, monkeypatch, capsys):
 
     assert "differentiator" in stages["DISCOVERY"]["task"]
     assert "product and visual benchmarks" in stages["RESEARCH"]["task"]
+    assert "visual research" in stages["RESEARCH"]["task"]
+    assert "creative direction" in stages["POSITIONING"]["task"]
+    assert "who hands what to whom" in stages["POSITIONING"]["task"]
+    assert "before" in stages["IMPLEMENT"]["task"]
+    assert "below" in stages["REVIEW"]["task"]
     assert "art direction" in stages["POSITIONING"]["task"]
     assert "reject all" in stages["BLIND_COMPARISON"]["task"]
     assert "anonymously" in stages["BLIND_COMPARISON"]["task"]
     assert {
-        f"{c}/{f}" for c in "ABC" for f in ("story.md", "demo.md", "desktop.png")
+        f"{c}/{f}"
+        for c in "ABC"
+        for f in ("story.md", "demo.md", "desktop.png", "mobile.png")
     } <= set(stages["CONCEPTS"]["files"])
     assert {
         f"final/{theme}-{w}.png" for w in (390, 1440) for theme in ("light", "dark")

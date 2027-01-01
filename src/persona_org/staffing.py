@@ -76,7 +76,11 @@ def review_needs(goal: str) -> dict[str, str]:
     if readme_studio.is_redesign(goal):
         needs.update({role: task for role, (task, _) in readme_studio.REVIEWS.items()})
         needs["dx_product_critic"] = "Five-second cold comprehension test"
-        needs["fe_motion_engineer"] = "Plan and verify an actual product demonstration"
+        needs["research_scientist"] = "Visual research and product comparison with testable decisions"
+        needs["fe_art_director"] = "Creative direction, identity and visual hierarchy"
+        needs["fe_ui_engineer"] = "Prioritize real user paths and compare responsive variants"
+        needs["fe_motion_engineer"] = "Storyboard a real product demonstration and a static fallback"
+        needs["fe_taste_critic"] = "Blind external comparison with authority to reject all"
     return needs
 
 
