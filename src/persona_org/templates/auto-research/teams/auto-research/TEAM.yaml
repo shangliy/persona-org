@@ -1,0 +1,37 @@
+schema_version: 1
+name: auto-research
+description: Preregister one falsifiable experiment, run a matched control and independently check the result.
+roster: [research_scientist, phd_student, pareto_judge]
+blackboard:
+  state_dirname: .team
+  public_memory_file: .persona_org/public_memory.jsonl
+  public_slots:
+    protocol: {path: PROTOCOL.md, format: markdown}
+    results: {path: results.json, format: json}
+    decisions: {builtin: decisions}
+protocols:
+  free_form_debate: false
+  allowed: [HANDOFF, BLIND_REVIEW, EVIDENCE_REBUTTAL]
+  rebuttal_requires_changed_slots: [results]
+  handoff_max_tokens: 2000
+human_gates:
+  advisor_verdicts_requiring_confirm: [KILL]
+  verdicts_requiring_confirm: [KILL]
+  memory_tiers_requiring_confirm: [T2, T3]
+circuit_breakers:
+  max_rejected_rounds: 2
+  max_stagnant_rounds: 2
+  on_trip_persona: research_scientist
+loop_policy:
+  stop_verdicts: [APPROVE, KILL]
+task_routes:
+  experiment_cycle:
+    description: Record the control and falsifier, update results and audit anonymous evidence.
+    steps:
+      - {persona: research_scientist, protocol: HANDOFF}
+      - {persona: phd_student, protocol: EVIDENCE_REBUTTAL}
+      - {persona: pareto_judge, protocol: BLIND_REVIEW}
+  blind_audit:
+    description: Recheck the protocol and anonymous results independently.
+    steps:
+      - {persona: pareto_judge, protocol: BLIND_REVIEW}

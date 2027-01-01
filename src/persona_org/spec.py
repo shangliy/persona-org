@@ -671,6 +671,27 @@ def load_team(
     for rname, rspec in routes.items():
         if not isinstance(rspec, dict) or not isinstance(rspec.get("steps"), list) or not rspec["steps"]:
             raise ValueError(f"Invalid task route {rname!r} in {path}")
+        if "retrospect" in rspec and (rspec["retrospect"] is not True or "sequence" not in rspec):
+            raise ValueError("Retrospect requires a Sequence with retrospect: true")
+        if "sequence" in rspec:
+            phases = rspec["sequence"]
+            if not isinstance(phases, list) or not phases:
+                raise ValueError(f"Empty sequence in {rname!r}")
+            start = 0
+            for phase in phases:
+                end = phase.get("end") if isinstance(phase, dict) else None
+                if type(end) is not int or not start < end <= len(rspec["steps"]):
+                    raise ValueError(f"Invalid sequence boundary in {rname!r}")
+                exits = phase.get("stop_on")
+                limit = phase.get("max_rounds")
+                minimum = phase.get("min_rounds", 1)
+                if (type(limit) is not int or type(minimum) is not int or not 1 <= minimum <= limit
+                        or not isinstance(exits, list)
+                        or not all(isinstance(v, str) and v for v in exits) or (limit > 1 and not exits)):
+                    raise ValueError(f"Invalid sequence loop in {rname!r}")
+                start = end
+            if start != len(rspec["steps"]):
+                raise ValueError(f"Incomplete sequence in {rname!r}")
         par_actors: dict[str, set[str]] = {}
         par_gate_out: dict[str, set[str]] = {}
         for step in rspec["steps"]:

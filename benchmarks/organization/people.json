@@ -1,0 +1,28 @@
+{
+  "architect": ["spec-and-architecture-design"],
+  "engineer": ["verified-engineering-loop"],
+  "blind_reviewer": ["code-and-security-audit"],
+  "qa_scout": [],
+  "principal_architect": [],
+  "founder_twin": [],
+  "brand_strategist": ["devrel-gtm-launch-playbook"],
+  "storyteller": [],
+  "geo_semantic_eng": [],
+  "gtm_operator": ["devrel-gtm-launch-playbook"],
+  "fe_art_director": ["frontend-taste-and-shaders"],
+  "fe_ui_engineer": ["frontend-taste-and-shaders"],
+  "fe_motion_engineer": [],
+  "fe_taste_critic": ["frontend-taste-and-shaders"],
+  "reader_critic": [],
+  "dx_product_critic": [],
+  "skeptical_buyer": [],
+  "market_scout": [],
+  "professor": ["paper-craft"],
+  "reviewer": ["pre-submit-review"],
+  "research_scientist": ["scientific-critical-thinking"],
+  "pareto_judge": ["scientific-eval-forensics"],
+  "phd_student": {
+    "writer": ["paper-craft", "latex-paper-en", "citation-management"],
+    "operator": ["scientific-eval-forensics", "local-vram-and-microswarm-budgeter"]
+  }
+}

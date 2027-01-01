@@ -190,6 +190,16 @@ def _workspace_trace_digest(project_dir: Path) -> str:
     return canonical_sha256(parts)
 
 
+def _reflection_inputs(root, all_rows):
+    gate_rows = [r for r in all_rows if r.get("record_type") == "GATE" or (
+        r.get("record_type") == "DECISION" and r.get("protocol") == "GATE"
+        and r.get("provider") == "deterministic" and not r.get("advisory")
+    )]
+    human_rows = [r for r in all_rows if r.get("record_type") == "HUMAN_RESOLUTION"]
+    outcomes = read_outcomes(root)
+    return gate_rows, human_rows, outcomes
+
+
 class GrowthDirector:
     """Global Meta-Coach that reflects on completed missions and routes growth to People, Skills, and org.py."""
 
@@ -334,9 +344,7 @@ class GrowthDirector:
         proj_id = sched.project.spec.project_id if sched.project else root.name
         all_rows = sched.bb.read_decisions()
         decisions = [r for r in all_rows if r.get("record_type") == "DECISION"]
-        gate_rows = [r for r in all_rows if r.get("record_type") == "GATE"]
-        human_rows = [r for r in all_rows if r.get("record_type") == "HUMAN_RESOLUTION"]
-        outcomes = read_outcomes(root)
+        gate_rows, human_rows, outcomes = _reflection_inputs(root, all_rows)
 
         # Resolve concrete People participating in this workspace
         reg_ppl = PeopleRegistry(root, global_dir=self.global_people_dir)
@@ -678,6 +686,7 @@ class GrowthDirector:
                 "last_reflected_at": _now_iso(),
                 "status": "REFLECTED",
                 "new_proposals_count": len(new_proposals),
+                "new_proposal_ids": [p["proposal_id"] for p in new_proposals],
             }
             self._save_state(st)
 

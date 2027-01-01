@@ -1,0 +1,54 @@
+{
+  "porg": {
+    "route": "dev_cycle",
+    "creator": "engineer",
+    "reviewer": "blind_reviewer",
+    "goals": {
+      "zh": "改进 porg 组织与分工，消除重复交接，并验证旧流程不会回退。",
+      "en": "Improve porg team handoffs and replay old failures to check for regressions.",
+      "mixed": "Fix a bug in porg's AutoResearch queue so a restart cannot issue duplicate jobs. Deliver a code patch and unit test."
+    }
+  },
+  "readme": {
+    "route": "readme_studio",
+    "creator": "engineer",
+    "reviewer": "fe_taste_critic",
+    "goals": {
+      "zh": "优化这个 repo 的 README",
+      "en": "Redesign this repository's README to show how the team works together.",
+      "mixed": "重写 AutoResearch 项目的 README，展示产品协作过程和第一次运行。"
+    }
+  },
+  "paper": {
+    "route": "paper_iteration",
+    "creator": "phd_student",
+    "specialist": "writer",
+    "reviewer": "reviewer",
+    "goals": {
+      "zh": "修订论文，核对主要主张与实验依据，处理评审阻塞。",
+      "en": "Revise the manuscript and resolve the referee's concern about missing evidence.",
+      "mixed": "修订 AutoResearch benchmark 论文，对照原始日志逐条回应审稿意见。"
+    }
+  },
+  "autoresearch": {
+    "route": "experiment_cycle",
+    "creator": "phd_student",
+    "specialist": "operator",
+    "reviewer": "pareto_judge",
+    "goals": {
+      "zh": "为 AutoResearch 的实验比较预注册可证伪假设，执行等预算复验与消融。",
+      "en": "Run an automated research experiment with matched budgets, fresh seeds and a held-out test.",
+      "mixed": "复现论文里的实验，用 AutoResearch 做等预算复验。只交实验记录和留出集结果。"
+    }
+  },
+  "gtm": {
+    "route": "gtm_cycle",
+    "creator": "gtm_operator",
+    "reviewer": "skeptical_buyer",
+    "goals": {
+      "zh": "为 GTM 设计可验证的开发者触达实验，检查定位、证据与真实反馈，不对外发布。",
+      "en": "Plan a go-to-market test for developers. Prepare a draft only.",
+      "mixed": "为论文写作工具做市场验证，只交开发者触达方案，不发布。"
+    }
+  }
+}

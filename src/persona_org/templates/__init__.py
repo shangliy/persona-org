@@ -14,6 +14,7 @@ TEMPLATES_ROOT = Path(__file__).resolve().parent
 TEMPLATE_CATEGORIES: dict[str, str] = {
     "paper-iteration": "research-paper",
     "research-team": "research-paper",
+    "auto-research": "auto-research",
     "software-dev": "coding-software",
     "code-review": "coding-software",
     "gtm-brand": "gtm-brand",
@@ -24,6 +25,7 @@ TEMPLATE_CATEGORIES: dict[str, str] = {
 DEFAULT_GOAL_CONFIRMERS: dict[str, list[str]] = {
     "paper-iteration": ["professor", "reviewer"],
     "research-team": ["advisor", "referee"],
+    "auto-research": ["research_scientist", "pareto_judge"],
     "software-dev": ["architect", "blind_reviewer"],
     "code-review": ["architect", "blind_reviewer"],
     "gtm-brand": ["brand_strategist", "skeptical_buyer"],

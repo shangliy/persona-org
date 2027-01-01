@@ -10,13 +10,13 @@ import shlex
 import shutil
 from typing import Any
 
-from . import readme_studio
-from .project import ProjectRuntime, infer_template_for_goal
+from . import planning, readme_studio
+from .project import DEFAULT_CRITERIA, ProjectRuntime, infer_template_for_goal
 from .providers import ProviderError, ProviderRegistry
 from .scheduler import TaskScheduler
 from .spec import discover_teams, validate_organization
 from .staffing import (
-    prepare_reviews, refresh_proposal, review_candidates, review_needs,
+    needs_organization_research, prepare_reviews, refresh_proposal, review_candidates, review_needs,
     review_skills, team_summary, visual_surface,
 )
 from .templates import scaffold_project
@@ -25,6 +25,7 @@ from .templates import scaffold_project
 PRIMARY_CYCLE_ROUTES: dict[str, str] = {
     "paper-iteration": "paper_iteration",
     "research-team": "idea_triage",
+    "auto-research": "experiment_cycle",
     "software-dev": "dev_cycle",
     "code-review": "review_cycle",
     "gtm-brand": "gtm_cycle",
@@ -350,6 +351,14 @@ def scaffold_starter_artifacts(
             force=force,
         ):
             created.append(str(paper_tex))
+    elif template == "auto-research":
+        protocol = target_dir / "PROTOCOL.md"
+        if _write_if_missing(
+            protocol, f"# {goal.strip()}\n\n## Hypothesis and falsifier\n\n"
+            "## Control, seeds and equal budget\n\n## Held-out check and stop rule\n",
+            force=force,
+        ):
+            created.append(str(protocol))
     elif template == "research-team":
         pitch = target_dir / "pitch_v1.md"
         if _write_if_missing(
@@ -502,17 +511,19 @@ def _auto_staff_project(sched: TaskScheduler) -> dict[str, str]:
     all_people = sched.people.list_all(include_inactive=False)
     sp = sched.project.spec
     goal = sp.goal or {}
-    criteria = " ".join(str(c) for c in (goal.get("acceptance_criteria") or ()))
+    # Generated scaffolding text has no bearing on the fit of a specialist.
+    criteria = " ".join(str(c) for c in (goal.get("acceptance_criteria") or ()) if c not in DEFAULT_CRITERIA)
+    description = "" if sp.description.startswith("Auto-generated persona-org project using template") else sp.description
     tags = " ".join(f"{k} {v}" for k, v in (sp.tags or {}).items())
     task_text = " ".join(
-        part for part in (sp.name, sp.description, str(goal.get("statement") or ""), criteria, tags) if part
+        part for part in (sp.name, description, str(goal.get("statement") or ""), criteria, tags) if part
     )
     for role in sched.team.roster:
         if role in assigned:
             continue
         pspec = sched.personas.get(role)
         pref_skills = tuple(pspec.skills) if pspec is not None else ()
-        pref_skills += review_skills(role)
+        pref_skills += planning.SKILLS.get(sched.team.name, {}).get(role) or review_skills(role)
         best_cand = sched.people.select_best(
             role,
             task_text=task_text,
@@ -533,6 +544,19 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
     state = sched.load_state()
     inbox = collect_inbox(sched)
     st = str(state.get("status") or "IDLE")
+    route = pick_primary_route(sched)
+    checkpoint = None
+    if "sequence" in sched.team.task_routes[route]:
+        from .durable import sequence_path
+        from .sync_graph import SyncGraph
+        checkpoint = SyncGraph(sequence_path(sched)).state
+        if checkpoint.get("intent"):
+            return {"action": "RECONCILE_REQUIRED", "reason": "Interrupted dispatch"}
+        if checkpoint.get("reason") in {
+            "KILL", "GATE_FAIL", "ROUND_LIMIT", "HUMAN_OVERRIDE", "REVIEW_REQUIRED",
+            "RECONCILE_REQUIRED", "BUDGET_LIMIT", "PLAN_CHANGED", "PIVOT_REQUIRED",
+        }:
+            return {"action": "REVIEW_REQUIRED", "reason": checkpoint["reason"]}
 
     pending_runs = [str(r) for r in (state.get("pending_run_ids") or []) if r]
     if not pending_runs and state.get("pending_run_id"):
@@ -602,7 +626,23 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
         if (sched.project.team_dir / "readme-studio.enabled").is_file() and readme_studio.is_redesign(sched.project.spec.goal["statement"]):
             return readme_studio.next_stage(sched.project)
 
-    route = pick_primary_route(sched)
+    if checkpoint is not None:
+        if checkpoint.get("status") == "done":
+            if sched.team.task_routes[route].get("retrospect"):
+                from .workflow_contract import validate_workflow
+                try:
+                    validate_workflow(sched, route, "run")
+                except (ValueError, OSError, KeyError, TypeError) as exc:
+                    return {"action": "RECONCILE_REQUIRED", "reason": str(exc)}
+            return {"action": "DONE", "reason": "Sequence complete"}
+        if checkpoint.get("reason") == "RETROSPECT_NEEDS_EVIDENCE":
+            from .growth import _workspace_trace_digest
+            if checkpoint.get("skipped_trace") == _workspace_trace_digest(sched.workspace_root):
+                return {"action": "RETROSPECT_NEEDS_EVIDENCE",
+                        "reason": "Await an observed outcome before resuming the retrospective."}
+        return {"action": "RESUME_SEQUENCE", "route": route,
+                "reason": checkpoint.get("reason") or "Advance the compiled Sequence",
+                "command": f"porg --workspace {sched.workspace_root} run --resume"}
     steps = sched.team.task_routes[route]["steps"]
     decisions = [r for r in sched.bb.read_decisions() if r.get("record_type") == "DECISION"]
 
@@ -787,7 +827,10 @@ def start_project(
             sched.project.assign_person(role, person_id)
             final_assignments[role] = person_id
     existing = final_assignments.copy()
-    needs = review_needs(" ".join([saved_goal, *map(str, created["acceptance_criteria"])])) if auto_staff else {}
+    planned = auto_staff or (sched.project.team_dir / "workflow-proposal.json").is_file()
+    needs = review_needs(" ".join([saved_goal, *map(str, created["acceptance_criteria"])])) if planned else {}
+    if planned and needs_organization_research(sched):
+        needs["research_scientist"] = "Compare organization alternatives and replay historical failures"
     if auto_staff and not mismatch:
         sched = prepare_reviews(sched, needs)
         final_assignments = _auto_staff_project(sched)
@@ -820,9 +863,16 @@ def start_project(
     if mismatch:
         out["next_step"] = "Goal mismatch. Review the saved goal or use a fresh project directory."
         return out
+    if planned or studio:
+        out["team_plan"]["workflow"] = planning.propose(
+            sched, out["team_plan"], pick_primary_route(sched), rounds
+        )
     changed = refresh_proposal(sched, out["team_plan"])
-    if studio and (changed or (not auto_approve_criteria and goal["status"] == "proposed")):
-        out["first_response"] = readme_studio.first_response(saved_goal, out["team_plan"])
+    if (planned or studio) and (changed or (not auto_approve_criteria and goal["status"] == "proposed")):
+        team = out["team_plan"]
+        intro = (readme_studio.first_response(saved_goal, team) if studio
+                 else readme_studio.team_table(saved_goal, team))
+        out["first_response"] = intro + "\n\n" + planning.render(team)
     if studio and not marker.exists():
         marker.touch(exist_ok=False)
     if changed:
@@ -830,7 +880,8 @@ def start_project(
         out["next_step"] = "The goal, team or budget changed. Confirm the revised proposal before launch."
         write_board_markdown(sched)
         return out
-    invalid = [gap for gap in out["team_plan"]["gaps"] if gap["person_id"] and not gap["advisory"]]
+    invalid = [gap for gap in out["team_plan"]["gaps"]
+               if not gap["advisory"] and (gap["person_id"] or needs_organization_research(sched))]
     if invalid:
         write_board_markdown(sched)
         out["next_step"] = "Resolve unavailable primary assignments before launching the team."
@@ -883,7 +934,9 @@ def start_project(
         run_res = sched.run_loop(
             route,
             provider_resolver=resolver,
-            task_prompt=idea.strip(),
+            task_prompt=idea.strip() + (
+                "\n" + out["team_plan"]["workflow"]["evidence"] if planned else ""
+            ),
             max_rounds=rounds,
             context_tags=context_tags or {},
         )

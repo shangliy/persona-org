@@ -5,7 +5,7 @@ Zero `exec()` / `eval()`: parses a strict declarative Python AST subset supporti
   - `Person(id, role, ...)` / `Person.use(id, role, ...)`
   - `Slot(name, path, ...)`
   - `Step(...)` / `person.blind_review(...)` / `person.verdict(...)` / `person.evidence_rebuttal(...)` / `person.handoff(...)`
-  - `Loop(...)` / `Parallel(...)`
+  - `Sequence(...)` / `Loop(...)` / `Parallel(...)` / terminal `Retrospect()`
 """
 
 from __future__ import annotations
@@ -163,6 +163,9 @@ class OrgLoopDef:
     human_gate: list[str] = field(default_factory=list)
     stop_on: list[str] = field(default_factory=list)
     steps: list[OrgStepDef] = field(default_factory=list)
+    sequence: list[dict[str, Any]] | None = None
+    retrospect: bool = False
+    min_rounds: int = 1
 
 
 @dataclass
@@ -216,6 +219,8 @@ class _SafeOrgASTEvaluator:
         self.slots: list[OrgSlotDef] = []
         self.gates: list[OrgGateDef] = []
         self.loop: OrgLoopDef | None = None
+        self.loops: list[OrgLoopDef] = []
+        self.retrospect = None
         self._parallel_idx = 0
 
     def parse(self, source: str) -> CompiledOrgIR:
@@ -252,6 +257,10 @@ class _SafeOrgASTEvaluator:
         if self.loop is None or not self.loop.steps:
             raise OrgDSLCompileError("org.py must declare a `Loop(..., steps=[...])` with at least one step")
 
+        if self.loop.sequence is None and any(loop.min_rounds > 1 for loop in self.loops):
+            raise OrgDSLCompileError("min_rounds > 1 requires a Loop inside Sequence")
+        if self.retrospect is not None and not self.loop.retrospect:
+            raise OrgDSLCompileError("Retrospect() must terminate the root Sequence")
         ir = CompiledOrgIR(
             project=self.project,
             people=self.people,
@@ -340,11 +349,18 @@ class _SafeOrgASTEvaluator:
                 return self._build_step(args, kw)
             if fname == "Parallel":
                 return self._build_parallel(args, kw)
+            if fname == "Retrospect":
+                if args or kw or self.retrospect is not None:
+                    raise OrgDSLCompileError("Use one Retrospect() with no arguments")
+                self.retrospect = object()
+                return self.retrospect
+            if fname == "Sequence":
+                return self._build_sequence(args, kw)
             if fname == "Loop":
                 return self._build_loop(args, kw)
             raise OrgDSLCompileError(
                 f"Line {call.lineno}: unknown/disallowed function `{fname}` "
-                "(allowed: Project, Person, Slot, Gate, Step, Parallel, Loop)"
+                "(allowed: Project, Person, Slot, Gate, Step, Parallel, Loop, Sequence, Retrospect)"
             )
 
         # 2. Method calls: Person.use(...) or <person_var>.<protocol>(...) or <gate_var>.check(...)
@@ -638,6 +654,8 @@ class _SafeOrgASTEvaluator:
         return out
 
     def _build_loop(self, args: list[Any], kw: dict[str, Any]) -> OrgLoopDef:
+        if "retrospect" in kw:
+            raise OrgDSLCompileError("Place Retrospect() at the end of Sequence, outside Loop")
         raw_steps = _require_list(
             kw.get("steps") if "steps" in kw else (args[0] if args else []),
             field_name="steps",
@@ -650,9 +668,15 @@ class _SafeOrgASTEvaluator:
                 flat_steps.append(item)
             else:
                 raise OrgDSLCompileError(f"Loop steps must be Step or Parallel(...), got {type(item).__name__}")
+        minimum = kw.get("min_rounds", 1)
+        maximum = kw.get("max_rounds", 3)
+        if "min_rounds" in kw and (type(minimum) is not int or type(maximum) is not int
+                                   or not 1 <= minimum <= maximum):
+            raise OrgDSLCompileError("Expected integers 1 <= min_rounds <= max_rounds")
         ldef = OrgLoopDef(
+            min_rounds=minimum,
             name=str(kw.get("name") or "main_cycle").strip(),
-            max_rounds=int(kw.get("max_rounds", 3)),
+            max_rounds=int(maximum),
             human_gate=[
                 str(v).strip() for v in _require_list(kw.get("human_gate"), field_name="human_gate") if str(v).strip()
             ],
@@ -661,8 +685,46 @@ class _SafeOrgASTEvaluator:
             ],
             steps=flat_steps,
         )
+        if self.loop and self.loop.sequence:
+            raise OrgDSLCompileError("Sequence must be the only root workflow")
+        self.loops.append(ldef)
         self.loop = ldef
         return ldef
+
+    def _build_sequence(self, args: list[Any], kw: dict[str, Any]) -> OrgLoopDef:
+        if args or set(kw) - {"name", "steps", "human_gate"} or (self.loop and self.loop.sequence):
+            raise OrgDSLCompileError("Expected one Sequence(name=..., steps=..., human_gate=...)")
+        items = _require_list(kw.get("steps"), field_name="steps")
+        terminal = self.retrospect is not None and bool(items) and items[-1] is self.retrospect
+        if terminal:
+            items = items[:-1]
+            if not self.loops:
+                raise OrgDSLCompileError("Retrospect() requires a declared Loop in this Sequence")
+        if {id(x) for x in self.loops} != {id(x) for x in items if isinstance(x, OrgLoopDef)}:
+            raise OrgDSLCompileError("All loops must belong directly to Sequence")
+        root = OrgLoopDef(name=str(kw.get("name") or "main_sequence"), max_rounds=1, sequence=[])
+        root.retrospect = terminal
+        root.human_gate = [str(v).strip() for v in _require_list(kw.get("human_gate"), field_name="human_gate")]
+        for item in items:
+            if isinstance(item, OrgLoopDef):
+                if item.max_rounds < 1 or not item.stop_on:
+                    raise OrgDSLCompileError("Sequence loop requires positive max_rounds and stop_on")
+                body, limit, exits = item.steps, item.max_rounds, item.stop_on
+                root.human_gate.extend(item.human_gate)
+                root.max_rounds = max(root.max_rounds, limit)
+            else:
+                body = item if isinstance(item, list) else [item]
+                limit, exits = 1, []
+            if not body or not all(isinstance(st, OrgStepDef) for st in body):
+                raise OrgDSLCompileError("Expected Step, Parallel or non-empty Loop in Sequence")
+            if any(st.parallel_group and st.gate for st in body):
+                raise OrgDSLCompileError("Parallel gates are unsupported in Sequence")
+            root.steps.extend(body)
+            root.sequence.append({"end": len(root.steps), "max_rounds": limit, "stop_on": exits})
+            if isinstance(item, OrgLoopDef) and item.min_rounds > 1:
+                root.sequence[-1]["min_rounds"] = item.min_rounds
+        self.loop = root
+        return root
 
 
 def _static_check_ir(ir: CompiledOrgIR) -> None:
@@ -927,6 +989,24 @@ def parse_org_dsl(source: str) -> CompiledOrgIR:
     return _SafeOrgASTEvaluator().parse(source)
 
 
+def compiled_steps(loop: OrgLoopDef) -> list[dict[str, Any]]:
+    route_steps: list[dict[str, Any]] = []
+    for st in loop.steps:
+        if st.protocol == "GATE" or st.gate:
+            g_step: dict[str, Any] = {"gate": st.gate, "protocol": "GATE"}
+            if st.parallel_group:
+                g_step["parallel_group"] = st.parallel_group
+            route_steps.append(g_step)
+            continue
+        step_dict: dict[str, Any] = {"persona": st.role, "protocol": st.protocol}
+        if st.skills:
+            step_dict["skills"] = list(st.skills)
+        if st.parallel_group:
+            step_dict["parallel_group"] = st.parallel_group
+        route_steps.append(step_dict)
+    return route_steps
+
+
 def compile_org_source(
     source: str,
     dest_dir: Path,
@@ -1092,20 +1172,7 @@ def compile_org_source(
     used_protocols = sorted({st.protocol for st in ir.loop.steps} | {"HANDOFF", "VERDICT"})
     trip_persona = next((p.role for p in ir.people if p.role_type == "advisor"), ir.people[0].role)
 
-    route_steps: list[dict[str, Any]] = []
-    for st in ir.loop.steps:
-        if st.protocol == "GATE" or st.gate:
-            g_step: dict[str, Any] = {"gate": st.gate, "protocol": "GATE"}
-            if st.parallel_group:
-                g_step["parallel_group"] = st.parallel_group
-            route_steps.append(g_step)
-            continue
-        step_dict: dict[str, Any] = {"persona": st.role, "protocol": st.protocol}
-        if st.skills:
-            step_dict["skills"] = list(st.skills)
-        if st.parallel_group:
-            step_dict["parallel_group"] = st.parallel_group
-        route_steps.append(step_dict)
+    route_steps = compiled_steps(ir.loop)
 
     gates_doc: dict[str, dict[str, Any]] = {}
     for g in ir.gates:
@@ -1163,6 +1230,13 @@ def compile_org_source(
             }
         },
     }
+    if ir.loop.sequence:
+        team_doc["task_routes"][ir.loop.name].update(
+            sequence=ir.loop.sequence,
+            source_sha256=canonical_sha256(source.strip()),
+        )
+    if ir.loop.retrospect:
+        team_doc["task_routes"][ir.loop.name]["retrospect"] = True
     if gates_doc:
         team_doc["gates"] = gates_doc
     tdir = dest / "teams" / ir.project.team
@@ -1262,6 +1336,14 @@ def decompile_project_to_org_py(workspace_root: Path, *, team_name: str | None =
     from .dx import pick_primary_route
 
     sched = TaskScheduler(workspace_root, workspace_root=workspace_root, team_name=team_name)
+    route_spec = sched.team.task_routes[pick_primary_route(sched)]
+    if "sequence" in route_spec:
+        original = Path(workspace_root) / "org.py"
+        if original.is_file():
+            source = original.read_text(encoding="utf-8")
+            if canonical_sha256(source.strip()) == route_spec.get("source_sha256"):
+                return source
+        raise ValueError("Cannot reconstruct Sequence without the original compiled org.py")
     goal_stmt = sched.project.spec.goal["statement"] if sched.project else sched.team.description
     budget = sched.project.spec.budget["max_total_usd"] if sched.project else 25.0
     max_per_run = sched.project.spec.budget.get("max_per_run_usd") if sched.project else None

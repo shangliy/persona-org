@@ -1,0 +1,205 @@
+{
+  "budget_usd": 0,
+  "independently_accepted_task_rate": null,
+  "missing_reviewer_reported": true,
+  "previews": {
+    "autoresearch/en": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": true,
+        "route": true,
+        "worker": true
+      },
+      "reviewer": "fixture_pareto_judge",
+      "route": "experiment_cycle",
+      "worker": "operator"
+    },
+    "autoresearch/mixed": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": false,
+        "route": false,
+        "worker": false
+      },
+      "reviewer": null,
+      "route": "paper_iteration",
+      "worker": "writer"
+    },
+    "autoresearch/zh": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": true,
+        "route": true,
+        "worker": true
+      },
+      "reviewer": "fixture_pareto_judge",
+      "route": "experiment_cycle",
+      "worker": "operator"
+    },
+    "gtm/en": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": true,
+        "route": true,
+        "worker": true
+      },
+      "reviewer": "fixture_skeptical_buyer",
+      "route": "gtm_cycle",
+      "worker": "fixture_gtm_operator"
+    },
+    "gtm/mixed": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": false,
+        "route": false,
+        "worker": false
+      },
+      "reviewer": null,
+      "route": "paper_iteration",
+      "worker": null
+    },
+    "gtm/zh": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": true,
+        "route": true,
+        "worker": true
+      },
+      "reviewer": "fixture_skeptical_buyer",
+      "route": "gtm_cycle",
+      "worker": "fixture_gtm_operator"
+    },
+    "paper/en": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": true,
+        "route": true,
+        "worker": true
+      },
+      "reviewer": "fixture_reviewer",
+      "route": "paper_iteration",
+      "worker": "writer"
+    },
+    "paper/mixed": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": true,
+        "route": true,
+        "worker": true
+      },
+      "reviewer": "fixture_reviewer",
+      "route": "paper_iteration",
+      "worker": "writer"
+    },
+    "paper/zh": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": true,
+        "route": true,
+        "worker": true
+      },
+      "reviewer": "fixture_reviewer",
+      "route": "paper_iteration",
+      "worker": "writer"
+    },
+    "porg/en": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": true,
+        "route": true,
+        "worker": true
+      },
+      "reviewer": "fixture_blind_reviewer",
+      "route": "dev_cycle",
+      "worker": "fixture_engineer"
+    },
+    "porg/mixed": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": false,
+        "route": false,
+        "worker": false
+      },
+      "reviewer": null,
+      "route": "experiment_cycle",
+      "worker": null
+    },
+    "porg/zh": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": true,
+        "route": true,
+        "worker": true
+      },
+      "reviewer": "fixture_blind_reviewer",
+      "route": "dev_cycle",
+      "worker": "fixture_engineer"
+    },
+    "readme/en": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": true,
+        "route": true,
+        "worker": true
+      },
+      "reviewer": "fixture_fe_taste_critic",
+      "route": "readme_studio",
+      "worker": "fixture_engineer"
+    },
+    "readme/mixed": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": true,
+        "route": true,
+        "worker": true
+      },
+      "reviewer": "fixture_fe_taste_critic",
+      "route": "readme_studio",
+      "worker": "fixture_engineer"
+    },
+    "readme/zh": {
+      "checks": {
+        "preview_only": true,
+        "proposal": true,
+        "repeat": true,
+        "review": true,
+        "route": true,
+        "worker": true
+      },
+      "reviewer": "fixture_fe_taste_critic",
+      "route": "readme_studio",
+      "worker": "fixture_engineer"
+    }
+  },
+  "runtime": null,
+  "source": "5126957b7f1021b568778429b31638631637cc980b7cbd9fb040583bd966eb20",
+  "suite": "722579c8bb9ec4c5ca235967905e117bee6061eda271b1ddc33feb8acbee1adb"
+}
