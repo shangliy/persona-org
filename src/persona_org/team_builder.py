@@ -18,7 +18,7 @@ import yaml
 
 from .org_dsl import compile_org_source
 from .people import PeopleRegistry, default_global_people_dir
-from .project import infer_template_for_goal
+from .project import delivery_template, infer_template_for_goal
 from .skills_engine import default_org_skills_dir, discover_skills
 from .spec import canonical_sha256, check_answer_guard
 
@@ -232,10 +232,12 @@ def _infer_domain_roles(
     include_storyteller: bool = True,
     parallel_builders: bool = False,
 ) -> tuple[str, list[RoleRequirement]]:
-    tmpl, inferred_domain = infer_template_for_goal(goal)
+    tmpl, inferred_domain = infer_template_for_goal(goal, domain_hint=domain)
     low = (goal or "").lower()
     if domain:
-        resolved_domain = domain
+        resolved_domain = "auto-research" if domain == "autoresearch" else domain
+    elif tmpl in {"auto-research", "paper-iteration", "gtm-brand"} or delivery_template(low) or "readme" in low:
+        resolved_domain = inferred_domain
     elif any(k in low for k in ("rsi", "self-improv", "harness", "swe-bench", "benchmark", "loop", "evolution")):
         resolved_domain = "rsi-benchmark"
     elif tmpl == "research-team" or any(k in low for k in ("paper", "sigir", "icml", "neurips", "acl", "arxiv", "latex")):
@@ -301,6 +303,16 @@ def _infer_domain_roles(
                 ),
             ]
         )
+    elif resolved_domain == "auto-research":
+        roles.extend([
+            RoleRequirement("research_scientist", "research_scientist", "Experiment lead",
+                            "research_scientist", required_skills=("scientific-critical-thinking",)),
+            RoleRequirement("phd_student", "auto_researcher", "Experiment operator",
+                            "phd_student", write=True, required_skills=("scientific-eval-forensics",)),
+            RoleRequirement("pareto_judge", "ml_pareto_judge", "Independent replication judge",
+                            "pareto_judge", blind=True, distinct_from=("phd_student",),
+                            required_skills=("scientific-eval-forensics",)),
+        ])
     elif resolved_domain == "research-paper":
         roles.extend(
             [

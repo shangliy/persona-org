@@ -612,6 +612,26 @@ class ProjectRuntime:
         return "\n".join(lines)
 
 
+def delivery_template(goal: str) -> tuple[str, str] | None:
+    """Prefer an explicit action and output to a topic noun. Leave ties to existing routing."""
+    rules = {
+        ("software-dev", "coding-software"): (
+            r"(?:交付|提交|只交)(?:代码)?(?:补丁|单元测试|回归测试)|"
+            r"\b(?:deliver|submit|provide|open) (?:an? )?(?:code patch|patch|pull request|unit tests?)\b"
+        ),
+        ("auto-research", "auto-research"): (
+            r"(?:交付|提交|只交)(?:原始)?(?:实验记录|实验结果|复验报告)|"
+            r"\b(?:replicate|reproduce|rerun)\b[^.,;]{0,60}\b(?:experiments?|ablations?|results?)\b"
+        ),
+        ("gtm-brand", "gtm-brand"): (
+            r"(?:设计|交付|只交|准备|制定)(?:开发者|用户)?(?:触达方案|获客方案|市场验证计划)|"
+            r"\b(?:prepare|write|draft|deliver) (?:an? )?(?:developer )?(?:outreach|go-to-market) plan\b"
+        ),
+    }
+    matches = [output for output, pattern in rules.items() if re.search(pattern, goal.casefold())]
+    return matches[0] if len(matches) == 1 else None
+
+
 def infer_template_for_goal(goal_text: str, domain_hint: str | None = None) -> tuple[str, str]:
     """Deterministically infer the best template and domain from a plain-language goal."""
     if domain_hint:
@@ -620,6 +640,8 @@ def infer_template_for_goal(goal_text: str, domain_hint: str | None = None) -> t
             "rsi": ("rsi-library-dev", "rsi-benchmark"),
             "rsi-benchmark": ("rsi-library-dev", "rsi-benchmark"),
             "benchmark": ("rsi-library-dev", "rsi-benchmark"),
+            "autoresearch": ("auto-research", "auto-research"),
+            "auto-research": ("auto-research", "auto-research"),
             "research": ("paper-iteration", "research-paper"),
             "research-paper": ("paper-iteration", "research-paper"),
             "paper": ("paper-iteration", "research-paper"),
@@ -636,7 +658,18 @@ def infer_template_for_goal(goal_text: str, domain_hint: str | None = None) -> t
         if dh in mapping:
             return mapping[dh]
 
-    gl = goal_text.casefold()
+    # Prefer the requested deliverable to background terms such as "benchmark".
+    gl = re.sub(r"https?://[a-z0-9./_?%&=+#~-]+", " ", goal_text.casefold())
+    if re.search(r"(?<![a-z0-9])readme(?![a-z0-9])|项目主页", gl):
+        return "software-dev", "coding-software"
+    if delivery := delivery_template(gl):
+        return delivery
+    if re.search(r"论文|稿件|审稿意见|同行评审|(?<![a-z])(?:paper|manuscript|rebuttal)s?(?![a-z])", gl):
+        return "paper-iteration", "research-paper"
+    if re.search(r"(?<![a-z])gtm(?![a-z])|go[ -]to[ -]market|市场验证|市场定位|获客实验|用户触达", gl):
+        return "gtm-brand", "gtm-brand"
+    if re.search(r"(?<![a-z])auto(?:mated)?[ _-]?research(?![a-z])|自动化?研究|自动科研|等预算复验|预注册.{0,12}假设|留出集.{0,8}复验", gl):
+        return "auto-research", "auto-research"
     if re.search(r"\b(?:rsi|self-improv\w*|benchmark|sota|terminal-bench|swe-bench|harness|library)\b", gl):
         return "rsi-library-dev", "rsi-benchmark"
     if re.search(r"\b(?:gtm|brand|linkedin|reputation|positioning|launch post|growth|outbound)\b", gl):
@@ -646,6 +679,13 @@ def infer_template_for_goal(goal_text: str, domain_hint: str | None = None) -> t
     if re.search(r"\b(?:paper|sigir|icml|neurips|arxiv|manuscript|research|ablation)\b", gl):
         return "paper-iteration", "research-paper"
     return "software-dev", "coding-software"
+
+
+DEFAULT_CRITERIA = (
+    "All required persona confirmers approve and refine the project goal before full execution.",
+    "Deliverables pass blind critic verification with zero unresolved P0 defects.",
+    "Total spend remains within configured project budget caps.",
+)
 
 
 def generate_project_yaml(
@@ -667,11 +707,7 @@ def generate_project_yaml(
     credentials: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Synthesize a clean, schema-valid PROJECT.yaml mapping ready to write to disk."""
-    criteria = acceptance_criteria or [
-        "All required persona confirmers approve and refine the project goal before full execution.",
-        "Deliverables pass blind critic verification with zero unresolved P0 defects.",
-        "Total spend remains within configured project budget caps.",
-    ]
+    criteria = acceptance_criteria or list(DEFAULT_CRITERIA)
     default_creds = credentials or [
         {
             "name": "anthropic_api",

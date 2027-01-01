@@ -1,5 +1,6 @@
 """Goal-specific, read-only review routes for the standard software team."""
 
+import json
 import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -275,6 +276,10 @@ def team_summary(
             "Existing assignment" if role in existing else "Ranked for template role"
         )
         route = role + "_review"
+        if route not in sched.team.task_routes:
+            route = next((name for name, spec in sched.team.task_routes.items()
+                          if len(spec["steps"]) == 1 and spec["steps"][0].get("persona") == role
+                          and spec["steps"][0].get("protocol") == "BLIND_REVIEW"), None)
         members.append(
             {
                 "role": role,
@@ -294,28 +299,37 @@ def refresh_proposal(sched: TaskScheduler, plan: dict[str, Any]) -> bool:
     project = sched.project
     stamp = project.team_dir / "staffing.sha256"
     goal = project.spec.goal
-    signature = canonical_sha256(
-        {
-            "goal": goal["statement"],
-            "criteria": goal["acceptance_criteria"],
-            "confirmers": goal.get("required_confirmers"),
-            "team": sched.team.sha256,
-            "assignments": project.spec.assignments,
-            "contracts": {
-                role: sched.personas[role].sha256 for role in sched.team.roster
-            },
-            "people": [
-                (m["role"], m["person_id"], m["name"], m["skills"], m["responsibility"])
-                for m in plan["members"]
-            ],
-            "gaps": plan["gaps"],
-            "budget": plan["budget"],
-        }
-    )
+    snapshot = {
+        "goal": goal["statement"],
+        "criteria": goal["acceptance_criteria"],
+        "confirmers": goal.get("required_confirmers"),
+        "team": sched.team.sha256,
+        "assignments": project.spec.assignments,
+        "contracts": {
+            role: sched.personas[role].sha256 for role in sched.team.roster
+        },
+        "people": [
+            (m["role"], m["person_id"], m["name"], m["skills"], m["responsibility"])
+            for m in plan["members"]
+        ],
+        "gaps": plan["gaps"],
+        **({"workflow": plan["workflow"]} if "workflow" in plan else {}),
+        "budget": plan["budget"],
+    }
+    workflow_path = project.team_dir / "workflow-proposal.json"
+    workflow = plan.get("workflow")
+    signature = canonical_sha256(snapshot)
     previous = stamp.read_text(encoding="utf-8") if stamp.is_file() else None
-    if previous == signature:
+    if previous == signature and (not workflow or workflow_path.exists()):
         return False
     changed = previous is not None or bool(goal.get("confirmed_by"))
+    if workflow and workflow_path.is_file() and workflow["round_limit"] is not None:
+        old_limit = json.loads(workflow_path.read_text(encoding="utf-8")).get("round_limit")
+        if isinstance(old_limit, int) and workflow["round_limit"] < old_limit:
+            # A smaller invocation can reuse approval only if every other input matches.
+            prior = {**workflow, "round_limit": old_limit}
+            if previous == canonical_sha256({**snapshot, "workflow": prior}):
+                changed = False
     if changed and goal.get("status") in ("proposed", "confirmed", "active"):
         raw = yaml.safe_load(project.project_path.read_text(encoding="utf-8"))
         raw["goal"].update(status="proposed", confirmed_by=[])
@@ -325,6 +339,10 @@ def refresh_proposal(sched: TaskScheduler, plan: dict[str, Any]) -> bool:
         project.reload()
     project.team_dir.mkdir(exist_ok=True)
 
+    if workflow:
+        with NamedTemporaryFile(mode="w", dir=project.team_dir, encoding="utf-8", delete=False) as tmp:
+            json.dump(workflow, tmp, indent=2, ensure_ascii=False)
+        Path(tmp.name).replace(workflow_path)
     with NamedTemporaryFile(mode="w", dir=project.team_dir, delete=False) as tmp:
         tmp.write(signature)
     Path(tmp.name).replace(stamp)

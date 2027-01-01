@@ -275,6 +275,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--verify-findings", dest="verify_findings", type=Path, default=None, help="Re-execute repro_cmd on critic JSON findings and keep only proven failures")
     p_run.add_argument("--verify-cwd", default=".", help="Relative workspace subdir for `--verify-findings`")
     p_run.add_argument("--verify-timeout", type=int, default=30, help="Per-finding repro timeout in seconds (1..300)")
+    p_run.add_argument("--resume", action="store_true", help="Advance a Sequence to its next wait point (executes local gates)")
     p_run.add_argument("--loop", dest="run_loop_mode", action="store_true", help="Run cyclic multi-round loop")
     p_run.add_argument("--rounds", type=int, default=3, help="Max rounds for --loop")
     p_run.add_argument("--task", default=None, help="Task route (auto-detected if omitted)")
@@ -841,6 +842,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_val = sub.add_parser("validate")
     p_val.add_argument("--strict-skills", action="store_true")
+    p_val.add_argument("--workflow", choices=("plan", "run"), help="Verify a declared Loop and terminal Retrospect, optionally with execution evidence")
 
     sub.add_parser("providers")
 
@@ -1993,6 +1995,11 @@ def main(argv: list[str] | None = None) -> int:
             return _emit({"providers": reg.detect_available(), "persona_bindings": reg.persona_bindings})
 
         if args.action == "validate":
+            if args.workflow:
+                from .workflow_contract import validate_workflow
+                scheduler = TaskScheduler(ws, workspace_root=ws, team_name=args.team,
+                                          strict_skills=args.strict_skills)
+                return _emit(validate_workflow(scheduler, pick_primary_route(scheduler), args.workflow))
             return _emit(
                 validate_organization(
                     ws,
@@ -2035,6 +2042,11 @@ def main(argv: list[str] | None = None) -> int:
             res = run_doctor(args.workspace, providers_config=args.providers_config)
             return _emit(res, pretty_kind="doctor", as_json=args.as_json)
 
+        if args.action == "run" and args.resume and (
+            args.gate or args.run_loop_mode or args.verify_findings or args.persona or args.protocol
+            or args.prompt or args.dry_run_json or args.provider != "auto"
+        ):
+            return _usage_error("--resume uses the compiled Sequence and external dispatch only", as_json=args.as_json)
         if args.action == "run" and getattr(args, "verify_findings", None) is not None:
             if (
                 getattr(args, "gate", None)
@@ -2241,6 +2253,9 @@ def main(argv: list[str] | None = None) -> int:
                     "--auto-approve-safe / --no-reflect require --loop",
                     as_json=getattr(args, "as_json", False),
                 )
+            if args.resume:
+                from .durable import run_sequence
+                return _emit(run_sequence(sched, args.task or pick_primary_route(sched)))
             if getattr(args, "gate", None):
                 rep = sched.run_gate(args.gate, prior_diff_sha256=args.prior_sha)
                 return _emit(rep, code=0 if rep["ok"] else 1)

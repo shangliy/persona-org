@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from functools import wraps
 import json
 from pathlib import Path
 import time
@@ -82,6 +83,17 @@ DEFAULT_POSITIVE_VERDICTS = frozenset(
         "READY_TO_PRODUCE",
     }
 )
+
+
+def _serialize_sequence_event(method):
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        if any("sequence" in spec for spec in self.team.task_routes.values()):
+            from .durable import writer
+            with writer(self):
+                return method(self, *args, **kwargs)
+        return method(self, *args, **kwargs)
+    return wrapped
 
 
 class TaskScheduler:
@@ -273,9 +285,12 @@ class TaskScheduler:
         context_tags: dict[str, str] | None = None,
         requested_slots: list[str] | None = None,
         require_confirmed_goal: bool = False,
+        sequence_dispatch: bool = False,
         extra_disallowed_families: list[str] | None = None,
     ) -> dict[str, Any]:
         """Validate state guards, project budget/goal gates, heterogeneity, and seal context_bundle."""
+        if "sequence" in self.team.task_routes.get(task_route, {}) and not sequence_dispatch:
+            raise ValueError("Use porg run --resume for Sequence routes")
         state = self.load_state()
         spec, chosen_protocol = self._resolve_persona_and_protocol(
             task_route, persona_name, protocol
@@ -359,6 +374,7 @@ class TaskScheduler:
         self._sync_board_markdown()
         return bundle_with_proto
 
+    @_serialize_sequence_event
     def ingest_response(
         self,
         run_id: str,
@@ -390,11 +406,22 @@ class TaskScheduler:
         if canonical_sha256(core) != recorded_sha:
             raise ValueError(f"Tampered context_bundle.json for {run_id}")
 
+        siblings = []
+        if "sequence" in self.team.task_routes.get(raw.get("task_route"), {}):
+            from .durable import sequence_siblings
+            siblings, defer_batch_state = sequence_siblings(self, raw, run_id)
+            if protocol and protocol != raw["protocol"]:
+                raise ValueError("Sequence protocol mismatch")
         persona = self.personas[raw["persona"]]
         eligible = raw["model_policy"]["eligible_families"]
         disallowed = set(raw["model_policy"].get("disallowed_families") or ())
         norm_fam = normalize_family(model_family, model=model_id)
 
+        for row in siblings:
+            peer = self.personas[row["persona"]]
+            if (peer.name in persona.model_policy.get("distinct_family_from", [])
+                    or persona.name in peer.model_policy.get("distinct_family_from", [])):
+                disallowed.add(row["model_family"])
         if norm_fam in disallowed and not str(heterogeneity_waiver_reason or "").strip():
             raise ValueError(
                 f"Model family {norm_fam!r} (from {model_family!r}) violates distinct_family_from "
@@ -509,9 +536,10 @@ class TaskScheduler:
 
         verdict = decision["verdict"]
         if not defer_batch_state:
-            if verdict in neg_verdicts:
+            votes = {verdict} | {row["verdict"] for row in siblings}
+            if votes & neg_verdicts:
                 state["rejected_rounds"] = int(state.get("rejected_rounds") or 0) + 1
-            elif verdict in pos_verdicts:
+            elif votes & pos_verdicts:
                 state["rejected_rounds"] = 0
 
         if verdict == "ESCALATE_ADVISOR":
@@ -560,6 +588,7 @@ class TaskScheduler:
         self._sync_board_markdown()
         return {"bundle": raw, "decision": decision, "state": state}
 
+    @_serialize_sequence_event
     def resolve_human_decision(
         self,
         decision_id: str,
@@ -710,6 +739,8 @@ class TaskScheduler:
             raise ValueError(
                 f"Unknown task_route {task_route!r} (valid: {sorted(self.team.task_routes)})"
             )
+        if "sequence" in self.team.task_routes[task_route]:
+            raise ValueError("Use porg run --resume for Sequence routes")
         steps = self.team.task_routes[task_route]["steps"]
         terminal = (
             set(stop_verdicts)

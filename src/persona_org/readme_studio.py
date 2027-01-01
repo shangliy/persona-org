@@ -130,12 +130,9 @@ STAGE_ROLES = {
 }
 
 
-def first_response(goal: str, team: dict[str, Any]) -> str:
-    """Render the same proposal for the chat host and the human-facing CLI."""
-    studio = team["readme_studio"]
-    people = {m["role"]: m["person_id"] for m in team["members"]}
+def team_table(goal: str, team: dict[str, Any], *, title: str = "Team") -> str:
     lines = [
-        f"## README Studio — {goal}",
+        f"## {title} — {goal}",
         "Proposed team and plan. Confirm scope, staffing and spend before dispatch. Publication requires separate approval.",
         "",
         "| Role | Person | Skills | Responsibility | Selection reason | Review route |",
@@ -143,7 +140,7 @@ def first_response(goal: str, team: dict[str, Any]) -> str:
     ]
     for m in team["members"]:
         cells = (
-            m["role"],
+            f"{m['duty']} ({m['role']})" if m.get("duty") else m["role"],
             m["person_id"],
             ", ".join(m["skills"]) or "none equipped",
             m["responsibility"],
@@ -162,6 +159,17 @@ def first_response(goal: str, team: dict[str, Any]) -> str:
             f"- Gap: {gap['role']} ({gap['reason']}) — {gap['responsibility']}"
         )
 
+    if title == "Team":
+        budget = team["budget"]
+        lines.append(f"Budget caps (USD): total {budget['max_total_usd']}, per run {budget['max_per_run_usd']}.")
+    return "\n".join(lines)
+
+
+def first_response(goal: str, team: dict[str, Any]) -> str:
+    """Render the same proposal for the chat host and the human-facing CLI."""
+    studio = team["readme_studio"]
+    people = {m["role"]: m["person_id"] for m in team["members"]}
+    lines = [team_table(goal, team, title="README Studio")]
     for index, stage in enumerate(studio["stages"], 1):
         owners = ", ".join(people.get(r, f"unfilled ({r})") for r in stage["roles"])
         lines.extend(
