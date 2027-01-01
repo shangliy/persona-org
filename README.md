@@ -113,15 +113,26 @@ workflow = Loop(name="fix_cycle", max_rounds=3, human_gate=["APPROVE_MERGE"], st
 
 ## What the benchmark showed
 
-In a small [SWE-bench Verified study](docs/TECHNICAL_REPORT.md), the shared-context reviewers approved five faulty patches in seven review turns. **All three configurations solved 4 of 6 held-out tasks.** The study predates native test gates.
+In a **live controlled open-trace ablation** ([N=60 realistic multi-function PRs](benchmarks/n60-live-gemini-realistic/REPORT.md), 6 defect families, `chmod 000` locked held-out tests, identical `gemini-3.5-flash-lite` weights across all arms, 240 archived JSONL workspaces), isolating the critic behind `blind_hidden=True` and a deterministic `Gate` cut rubber-stamping to zero and lifted held-out pass rate by **+28.3 pp** for **+19.9% token overhead**:
 
-| Measure | Single agent | Shared context | Blind review |
-| --- | ---: | ---: | ---: |
-| Faulty patches approved, held-out review turns | — | 71.4% (5/7) | 0% reported¹ |
-| Verified reproductions, evaluated opportunities | 0/2 | 0/2 | 7/7 |
-| Tasks solved on first attempt | 4/6 | 4/6 | 4/6 |
+| Measure (`N=60`, controlled `gemini-3.5-flash-lite`) | Single agent | Shared context | Blind review | Blind + Gate |
+| --- | ---: | ---: | ---: | ---: |
+| Held-out tests passed (Wilson 95% CI) | 0/60 (0.0%) | 40/60 (66.7%) | **57/60 (95.0%)** | **57/60 (95.0%)**¹ |
+| Rubber-stamped faulty PRs (sycophancy) | — | 20/60 (33.3%) | **0/60 (0.0%)** | **0/60 (0.0%)**² |
+| Autonomous Level-4 repros confirmed | 0/60 | 0/60 | **33/60 (55.0%)** | **33/60 (55.0%)**³ |
+| Unchanged-diff rebuttals blocked / ERC receipts | — | — | — | **60/60 · 60/60** |
+| Total tokens across 60 tasks | 0 | 109,155 | 114,949 | 130,947 (+19.9%) |
 
-¹ The study did not archive a separate held-out turn count for blind review. The reported 14 executable bugs came from all 10 tasks, including four development tasks. See the [report source](docs/arxiv/main.tex) for details.
+¹ Paired `Blind + Gate` vs. `Shared context`: exact two-sided McNemar `p = 4.88e-4` (discordant `+20 / -3`, bootstrap 95% CI `[+15.0, +41.7]` pp). All 3 remaining misses were caught by `Gate` (`GATE_FAIL`, 3/3 recall).  
+² Two-sided Fisher exact `p = 2.85e-7`. Shared-context sycophancy clustered where PR justifications sounded operationally plausible (`trust_boundary_path`: 0/10 vs. 10/10; `numeric_precision_guard`: 1/10 vs. 10/10).  
+³ Two-sided Fisher exact `p = 4.82e-13`. Inspect all 240 raw traces via `porg bench analyze benchmarks/n60-live-gemini-realistic/traces.jsonl` or read the [Technical Report v1.3](docs/TECHNICAL_REPORT.md) ([LaTeX](docs/arxiv/main.tex)).
+
+<details>
+<summary>Early pre-Gate SWE-bench Verified diagnostic (N=6 held-out repos)</summary>
+
+In an earlier pre-`Gate` diagnostic study on `SWE-bench Verified`, shared-context reviewers approved 5 faulty patches in 7 review turns (`71.4%`), while blind isolation reported `0%` sycophancy and `7/7` executable repro transfer (vs. `0/2` baseline, Fisher `p = 0.0278`). All three arms solved `4/6` held-out tasks on first attempt, directly motivating native `Gate(...)` and cross-family `distinct_from` checks. See [Section 3.1–3.3](docs/TECHNICAL_REPORT.md).
+
+</details>
 
 ## CLI reference
 
@@ -135,6 +146,8 @@ Run `porg templates` to explore software, research, marketing, content and bench
 | `porg status` | Inspect the next step, review inbox or live board |
 | `porg people` | List, equip, assign and share People |
 | `porg evolve` | Review learning proposals and record outcomes |
+| `porg trigger` | Lint, resolve and compile collision-free cross-host triggers (`/porg:`, `$porg-`, `@@`) |
+| `porg bench` | Run and analyze `N=60` open-trace multi-arm ablations (`--suite realistic`) |
 | `porg schema` | Inspect contracts for projects, personas and results |
 | `porg mcp` | Start the MCP server or register host skills |
 
@@ -154,6 +167,10 @@ porg --workspace ./fix-orm evolve outcome --result fail --summary "Missed token 
 porg evolve growth --approve-safe                                      # apply Person memory cards; keep Skill/org upgrades for HITL
 porg evolve install-hooks --target all                                 # non-destructive Git post-merge + GitHub Actions Evolution Audit
 porg evolve watch --root ~/projects --interval 5 --auto-approve-safe   # always-on background GrowthDirector daemon
+
+# 4. Lint & compile collision-free cross-host triggers and analyze archived N=60 traces:
+porg trigger lint --strict && porg trigger compile --host all --dest ./fix-orm --dry-run
+porg bench analyze benchmarks/n60-live-gemini-realistic/traces.jsonl
 ```
 
 </details>
@@ -166,7 +183,7 @@ Core depends **only on `PyYAML`** (HTTP adapters and JSON-RPC 2.0 MCP server use
 | Provider | Configuration | Normalized Family |
 | :--- | :--- | :--- |
 | `openai` / `deepseek` / `openrouter` / `groq` / `together` / `siliconflow` | Corresponding `*_API_KEY` env var (or `providers.yaml`) | `openai` / `deepseek` / inferred |
-| `anthropic` / `gemini` | `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` | `anthropic` / `google` |
+| `anthropic` / `gemini` / `vertex` | `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `VERTEX_API_KEY` | `anthropic` / `google` |
 | `claude-cli` / `codex-cli` / `gemini-cli` | Local CLI binary on `PATH` (auto-sandboxed for blind roles) | `anthropic` / `openai` / `google` |
 | `ollama` / `vllm` / `litellm` / `subagent` / `dry-run` | Local endpoint, `pip install ".[litellm]"`, or built-in bridge | inferred / `subagent` / `dry-run` |
 
