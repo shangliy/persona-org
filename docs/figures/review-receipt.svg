@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="838" height="350" viewBox="0 0 838 350">
+  <title>Mira’s prompt checks on a porg label printer</title>
+  <desc>Only Orbit's approved README task includes the lesson, out of five prompts.</desc>
+  <style>
+    #summary { display: none }
+    @media (max-width: 580px) {
+      #summary { display: inline }
+      #checks { display: none }
+    }
+  </style>
+  <defs>
+    <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.15" fill="#172033"/>
+    </pattern>
+    <pattern id="punch" width="21" height="12" patternUnits="userSpaceOnUse">
+      <rect x="2" y="2" width="9" height="7" rx="2" fill="#172033"/>
+    </pattern>
+    <g id="screw" stroke-width="3"><circle r="6" fill="#fff9e8"/><path d="M-4 4L4-4"/></g>
+    <g id="foot"><rect width="44" height="28" rx="6" fill="#172033"/></g>
+    <g id="vent" stroke-width="6"><path d="M0 0v22M11 0v22M22 0v22M33 0v22M44 0v22M55 0v22M66 0v22"/></g>
+    <path id="receipt" d="M0 0H485l-8 10 8 10-8 10 8 10-8 10 8 10-8 10 8 10-8 10 8 10-8 10 8 10-8 10 8 10-8 10 8 10-8 10 8 10-8 10 8 10-8 10 8 10-8 10 8 10H0Z"/>
+  </defs>
+  <rect width="838" height="350" rx="14" fill="#ffda57"/>
+  <rect width="838" height="350" rx="14" fill="url(#dots)" opacity=".19"/>
+  <g stroke="#172033" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" fill="#172033">
+    <!-- Desk and rubber feet -->
+    <path d="M23 313H342L453 264H145Z" fill="#172033"/>
+    <use href="#foot" x="57" y="279"/><use href="#foot" x="222" y="279"/>
+    <!-- Paper spool -->
+    <path d="M69 94Q69 39 111 33L204 23Q248 23 248 87V121L69 137Z" fill="#fff9e8"/>
+    <ellipse cx="201" cy="76" rx="44" ry="53" fill="#fff9e8"/>
+    <ellipse cx="201" cy="76" rx="34" ry="42" stroke-width="2" fill="none"/>
+    <ellipse cx="201" cy="76" rx="18" ry="22"/>
+    <path d="M201 65h30v22h-30a8 11 0 0 1 0-22" fill="#ff582e"/>
+    <path d="M221 113V77a11 11 0 0 1 22 0v36" fill="#ff582e"/>
+    <circle cx="232" cy="77" r="3" stroke-width="2"/>
+    <!-- Feed lever -->
+    <path d="M247 120L279 63L292 70L264 130Z" fill="#fff9e8"/>
+    <circle cx="291" cy="56" r="22" fill="#ff582e"/>
+    <path d="M281 52q2-7 9-7" stroke="#fff9e8"/>
+    <path d="M313 23l7-11m10 28 17-6m-17 28 14 3"/>
+    <!-- Enamel housing -->
+    <path d="M37 134L87 105Q96 100 109 100H306Q324 100 324 117V262Q324 274 312 280L268 300H58Z" fill="#ff582e"/>
+    <path d="M268 140L320 106Q324 110 324 122V264Q324 275 312 280L268 300Z" fill="url(#dots)"/>
+    <path d="M74 121l22-12h154" stroke="#fff9e8" stroke-width="4" fill="none"/>
+    <path d="M308 131l-17 11v134l17-9Z" stroke-width="8"/>
+  </g>
+  <!-- Five checks on continuous stock -->
+  <g transform="translate(300 76) rotate(-4)">
+    <use href="#receipt" x="8" y="11" fill="#172033"/>
+    <use href="#receipt" fill="#fff9e8" stroke="#172033" stroke-width="4"/>
+    <rect x="37" y="10" width="424" height="10" fill="url(#punch)"/>
+    <rect x="37" y="226" width="424" height="10" fill="url(#punch)"/>
+    <g id="checks">
+      <path d="M36 62H456M36 218H456" stroke="#172033" stroke-width="3"/>
+      <rect x="33" y="95" width="424" height="30" fill="#172033"/>
+      <g fill="#172033" font-family="monospace" font-weight="bold" font-size="22">
+        <text x="42" y="53" font-size="28" letter-spacing="2">MIRA</text>
+        <text x="449" y="53" text-anchor="end" font-size="28">IN PROMPT?</text>
+        <path d="M135 35h115v12H135Z" fill="#ff582e"/>
+        <text x="42" y="88">Orbit<tspan x="134">README</tspan><tspan x="242">pending</tspan><tspan x="418">NO</tspan></text>
+        <text x="42" y="118" fill="#fff9e8">Orbit<tspan x="134">README</tspan><tspan x="242">approved</tspan><tspan x="405">YES</tspan></text>
+        <text x="42" y="148">Orbit<tspan x="134">cache</tspan><tspan x="242">approved</tspan><tspan x="418">NO</tspan></text>
+        <text x="42" y="178">Atlas<tspan x="134">README</tspan><tspan x="242">approved</tspan><tspan x="418">NO</tspan></text>
+        <text x="42" y="208">Orbit<tspan x="134">README</tspan><tspan x="242">withdrawn</tspan><tspan x="418">NO</tspan></text>
+      </g>
+    </g>
+    <g id="summary" fill="#172033" font-family="monospace" font-weight="bold" font-size="44">
+      <text x="42" y="68" font-size="36">MIRA / README</text>
+      <path d="M36 84H456" stroke="#172033" stroke-width="4"/>
+      <rect x="33" y="96" width="424" height="56" fill="#172033"/>
+      <text x="44" y="139" fill="#fff9e8">Orbit<tspan x="438" text-anchor="end">YES</tspan></text>
+      <text x="44" y="203">Atlas<tspan x="438" text-anchor="end">NO</tspan></text>
+    </g>
+  </g>
+  <!-- Front plate and pressure bar -->
+  <g stroke="#172033" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" fill="#172033">
+    <path d="M300 78L315 132V270L316 315L285 299V119Z"/>
+    <path d="M315 132V270L325 273V126Z" fill="#ff582e"/>
+    <rect x="34" y="128" width="250" height="171" rx="18" fill="#ff582e"/>
+    <path d="M45 169v-20q0-11 11-11h75" fill="none" stroke="#fff9e8" stroke-width="4"/>
+    <use href="#screw" x="56" y="151"/><use href="#screw" x="263" y="151"/>
+    <path d="M34 240H284"/>
+    <use href="#vent" x="59" y="258"/>
+    <rect x="181" y="253" width="81" height="33" rx="16"/>
+    <circle cx="243" cy="269" r="13" fill="#ffda57" stroke-width="2"/>
+    <path d="M191 269h26" stroke="#fff9e8" stroke-width="3"/>
+    <!-- Custom cast lettering -->
+    <g fill="none" stroke-width="15">
+      <path d="M66 171v52M66 190a18 18 0 1 0 36 0 18 18 0 1 0-36 0"/>
+      <circle cx="141" cy="190" r="18"/>
+      <path d="M180 172v36m0-18q0-18 17-18"/>
+      <path d="M251 172v34q0 25-29 16M251 190a18 18 0 1 0-36 0 18 18 0 1 0 36 0"/>
+    </g>
+  </g>
+</svg>
