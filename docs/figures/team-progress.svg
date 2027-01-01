@@ -1,20 +1,57 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 186" width="840" height="186" role="img" aria-labelledby="title">
-  <title id="title">Team learning. A person can keep a lesson, a team can share a skill, a workflow can require a check.</title>
-  <rect width="840" height="186" rx="14" fill="#f8f5e8"/>
-  <g stroke="#133cd5" stroke-width="11" fill="none">
-    <path d="M0 61h295q16 0 29-13l12-12q13-13 30-13h188q15 0 28 13l12 12q13 13 29 13h217"/>
-    <path stroke="#dc511e" d="M295 61h545"/>
-  </g>
-  <g fill="#fff" stroke="#14263a" stroke-width="6">
-    <circle cx="134" cy="61" r="17"/>
-    <rect x="403" y="8" width="34" height="69" rx="17"/>
-    <circle cx="706" cy="61" r="27" fill="#ffe16a"/>
-    <path d="m693 60 9 9 17-19" fill="none"/>
-  </g>
-  <g font-family="Helvetica,Arial,sans-serif" text-anchor="middle" fill="#14263a" font-weight="700" font-size="36" letter-spacing="-1">
-    <text x="134" y="125">Person</text><text x="420" y="125">Team</text><text x="706" y="125">Workflow</text>
-    <g font-size="31" font-weight="400">
-      <text x="134" y="161">Keep a lesson</text><text x="420" y="161">Share a skill</text><text x="706" y="161">Run a check</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 164" width="840" height="164" role="img" aria-labelledby="title desc">
+  <title id="title">Three ways to change how a team works</title>
+  <desc id="desc">A notebook for a personal lesson, a toolbox for a reusable skill, and a set of connected steps for a workflow.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#110d37"/><stop offset="1" stop-color="#302160"/>
+    </linearGradient>
+    <path id="star" d="M0 -8h3v5h5v5H3v6h-5V2h-6v-5h6v-5Z"/>
+    <g id="node">
+      <path d="M-18 -14h4v-4h28v4h4v28h-4v4h-28v-4h-4Z" fill="#080d32"/>
+      <path d="M-14 -10h4v-4h20v4h4v20h-4v4h-20v-4h-4Z" fill="currentColor"/>
+      <path d="M-10 -10H8v4H-6v7h-4Z" fill="#fff5cd"/>
+      <path d="M-8 10h16V6h4V-6H8V6H-8Z" fill="#371148" opacity=".5"/>
     </g>
+  </defs>
+  <rect width="840" height="164" rx="12" fill="url(#sky)"/>
+  <g fill="#8d82dc">
+    <use href="#star" x="54" y="56"/><use href="#star" x="323" y="94"/>
+    <use href="#star" x="533" y="41"/><use href="#star" x="779" y="91"/>
+    <path d="M30 108h5v5h-5zm166-77h5v5h-5zm33 63h4v4h-4zm76-62h4v4h-4zm35 30h5v5h-5zm146 24h4v4h-4zm126-8h5v5h-5zm28-43h4v4h-4zm170 16h4v4h-4z"/>
+  </g>
+  <g fill="#ffdc86"><use href="#star" x="219" y="65"/><use href="#star" x="358" y="35"/><use href="#star" x="627" y="98"/></g>
+  <g shape-rendering="crispEdges">
+    <!-- A ribbon bookmark and a star embossed on the cover. -->
+    <g transform="translate(100 16) scale(4)">
+      <path fill="#080d32" d="M2 0h16v21H2v-1H0V2h1V1h1Z"/>
+      <path fill="#11858e" d="M2 1h15v15H2v1H1V2h1Z"/>
+      <path fill="#50e2c6" d="M5 1h12v14H5z"/>
+      <path fill="#adfff1" d="M2 1h15v1H2zM1 2h1v14H1z"/>
+      <path fill="#ffedbc" d="M2 17h14v3H2z"/>
+      <path fill="#cd8880" d="M3 18h13v1H3z"/>
+      <path fill="#ff6748" d="M11 17h3v6h-1v-1h-1v1h-1z"/>
+      <path fill="#25527a" d="M10 4h2v2h1v1h3v2h-2v1h-1v3h-1v-1h-2v1H9v-3H8V9H6V7h3V6h1Z"/>
+      <path fill="#ffde75" d="M10 5h2v2h1v1h2v1h-3v2h-2V9H7V8h2V7h1Z"/>
+    </g>
+    <!-- A latched toolbox. -->
+    <g transform="translate(368 22) scale(4)">
+      <path fill="#090d32" d="M7 5V1h1V0h10v1h1v4h5v1h1v2h1v11h-1v1H1v-1H0V8h1V6h1V5zm3 0h6V3h-6z" fill-rule="evenodd"/>
+      <path fill="#ffb852" d="M8 5V1h10v4h-1V2H9v3zM2 6h22v2H2z"/>
+      <path fill="#ff6940" d="M1 8h24v3H1zM1 12h24v7H1z"/>
+      <path fill="#ffe290" d="M2 6h21v1H2zM1 8h1v2H1zM1 12h1v5H1z"/>
+      <path fill="#bb3558" d="M23 8h2v3h-2zM23 12h2v7H1v-2h22z"/>
+      <path fill="#101938" d="M4 10h4v5H4zM18 10h4v5h-4z"/>
+      <path fill="#ffda6a" d="M5 10h2v4H5zM19 10h2v4h-2z"/>
+      <path fill="#fff4cf" d="M5 10h2v2H5zM19 10h2v2h-2z"/>
+    </g>
+    <!-- One decision connects the review to both possible next steps. -->
+    <path d="M658 60h42V34h40m-40 26v28h40" fill="none" stroke="#0a0b2b" stroke-width="14"/>
+    <path d="M658 60h42V34h40m-40 26v28h40" fill="none" stroke="#c8b6ff" stroke-width="6"/>
+    <use href="#node" x="660" y="60" color="#9884ff"/>
+    <use href="#node" x="740" y="34" color="#51e2c7"/>
+    <use href="#node" x="740" y="88" color="#ffc046"/>
+  </g>
+  <g fill="#ffedbc" font-family="monospace" text-anchor="middle" font-size="31" font-weight="bold">
+    <text x="140" y="143">Lesson</text><text x="420" y="143">Skill</text><text x="700" y="143">Workflow</text>
   </g>
 </svg>
