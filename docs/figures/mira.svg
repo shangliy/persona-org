@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="304" viewBox="0 0 830 304">
+<title>Mira, blind reviewer for Atlas and Orbit</title>
+<defs>
+<clipPath id="frame"><rect width="830" height="304" rx="10"/></clipPath>
+<clipPath id="photo"><rect width="200" height="163"/></clipPath>
+<pattern id="cloth" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 1H4M1 0V4" stroke="#b6c19f" opacity=".15"/></pattern>
+<pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle r="1.2" cx="2" cy="2" fill="#993923" opacity=".6"/></pattern>
+<filter id="paper"><feTurbulence baseFrequency=".56" numOctaves="3" stitchTiles="stitch"/></filter>
+<style>
+text {fill:#192f32;font-family:Georgia,'Liberation Serif',serif}
+.label {font: bold 23px 'Courier New',monospace;letter-spacing:.3px}
+.task {font: 26px 'Helvetica Neue',Arial,sans-serif}
+</style>
+</defs>
+<g clip-path="url(#frame)">
+<rect width="830" height="304" fill="#1c514a"/>
+<rect width="830" height="304" fill="url(#cloth)"/>
+<path d="M10 10H820V294H10Z" fill="none" stroke="#dace95" stroke-dasharray="4 4" opacity=".65"/>
+<g transform="translate(255 28) rotate(1 270 125)">
+<rect x="3" y="7" width="542" height="250" rx="4" fill="#0b2824" opacity=".7"/>
+<rect width="542" height="250" rx="4" fill="#fff6df"/>
+<path stroke="#91aaa5" d="M0 54H542M0 108H542M0 160H542M0 201H542" opacity=".74"/>
+<path stroke="#df745c" d="M43 0V250M47 0V250"/>
+<text class="label" x="64" y="37">ATLAS / LESSON</text>
+<g transform="translate(360 10) rotate(-4 74 18)">
+<rect x="0" y="0" width="154" height="36" rx="3" fill="none" stroke="#b34525" stroke-width="2.5"/>
+<text x="77" y="26" text-anchor="middle" class="label" style="fill:#ac381c;font-size:25px;letter-spacing:2px">APPROVED</text>
+</g>
+<text x="62" y="91" font-size="29" font-style="italic">“README skipped the install step.”</text>
+<path d="M339 99Q406 94 464 97" stroke="#c64c2d" stroke-width="2.2" fill="none"/>
+<text class="label" x="64" y="146">ORBIT / REVIEW PROMPTS</text>
+<path fill="#c2dfb7" d="M60 168L314 166L312 195L61 196ZM349 166L514 165L512 195L347 196Z"/>
+<text x="65" y="190" class="task">Review README</text>
+<text x="65" y="232" class="task">Review cache</text>
+<path d="M354 179l7 7 13-16" fill="none" stroke-width="4" stroke="#176644"/>
+<path d="M354 224h19" fill="none" stroke-width="3" stroke="#586965"/>
+<text x="385" y="190" class="task" style="fill:#174939;font-weight:bold">Included</text>
+<text x="385" y="232" class="task">Absent</text>
+</g>
+<g transform="translate(40 21) rotate(-4 117 130)">
+<rect x="5" y="6" width="234" height="262" rx="4" fill="#0b2824" opacity=".55"/>
+<rect width="234" height="262" rx="4" fill="#fff8e6"/>
+<g transform="translate(17 16)" clip-path="url(#photo)">
+<rect width="200" height="163" fill="#edb84f"/>
+<circle cx="106" cy="92" r="81" fill="#ffe5a0"/>
+<path fill="#192d33" d="M67 140Q26 146 31 116C7 108 20 76 32 74Q22 45 50 40Q52 10 84 13Q107 -5 131 14Q166 15 163 53Q190 64 176 91Q198 114 170 123L164 144Z"/>
+<path d="M77 91L75 121L52 137L98 168L147 130L118 117L118 84Z" fill="#d97347"/>
+<path d="M75 96L119 114L76 121Z" fill="#9d402e"/>
+<path fill="#ffa36d" d="M56 71Q42 58 43 79Q47 89 61 90Q75 119 109 119Q139 119 148 87L148 56Q130 55 121 29Q108 54 84 56L94 42Q71 61 61 57Z"/>
+<path d="M47 74L55 82M112 70L119 86L110 87" fill="none" stroke="#9d402e" stroke-width="2.5"/>
+<circle cx="55" cy="91" r="6" fill="#ffe59b"/>
+<path d="M71 61l19-5M126 54l16 2" stroke="#142931" stroke-width="4" stroke-linecap="round"/>
+<g stroke="#142931" stroke-width="4" fill="none">
+<circle cx="85" cy="75" r="19"/><circle cx="136" cy="72" r="18"/>
+<path d="M103 72Q111 67 118 71M67 70L52 68"/>
+</g>
+<g fill="#142931"><ellipse cx="90" cy="76" rx="3.5" ry="5"/><ellipse cx="139" cy="73" rx="3.5" ry="5"/><path d="M97 96Q111 102 125 93Q116 113 97 96"/></g>
+<path d="M34 64Q35 52 45 50M57 36Q59 24 84 20M41 99Q48 122 62 113M149 34Q159 45 153 54" stroke="#567366" fill="none" stroke-width="2"/>
+<path fill="#ca4525" d="M6 167Q15 134 67 120L76 110L101 141L120 113L132 118Q178 123 193 165Z"/>
+<path fill="url(#dots)" d="M6 167Q15 134 67 120L76 110L101 141L120 113L132 118Q178 123 193 165Z"/>
+<path fill="#172f35" d="M66 123L101 136L134 121L116 164H81Z"/>
+<path fill="#fff5d9" d="M76 112L101 136L81 151L66 121ZM101 136L120 113L134 121L121 149Z"/>
+<path d="M66 120L43 138L58 142L48 148L64 163M134 121L155 136L144 141L155 145L140 164" stroke="#752d1e" stroke-width="2" fill="none"/>
+<circle cx="101" cy="150" r="3" fill="#fff5d9"/>
+</g>
+<text x="117" y="219" text-anchor="middle" font-size="44" font-weight="bold">Mira</text>
+<text x="117" y="246" style="font-size:22px" text-anchor="middle" class="label">BLIND REVIEWER</text>
+<path d="M11 19l63 -11" stroke="#dfcea4" stroke-width="19" opacity=".85"/>
+</g>
+<rect width="830" height="304" filter="url(#paper)" opacity=".14" style="mix-blend-mode:multiply"/>
+</g>
+</svg>
