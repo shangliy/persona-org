@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>persona-org · Replay Studio (Zero-Key)</title>
+<style>
+:root {
+  --blue:#133cd5; --ink:#12253e; --ink-muted:#496079; --paper:#f8f6ee; --line:#c9cfcd;
+  --orange:#d64a18; --gold:#ffdc62; --green:#00694e;
+}
+* {box-sizing:border-box}
+body {margin:0; color:var(--ink); background:var(--paper); font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; overflow-wrap:anywhere}
+.wrap {width:min(1120px,92%); margin:auto}
+header {background:var(--blue); color:white}
+nav {display:flex; align-items:center; min-height:68px; gap:clamp(18px,3.5vw,40px)}
+nav a {font-weight:650; color:inherit; text-decoration:none; padding:10px 0; position:relative}
+nav [aria-current]:after {content:""; position:absolute; left:0; bottom:2px; width:100%; height:4px; background:var(--gold)}
+.brand {display:flex; align-items:center; gap:9px; margin-right:auto; font-size:24px; letter-spacing:-1.1px; font-weight:850}
+a {color:var(--blue); text-underline-offset:.2em}
+a:hover {text-decoration:underline}
+:focus-visible {outline:3px solid var(--blue); outline-offset:4px}
+header :focus-visible {outline-color:white}
+h1,h2,h3,p,pre {margin:0}
+h1,h2 {line-height:1.04; letter-spacing:-.05em; text-wrap:balance}
+h1 {font-size:clamp(38px,4.3vw,64px); font-weight:800}
+h2 {font-size:clamp(28px,3vw,43px)}
+h3 {font-size:20px; letter-spacing:-.03em}
+.hero {display:grid; grid-template-columns:1.46fr 1fr; align-items:center; gap:26px; padding:38px 0 32px}
+.hero p {font-size:18px; max-width:58ch; color:#334b66; margin-top:14px; text-wrap:pretty}
+.eyebrow {color:var(--blue); font: bold 13px/1.4 ui-monospace,monospace; letter-spacing:.06em; text-transform:uppercase; margin-bottom:10px}
+.train {width:100%; height:auto; display:block}
+button,select {color:var(--ink); border:1px solid #98a6b7; background:white; border-radius:8px; font:inherit; font-size:15px; font-weight:650; padding:9px 16px; min-height:44px; cursor:pointer; max-width:100%}
+button:hover:not(:disabled),select:hover {border-color:var(--blue); color:var(--blue); background:#f2f5ff}
+.primary,.primary:hover:not(:disabled) {background:var(--blue); color:white; border-color:var(--blue)}
+.primary:hover:not(:disabled) {background:#082da9}
+button:disabled,select:disabled {cursor:default; opacity:.52}
+code,pre {font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
+pre {white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.6}
+footer {border-top:1px solid var(--line); padding:24px 0 48px}
+@media(max-width:760px){
+  .wrap {width:calc(100% - 32px)}
+  nav {min-height:57px; font-size:14px; gap:16px}
+  .brand {font-size:19px; gap:6px}
+  .brand svg {width:22px; height:26px}
+  .hero {display:block; padding:24px 0 20px}
+  .hero p {font-size:16px; margin-top:10px}
+  .eyebrow {font-size:12px; margin-bottom:8px}
+  .train {display:none}
+}
+@media(max-width:365px){
+  nav {gap:10px; font-size:13px}
+  .brand {font-size:17px}
+  .brand svg {width:18px}
+}
+.console {border:1px solid var(--line); border-radius:16px; background:white; padding:18px 24px; margin-bottom:20px}
+.toolbar,.controls,.current,.progress,#stepDots,.pane-head,.repro-meta,.chips,.cli-actions,.cli-bar {display:flex; align-items:center; gap:12px}
+#scenarioSelect {color:var(--blue); background:#f2f5ff; border-color:#ccd6ff; max-width:42%}
+#stepCounter {font-weight:650; margin-right:auto; font-size:14px; font-variant-numeric:tabular-nums}
+.controls {gap:7px}
+#playBtn {min-width:85px}
+.progress {margin:14px 0; gap:26px}
+#scrubber {flex:1; accent-color:var(--blue); cursor:pointer; margin:0; min-width:0; height:26px}
+#stepDots {gap:6px}
+.step-dot {border-radius:50%; width:32px; min-height:32px; padding:0; font-size:14px}
+.step-dot.active {border-color:var(--ink); background:var(--gold)}
+.current {justify-content:space-between; line-height:1.25}
+#stepTitle {font-size:22px; letter-spacing:-.03em}
+#phaseTag,.badge,.pane-title,.ledger-k,.cli-label {font:700 13px/1.4 ui-monospace,monospace; letter-spacing:.03em; text-transform:uppercase}
+#phaseTag,.actor,.ledger-k,.cli-label {color:var(--ink-muted)}
+.arena,.evidence-grid,.ledger {display:grid; gap:18px; grid-template-columns:repeat(2,minmax(0,1fr))}
+.pane,.card {border:1px solid var(--line); background:#fff; border-radius:14px; padding:20px 22px; min-width:0}
+.pane {border-top:5px solid #8390a3}
+.right {border-top-color:var(--blue)}
+.right .pane-title {color:var(--blue)}
+.pane-head,.ledger-row,.ledger-foot,.card h3 {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px}
+.badge,.chip,.repro-pill {display:inline-block; border-radius:6px; background:#e5eaff; color:#1236ab; padding:4px 9px}
+.badge:before {content:"● "; font-size:10px}
+.ok,.good,.vis,.success {color:var(--green)}
+.badge.ok,.badge.good,.vis,.badge.success {background:#d9f7e7}
+.bad,.blk,.fail {color:#962e0d}
+.badge.bad,.badge.fail,.blk {background:#ffe7dc}
+.badge.warn {background:#fff1c2; color:#704509}
+.actor {font-size:14px; margin:14px 0 5px; font-weight:650}
+.pane-summary {min-height:4.5em}
+.term {background:#14263e; color:#f2f7ff; padding:16px; border-radius:9px; margin-top:14px}
+.inline-code {font-size:.9em; color:#1236ab}
+.evidence {margin-top:20px}
+summary {cursor:pointer; font-weight:bold; padding:14px 0; width:fit-content; color:var(--blue)}
+.card h3 {margin-bottom:12px}
+.card code {font-size:13px}
+.evidence-stack {display:grid; gap:14px; min-width:0}
+.chips,.repro-meta {flex-wrap:wrap; gap:6px; font-size:14px}
+.kv {margin:9px 0 4px}
+.abar-row {display:grid; grid-template-columns:84px 1fr 50px; gap:8px; align-items:center}
+.abar-track,.abar-fill {height:9px; background:#dce3ee}
+.abar-fill {background:var(--blue)}
+.ledger {margin-top:16px; padding:16px; background:#edece5; border-radius:10px}
+.ledger-foot {grid-column:1/-1; font-size:14px}
+.next {margin:14px 0 26px}
+.cli-bar,.cli-actions {flex-wrap:wrap}
+.cli-label {display:block; margin-bottom:6px}
+.cli-copy-col {flex:1; min-width:min(100%,280px)}
+.cli-code {font:14px/1.5 monospace}
+.cli-actions {width:100%; font-size:14px}
+@media(max-width:760px){
+  .arena,.evidence-grid,.ledger {grid-template-columns:minmax(0,1fr); gap:14px}
+  .right {grid-row:1}
+  .pane,.console,.card {padding:15px}
+  .console {margin-bottom:14px}
+  .toolbar {flex-wrap:wrap; gap:10px}
+  #scenarioSelect {max-width:65%; flex:1; padding:8px}
+  #stepCounter {margin:0 0 0 auto}
+  .controls {display:grid; grid-template-columns:1fr 1fr 1fr 66px; gap:5px; width:100%}
+  .controls>* {padding:7px 3px; font-size:14px; min-width:0}
+  #playBtn {min-width:0}
+  #stepDots,#phaseTag {display:none}
+  .progress {margin:5px 0}
+  #stepTitle {font-size:19px}
+  .pane-summary {min-height:0}
+  .badge,.pane-title {font-size:12px}
+  .actor {margin-top:10px}
+  .term {font-size:13px}
+}
+@media(min-width:761px) and (max-width:970px){
+  #scenarioSelect {max-width:26%}
+  .controls>* {padding:8px}
+}
+@media(min-width:360px) and (max-width:760px){
+  .hero {display:grid; grid-template-columns:1fr 36%; gap:8px; align-items:center}
+  .hero>div {display:contents}
+  .hero .eyebrow,.hero p {grid-column:1/-1; margin:0}
+  .hero h1 {font-size:clamp(29px,7.3vw,40px)}
+  .train {display:block; grid-area:2/2}
+}
+</style>
+</head>
+<body>
+<header><nav class="wrap" aria-label="Main">
+  <a class="brand" href="https://github.com/shangliy/persona-org" aria-label="persona-org on GitHub">
+    <svg width="30" height="32" viewBox="0 0 60 68" fill="currentColor" aria-hidden="true">
+      <path d="M9 54 1 66h10l4-6h31l4 6h10l-8-12Z"/><rect x="3" width="55" height="53" rx="12"/>
+      <g fill="#133cd5"><rect x="10" y="13" width="41" height="21" rx="4"/><rect x="22" y="5" width="17" height="4" rx="2"/>
+      <circle cx="15" cy="43" r="4"/><circle cx="46" cy="43" r="4"/></g><path d="M30 12v23" stroke="currentColor" stroke-width="3"/>
+    </svg>persona-org</a>
+  <a href="https://shangliy.github.io/persona-org/intro/">Intro</a><a href="https://shangliy.github.io/persona-org/" aria-current="page">Replay</a><a href="https://github.com/shangliy/persona-org">GitHub ↗</a>
+</nav></header>
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <div class="eyebrow"><span id="source"></span> · ZERO API KEY</div>
+      <h1 id="scenarioTitle"></h1>
+      <p id="scenarioSummary"></p>
+    </div>
+    <svg class="train" viewBox="0 0 460 200" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="344" cy="83" r="72" fill="#ffdc62"/>
+  <path fill="#dce3ee" d="M8 154V96h46v18h8V66h18V51h15v15h17v59h24V91h50v19h19V62h24V27h9v35h20v36h42v32h76V69h31v30h36v55Z"/>
+  <path d="M9 113h39M10 122h38M10 131h38M75 82h22m-22 10h22m-22 10h22m50 3h26m44-26h28m-28 10h28m146-6v40m35-10v38" stroke="#f8f6ee" stroke-width="5"/>
+  <path d="M43 32q10-5 15 4 5-10 15-7m56 28q8-5 14 2 4-9 12-7M287 31q10-4 16 4 4-8 14-7" stroke="#12253e" fill="none" stroke-linecap="round" stroke-width="3"/>
+  <g stroke="#12253e" stroke-width="4">
+    <path d="M20 154h411" stroke-linecap="round"/>
+    <path d="M64 154v34m48-34v34m226-34v34m48-34v34" stroke-width="10"/>
+    <path fill="#fffefa" d="M33 145v-32q0-14 14-14h235v46Z"/>
+    <path fill="#133cd5" d="M192 145v-38q0-13 14-13h70l37 51Z"/>
+    <path fill="#fffefa" d="M269 145v-39q0-19 19-19h42q24 0 41 19l25 27q10 12-6 12Z"/>
+    <path fill="#12253e" d="M324 98h14q13 0 24 12l9 10h-38Z"/>
+    <path d="M35 135h157m79 0h125" stroke="#e35722" stroke-width="6"/>
+    <path d="M49 116h20m10 0h20m10 0h20m10 0h20m128-6h24" stroke-width="12"/>
+    <path d="M171 100v34M178 100v34" stroke-width="3"/>
+    <path d="M55 150h21m68 0h21m123 0h21m40 0h21" stroke-width="7"/>
+  </g>
+  <path d="M206 118h43m-10-10 10 10-10 10" stroke="white" stroke-width="4" fill="none"/>
+  <path d="M91 173h219l26-26 30 26h62" stroke="#133cd5" fill="none" stroke-width="7"/>
+  <path d="M336 147h64l40-40" stroke="#dd521c" stroke-width="7" fill="none"/>
+  <g stroke="#12253e" stroke-width="4" fill="#fff">
+    <circle cx="91" cy="173" r="8"/><circle cx="241" cy="173" r="8"/><circle cx="440" cy="107" r="8"/>
+    <circle cx="336" cy="147" r="17" fill="#ffdc62"/>
+    <path d="m328 146 6 6 10-11" fill="none"/>
+  </g>
+</svg>
+
+  </section>
+  <section class="console" aria-label="Playback controls">
+    <div class="toolbar">
+      <select id="scenarioSelect" aria-label="Select replay scenario"></select>
+      <span id="stepCounter"></span>
+      <div class="controls">
+        <button id="prevBtn" type="button">← Prev</button>
+        <button id="playBtn" type="button" class="primary">Play</button>
+        <button id="nextBtn" type="button">Next →</button>
+        <select id="speedSelect" aria-label="Playback speed">
+          <option value="4500">0.5×</option><option value="2600" selected>1×</option>
+          <option value="1300">2×</option><option value="700">4×</option>
+        </select>
+      </div>
+    </div>
+    <div class="progress">
+      <input id="scrubber" type="range" min="0" max="0" value="0" aria-label="Timeline step scrubber">
+      <div id="stepDots"></div>
+    </div>
+    <div class="current"><strong id="stepTitle"></strong><span id="phaseTag"></span></div>
+  </section>
+  <section class="arena" aria-label="Side-by-side comparison">
+    <article id="leftPane" class="pane left">
+      <div class="pane-head">
+        <span id="leftPaneTitle" class="pane-title">Baseline · Shared-Context Agents</span>
+        <span id="leftBadge" class="badge"></span>
+      </div>
+      <div id="leftActor" class="actor"></div>
+      <div id="leftSummary" class="pane-summary"></div>
+      <pre id="leftTerm" class="term"></pre>
+    </article>
+    <article id="rightPane" class="pane right">
+      <div class="pane-head">
+        <span id="rightPaneTitle" class="pane-title">persona-org · Isolated Blind Critics + Gates</span>
+        <span id="rightBadge" class="badge" role="status"></span>
+      </div>
+      <div id="rightActor" class="actor"></div>
+      <div id="rightSummary" class="pane-summary"></div>
+      <pre id="rightTerm" class="term"></pre>
+    </article>
+  </section>
+
+  <details class="evidence">
+    <summary>Inspect the evidence</summary>
+    <section class="evidence-grid" aria-label="Forensic evidence and isolation inspection">
+      <article class="card">
+        <h3><span>Command result</span><code>execution_proven</code></h3>
+        <div id="reproBox"></div>
+      </article>
+      <div class="evidence-stack">
+        <article class="card">
+          <h3><span>Reviewer context</span></h3>
+          <div id="fwPersona" class="kv"></div>
+          <div class="kv"><b>Visible slots</b></div>
+          <div id="fwVisible" class="chips"></div>
+          <div class="kv"><b>Excluded slots</b></div>
+          <div id="fwBlocked" class="chips"></div>
+        </article>
+        <article class="card">
+          <h3><span>Lesson comparison</span></h3>
+          <div id="ablationBox"></div>
+        </article>
+      </div>
+    </section>
+
+    <div id="metricsRow" class="ledger"></div>
+  </details>
+  <p class="next"><a href="https://shangliy.github.io/persona-org/intro/">See how an approved lesson reaches the next project →</a></p>
+  <footer class="cli-bar" aria-label="Copy a setup command">
+    <div class="cli-copy-col">
+      <span class="cli-label">Run the replay locally</span>
+      <div class="cli-code" id="cliSnippet">uv tool install git+https://github.com/shangliy/persona-org.git &amp;&amp; porg up --replay</div>
+    </div>
+    <button id="copyCliBtn" type="button" class="primary">Copy command</button>
+    <div class="cli-actions">
+      <span>Copy setup for</span>
+      <button id="copyClaudeBtn" type="button" class="primary">Claude Code</button>
+      <button id="copyCursorBtn" type="button" class="secondary-wide">Cursor</button>
+
+      <a href="https://github.com/shangliy/persona-org" target="_blank" rel="noopener noreferrer">Repo ↗</a>
+    </div>
+  </footer>
+</main>
+<script>
+const REPLAY_DATA = __PORG_SCENARIOS__;
+const TRYOUT_CLAUDE_CMD = "mkdir -p .claude/agents && curl -fsSL https://raw.githubusercontent.com/shangliy/persona-org/main/tryouts/claude/rev_code.md -o .claude/agents/rev_code.md";
+const TRYOUT_CURSOR_CMD = "mkdir -p .cursor/rules && curl -fsSL https://raw.githubusercontent.com/shangliy/persona-org/main/tryouts/cursor/rev_code.mdc -o .cursor/rules/rev_code.mdc";
+let currentScenario = REPLAY_DATA.scenarios.find(s => s.id === REPLAY_DATA.default_scenario) || REPLAY_DATA.scenarios[0];
+let stepIdx = 0;
+let timer = null;
+const copyResetTimers = new WeakMap();
+
+// Short reader-facing captions for the built-in examples. Local traces keep their original labels.
+const samples = {
+  "swebench-blind-gate": {
+    label: "Code patch",
+    title: "Does zero count as missing?",
+    description: "A patch rejects zero along with missing values. Follow the engineer’s change through two reviews of the same code.",
+    captions: ["Decide what the reviewer can see", "The engineer hands over a faulty patch", "A test catches the zero case", "The revised patch passes", "Test the lesson on other tasks"]
+  },
+  "security-pr-audit": {
+    label: "Security review",
+    title: "Can a bad token get through?",
+    description: "The engineer submits a sign-in change. Compare a quick approval with a reviewer who tests three invalid inputs.",
+    captions: ["Three invalid inputs get through", "The fix passes all four checks"]
+  },
+  "paper-claim-forensics": {
+    label: "Research paper",
+    title: "Do the results support the claim?",
+    description: "An abstract claims an 8.4% gain. Two independent reviewers check the logs and find a much smaller change.",
+    captions: ["The reported gain conflicts with the logs", "The authors report 1.2% and add uncertainty"]
+  }
+};
+const el = id => document.getElementById(id);
+
+function setFormattedText(node, rawText) {
+  node.innerHTML = "";
+  const text = String(rawText || "");
+  const parts = text.split(/(`[^`]+`)/g);
+  parts.forEach(part => {
+    if (part.length >= 2 && part.startsWith("`") && part.endsWith("`")) {
+      const code = document.createElement("code");
+      code.className = "inline-code";
+      code.textContent = part.slice(1, -1);
+      node.appendChild(code);
+    } else if (part) {
+      node.appendChild(document.createTextNode(part));
+    }
+  });
+}
+
+function setChips(container, items, cls) {
+  container.innerHTML = "";
+  if (!items || !items.length) {
+    const span = document.createElement("span");
+    span.style.color = "var(--ink-muted)";
+    span.style.fontSize = "12.5px";
+    span.textContent = "None";
+    container.appendChild(span);
+    return;
+  }
+  items.forEach(txt => {
+    const s = document.createElement("span");
+    s.className = "chip " + cls;
+    s.textContent = String(txt);
+    container.appendChild(s);
+  });
+}
+
+function selectScenario(id) {
+  stopPlay();
+  currentScenario = REPLAY_DATA.scenarios.find(s => s.id === id) || REPLAY_DATA.scenarios[0];
+  stepIdx = 0;
+  const sel = el("scenarioSelect");
+  if (sel) sel.value = currentScenario.id;
+  renderMetrics();
+  renderStep();
+}
+
+function renderMetrics() {
+  const m = currentScenario.headline_metrics || {};
+  const isWs = currentScenario.mode === "workspace";
+  const sample = samples[currentScenario.id];
+  el("scenarioTitle").textContent = sample?.title || currentScenario.title || "Replay Studio";
+  el("source").textContent = sample ? "Illustrative replay" : isWs ? "Local trace" : "Benchmark replay";
+  setFormattedText(el("scenarioSummary"), sample?.description || currentScenario.summary || "");
+  el("leftPane").className = "pane left" + (isWs ? " workspace-mode" : "");
+  el("leftPaneTitle").textContent = isWs ? "Trace metadata" : "Shared context";
+  el("rightPaneTitle").textContent = isWs ? "Recorded outcome" : "Blind review";
+
+  const row = el("metricsRow");
+  row.innerHTML = "";
+  const benchmark = currentScenario.domain === "open-trace-benchmark";
+  const metric = currentScenario.id === "swebench-blind-gate" ? "Faulty approvals · " : "";
+  const primaryRows = isWs
+    ? [
+        ["Recorded Decisions", m.baseline_rubber_stamp || "0 decisions", "accent"],
+        ["Recorded Outcomes", m.porg_rubber_stamp || "0 outcomes", "ok"],
+      ]
+    : [
+        [metric + "Shared context", m.baseline_rubber_stamp || "-", "bad"],
+        [metric + "Blind review", m.porg_rubber_stamp || "-", "ok"],
+      ];
+  primaryRows.forEach(([k, v, cls]) => {
+    const div = document.createElement("div");
+    div.className = "ledger-row";
+    const dk = document.createElement("span");
+    dk.className = "ledger-k";
+    dk.textContent = k;
+    const dv = document.createElement("span");
+    dv.className = "ledger-v " + cls;
+    dv.textContent = v;
+    div.appendChild(dk);
+    div.appendChild(dv);
+    row.appendChild(div);
+  });
+  const foot = document.createElement("div");
+  foot.className = "ledger-foot";
+  const f1 = document.createElement("span");
+  f1.textContent = (benchmark ? "Recorded run: " : "Replay: ") + (m.api_cost_replay || "$0.00 (offline)");
+  const f2 = document.createElement("span");
+  f2.textContent = (isWs ? "Source: " : benchmark ? "Statistic: " : "Reference cost: ") + (m.recorded_live_cost || "-");
+  foot.appendChild(f1);
+  foot.appendChild(f2);
+  row.appendChild(foot);
+}
+
+function renderDots() {
+  const dots = el("stepDots");
+  const active = Array.from(dots.children).indexOf(document.activeElement);
+  dots.replaceChildren();
+  if (currentScenario.steps.length > 12) return;
+  currentScenario.steps.forEach((st, i) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "step-dot" + (i === stepIdx ? " active" : "");
+    btn.textContent = String(i + 1);
+    btn.setAttribute("aria-label", "Step " + (i + 1) + " · " + st.phase);
+    btn.setAttribute("aria-current", i === stepIdx ? "step" : "false");
+    btn.onclick = () => { stopPlay(); stepIdx = i; renderStep(); };
+    dots.appendChild(btn);
+    if (active === i) btn.focus({preventScroll: true});
+  });
+}
+
+function renderStep() {
+  const steps = currentScenario.steps;
+  if (!steps.length) return;
+  stepIdx = Math.max(0, Math.min(stepIdx, steps.length - 1));
+  const st = steps[stepIdx];
+  const singleStep = steps.length <= 1;
+
+  const caption = samples[currentScenario.id]?.captions[stepIdx];
+  el("phaseTag").textContent = caption ? st.timestamp : [st.phase, st.timestamp].filter(Boolean).join(" · ");
+  setFormattedText(el("stepTitle"), caption || st.title || "");
+  el("stepCounter").textContent = "Step " + (stepIdx + 1) + " / " + steps.length;
+  el("scrubber").max = String(Math.max(0, steps.length - 1));
+  el("scrubber").value = String(stepIdx);
+  el("scrubber").disabled = singleStep;
+  el("prevBtn").disabled = singleStep || stepIdx <= 0;
+  el("nextBtn").disabled = singleStep || stepIdx >= steps.length - 1;
+  el("playBtn").disabled = singleStep;
+  renderDots();
+
+  const L = st.baseline || {};
+  el("leftActor").textContent = L.actor || "";
+  el("leftBadge").textContent = L.badge || "";
+  el("leftBadge").className = "badge " + (L.tone || "info");
+  setFormattedText(el("leftSummary"), L.summary || "");
+  el("leftTerm").textContent = L.transcript || "";
+
+  const R = st.porg || {};
+  el("rightActor").textContent = R.actor || "";
+  el("rightBadge").textContent = R.badge || "Review";
+  el("rightBadge").className = "badge " + (R.tone || "info");
+  setFormattedText(el("rightSummary"), R.summary || "");
+  el("rightTerm").textContent = R.transcript || "";
+
+  const fw = st.firewall || {};
+  el("fwPersona").innerHTML = "";
+  const b = document.createElement("b");
+  b.textContent = "Active persona: ";
+  el("fwPersona").appendChild(b);
+  el("fwPersona").appendChild(document.createTextNode(fw.persona || "n/a"));
+  setChips(el("fwVisible"), fw.visible || [], "vis");
+  setChips(el("fwBlocked"), fw.blocked || [], "blk");
+
+  const rBox = el("reproBox");
+  rBox.innerHTML = "";
+  if (!st.repro) {
+    const p = document.createElement("div");
+    p.style.color = "var(--ink-muted)";
+    p.style.fontSize = "13.5px";
+    p.textContent = st.ablation
+      ? "The previous step includes the test result. This step compares the candidate lesson."
+      : "No command result is attached to this step.";
+    rBox.appendChild(p);
+  } else {
+    const r = st.repro;
+    const exitDisp = (r.exit_code === null || r.exit_code === undefined) ? "n/a" : String(r.exit_code);
+    const meta = document.createElement("div");
+    meta.className = "repro-meta";
+    [
+      "Proof L" + (r.proof_level || 4),
+      "Status: " + (r.status || "n/a"),
+      "Exit: " + exitDisp,
+    ].forEach(label => {
+      const sp = document.createElement("span");
+      sp.className = "repro-pill";
+      sp.textContent = label;
+      meta.appendChild(sp);
+    });
+    const pre = document.createElement("pre");
+    pre.className = "term";
+    pre.textContent = "$ " + (r.cmd || "") + "\n\nObserved: " + (r.observed || "") + "\nExpected: " + (r.expected || "");
+    rBox.appendChild(meta);
+    rBox.appendChild(pre);
+  }
+
+  const aBox = el("ablationBox");
+  aBox.innerHTML = "";
+  if (!st.ablation) {
+    const p = document.createElement("div");
+    p.style.color = "var(--ink-muted)";
+    p.style.fontSize = "13.5px";
+    p.textContent = "No lesson comparison at this step.";
+    aBox.appendChild(p);
+  } else {
+    const a = st.ablation;
+    const rows = [
+      ["Candidate", a.target],
+      ["Decision", a.decision + " (" + a.win_rate + ", n=" + a.replicates + ")"],
+      ["Lift vs Minimal", a.delta_vs_minimal],
+      ["Judge", a.judge_family],
+    ];
+    rows.forEach(([k, v]) => {
+      const d = document.createElement("div");
+      d.className = "kv";
+      const bk = document.createElement("b");
+      bk.textContent = k + ": ";
+      d.appendChild(bk);
+      d.appendChild(document.createTextNode(String(v)));
+      aBox.appendChild(d);
+    });
+    const bars = document.createElement("div");
+    bars.className = "ablation-bars";
+    [
+      ["minimal", a.mean_minimal, false],
+      ["domain", a.mean_domain_only, false],
+      ["full", a.mean_full, true],
+    ].forEach(([lbl, val, isFull]) => {
+      if (typeof val !== "number" || Number.isNaN(val)) return;
+      const pct = Math.max(0, Math.min(100, Math.round(val * 100)));
+      const rowEl = document.createElement("div");
+      rowEl.className = "abar-row";
+      const nameEl = document.createElement("span");
+      nameEl.textContent = lbl;
+      const track = document.createElement("div");
+      track.className = "abar-track";
+      const fill = document.createElement("div");
+      fill.className = "abar-fill" + (isFull ? " full" : "");
+      fill.style.width = pct + "%";
+      track.appendChild(fill);
+      const numEl = document.createElement("span");
+      numEl.textContent = val.toFixed(2);
+      rowEl.appendChild(nameEl);
+      rowEl.appendChild(track);
+      rowEl.appendChild(numEl);
+      bars.appendChild(rowEl);
+    });
+    if (bars.children.length) aBox.appendChild(bars);
+  }
+}
+
+function stopPlay() {
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+  el("playBtn").textContent = "Play";
+}
+
+function startPlay() {
+  stopPlay();
+  if (currentScenario.steps.length <= 1) return;
+  if (stepIdx >= currentScenario.steps.length - 1) stepIdx = 0;
+  renderStep();
+  el("playBtn").textContent = "Pause";
+  const ms = Number(el("speedSelect").value) || 2600;
+  timer = setInterval(() => {
+    if (stepIdx < currentScenario.steps.length - 1) {
+      stepIdx += 1;
+      renderStep();
+      if (stepIdx === currentScenario.steps.length - 1) stopPlay();
+    } else {
+      stopPlay();
+    }
+  }, ms);
+}
+
+async function copySnippet(txt) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(txt);
+    return true;
+  }
+  const ta = document.createElement("textarea");
+  ta.value = txt;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } finally {
+    document.body.removeChild(ta);
+  }
+  return ok;
+}
+
+function init() {
+  const sel = el("scenarioSelect");
+  sel.innerHTML = "";
+  REPLAY_DATA.scenarios.forEach(s => {
+    const opt = document.createElement("option");
+    opt.value = s.id;
+    opt.textContent = samples[s.id]?.label || s.short_title || s.title;
+    if (s.id === currentScenario.id) opt.selected = true;
+    sel.appendChild(opt);
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stopPlay(); });
+  sel.onchange = () => selectScenario(sel.value);
+  el("prevBtn").onclick = () => { stopPlay(); stepIdx = Math.max(0, stepIdx - 1); renderStep(); };
+  el("nextBtn").onclick = () => { stopPlay(); stepIdx = Math.min(currentScenario.steps.length - 1, stepIdx + 1); renderStep(); };
+  el("playBtn").onclick = () => { if (timer) stopPlay(); else startPlay(); };
+  el("speedSelect").onchange = () => { if (timer) startPlay(); };
+  el("scrubber").oninput = e => { stopPlay(); stepIdx = Number(e.target.value) || 0; renderStep(); };
+
+  document.addEventListener("keydown", e => {
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+    if (e.metaKey || e.ctrlKey || e.altKey || ["input", "select", "textarea"].includes(tag)) return;
+    if (e.key === " " && ["button", "a", "summary"].includes(tag)) return;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      stopPlay();
+      stepIdx = Math.max(0, stepIdx - 1);
+      renderStep();
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      stopPlay();
+      stepIdx = Math.min(currentScenario.steps.length - 1, stepIdx + 1);
+      renderStep();
+    } else if (e.key === " ") {
+      e.preventDefault();
+      if (timer) stopPlay(); else startPlay();
+    }
+  });
+
+  function bindCopyButton(btnId, textFn, defaultLabel) {
+    const btn = el(btnId);
+    if (!btn) return;
+    btn.onclick = async () => {
+      let ok = false;
+      try {
+        ok = await copySnippet(textFn());
+      } catch (_) {
+        ok = false;
+      }
+      btn.textContent = ok ? "Copied!" : "Copy failed";
+      const prev = copyResetTimers.get(btn);
+      if (prev) clearTimeout(prev);
+      const t = setTimeout(() => {
+        btn.textContent = defaultLabel;
+        copyResetTimers.delete(btn);
+      }, 1400);
+      copyResetTimers.set(btn, t);
+    };
+  }
+  bindCopyButton("copyClaudeBtn", () => TRYOUT_CLAUDE_CMD, "Claude Code");
+  bindCopyButton("copyCursorBtn", () => TRYOUT_CURSOR_CMD, "Cursor");
+  bindCopyButton("copyCliBtn", () => el("cliSnippet").textContent, "Copy command");
+
+  renderMetrics();
+  renderStep();
+
+}
+init();
+</script>
+</body>
+</html>

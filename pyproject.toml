@@ -46,6 +46,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 persona_org = [
     "_py_guard/*.py",
+    "replay.html",
     "skills/*",
     "skills/**/*",
     "starters/**/*",

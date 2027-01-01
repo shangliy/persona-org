@@ -1,65 +1,68 @@
-![persona-org — four AI teammates research, build, inspect and save a lesson in a rooftop workshop](docs/figures/team-workshop.png)
+![persona-org · An Atlas engineer hands a patch to Mira for blind review. You decide which lesson travels to Orbit.](docs/figures/route.svg)
 
-<h1 align="center">Build an AI team that learns from feedback</h1>
+**Staff an AI team. Choose what it keeps.**<br>
+Give `porg` a goal. This Python CLI matches AI agents to roles, flags gaps and prepares handoffs for your coding agent.
 
-<p align="center">
-  <a href="#quickstart"><img src="docs/figures/nav/quick-start.svg" alt="Quick Start" width="128"></a>
-  <a href="#how-to-run"><img src="docs/figures/nav/run.svg" alt="How to run · Demos" width="128"></a>
-  <a href="INSTALL.md"><img src="docs/figures/nav/agents.svg" alt="Agent Setup · AI agents" width="128"></a>
-  <a href="https://shangliy.github.io/persona-org/intro/"><img src="docs/figures/nav/intro.svg" alt="Interactive intro · HTML" width="128"></a>
-  <a href="docs/intro.pdf"><img src="docs/figures/nav/slides.svg" alt="Intro Slides · PDF" width="128"></a>
-  <a href="https://shangliy.github.io/persona-org/"><img src="docs/figures/nav/replay.svg" alt="Interactive replay" width="128"></a>
-  <br>
-  <a href="docs/TECHNICAL_REPORT.md">Technical&nbsp;Report</a> ·
-  <a href="#what-the-benchmark-showed">Benchmark</a> ·
-  <a href="#cite">Cite</a> ·
-  <a href="https://github.com/shangliy/persona-org">★&nbsp;Star&nbsp;on&nbsp;GitHub</a> ·
-  <a href="https://github.com/shangliy/persona-org/issues">💬&nbsp;Community</a>
-</p>
+**[Try the lesson →](https://shangliy.github.io/persona-org/intro/)**　 [Quick start](#quick-start)　 [Review replay](https://shangliy.github.io/persona-org/)
 
-Give **persona-org** a goal. The `porg` CLI assembles a team and routes work between roles. **Approve a lesson** from one README review and the same reviewer can use it on the next project.
+[Agent setup](INSTALL.md) · [Integrations](docs/INTEGRATIONS.md) · [Technical report](docs/TECHNICAL_REPORT.md) · [Slides](docs/intro.pdf) · [Community](https://github.com/shangliy/persona-org/issues) · [Cite](#cite)
 
-### Example · It worked in CI
+## What travels with Mira?
 
-![A reviewer spots a missing install step. An architect asks for a clean test. An engineer hands back a patch and log.](docs/figures/handoff.svg)
+Say an **Atlas** engineer sends Mira a README patch. She reviews the spec and diff without the engineer’s private notes. The team misses an install step. You approve a lesson.
 
-CI already had `orbit`. The engineer adds the install step to the README and tests a clean checkout. The [reviewer](src/persona_org/templates/software-dev/personas/blind_reviewer/PERSONA.md) sees the revised patch without the debate. **You decide whether to merge.**
+> **Orbit · Mira’s next README review**<br>
+> “README skipped the install step.”
 
-**Next project** · The approved install reminder appears in the next README review. A cache review skips it. [Run the five checks](#try-the-memory-demo) · [How teams evolve](#how-teams-evolve)
+It stays out of cache reviews and Atlas’s own blind review. Withdraw it to stop future reuse. Verify the prompts with `python examples/review_memory.py` after setup.
 
-## Quickstart
+<a id="quickstart"></a>
 
-From this repo’s root, use a Python 3.10+ virtual environment to plan a README redesign. No API key needed. The starter command adds profiles to your local pool.
+## Quick start
+
+From a checkout in a Python 3.10+ virtual environment, run the five prompt checks. No model or API key required.
 
 ```sh
 python -m pip install -e .
+python examples/review_memory.py
+```
+
+Look for `included` only in the approved Orbit README case. [Inspect all five results](#try-the-memory-demo).
+
+**Plan your own team.** Add starter profiles to your local pool, then ask for a project plan.
+
+```sh
 porg people init-starters
 porg start "Improve the README" \
   --auto-staff --dest ../review
 ```
 
-On a fresh install, look for engineer `eng_dev`, reviewer `rev_code` and a gap for art direction. The plan shows seven stages, named teammates, unfilled roles and a budget. **Planning stops for confirmation.** Your coding agent coordinates the redesign after approval. [Try the offline memory demo](#try-the-memory-demo) with the same installation.
+With only the starters, look for engineer `eng_dev`, reviewer `rev_code` and a gap for art direction. Check the seven stages, assignments and budget.
+
+**Planning stops here.** Approval activates the project. A [configured coding agent](INSTALL.md) coordinates the redesign and collects evidence. For a single review, [hand a staged patch to a reviewer](#review-a-patch-in-your-own-repo) or [configure a provider](docs/INTEGRATIONS.md).
+
+[How to run](#how-to-run) · [Team examples](#different-goals-different-teams) · [Benchmark](#what-the-benchmark-showed) · [CLI reference](#cli-reference)
 
 ## How to run
 
-- **Watch a review** in the [interactive replay](https://shangliy.github.io/persona-org/) or open it locally with `porg up --replay`. No API key needed.
+- **Watch a sample review** in the [interactive replay](https://shangliy.github.io/persona-org/) or open it locally with `porg up --replay`. No API key needed.
 - **Try a team offline.** Install the test tools with `python -m pip install -e ".[dev]"`, then run `python examples/showcase/run_showcase.py` to see scripted fixes for code, a paper and a launch post.
 - **Check what a teammate remembers.** [Run the five prompt checks](#try-the-memory-demo) before and after approval.
 - **Use your own agents.** [Set up your coding agent](INSTALL.md), [add specialists](#plan-a-larger-team) or [review a staged patch](#review-a-patch-in-your-own-repo).
 
 ## How teams evolve
 
-![A notebook for a personal lesson, a toolbox for a shared skill and connected steps for a workflow](docs/figures/team-progress.svg)
+![One approved lesson can guide a teammate. A shared skill can guide others. A workflow gate checks every change.](docs/figures/team-progress.svg)
 
-- **A person remembers a lesson.** Record a missed check with `porg evolve outcome`. Inspect the proposed card and decide whether that teammate should use it again.
+- **A person remembers a lesson.** Record a missed check with `porg evolve outcome`. Check for private details before approval. A lesson saved to a global profile can reach other projects. Withdrawal stops future use but leaves existing prompts and exports intact.
 - **A team shares a skill.** Turn useful cards into a reusable `SKILL.md` with `porg people graduate`. Equip another teammate with the same procedure.
 - **A workflow gains a check.** For a custom `org.py`, use `porg evolve diagnose` to find missing safeguards. Run `porg evolve mutate` to preview changes in `org.evolved.py`. In the [worked example](tests/test_gate_and_evolve.py#L147-L202), the proposal adds a test gate and requires reviewers to cite evidence.
 
 ### What changed on this page
 
-Three AI designers worked independently. Reviewers compared anonymous drafts and spotted a mobile layout problem. The maintainer caught a larger miss. The page explained one reviewer’s memory but barely showed the team.
+A previous draft explained how one reviewer remembers a correction. Readers still had to guess how teammates worked together. We added a check to the [README workflow](src/persona_org/skills/SKILL.md). Can someone name the sender, the artifact and the recipient from the opening alone?
 
-We changed the design brief to require a visible handoff. Then we tried the correction in a separate test pool. After approval, the visual critic received it on another project’s README review. The same critic’s settings review left it out.
+In the next comparison, reviewers saw three anonymous drafts at phone and desktop widths. The route map made the handoff clearest. We kept the offline command close to the example so readers can check what changed.
 
 ### Try the memory demo
 
@@ -318,8 +321,8 @@ For the [technical report](docs/TECHNICAL_REPORT.md), copy the [BibTeX entry](do
 
 `persona-org` core runtime, AST compiler, deterministic `Gate(...)`, and 3 starter personas are **100% MIT open source**. If you want specialist squads (multi-persona `.person.tar.gz` bundles + standalone `.claude/agents/*.md`, `.cursor/rules/*.mdc`, `SKILL.md`, `org.py` blueprints, and offline `ERC-8434/8338` verification receipts):
 
-- **Academic Paper Defense Squad Pro** (`$29` early access / `$49` regular): 4 calibrated research personas (Blind PC Referee, Claim-to-Evidence Auditor, Novelty Scout, First-Time Reader Critic) + `paper-defense.org.py` blueprint.
-- **Staff PR & Security Audit Squad Pro** (`$29` early access / `$49` regular): 4 calibrated engineering & security personas (`execution_proven` repro-required critics) + `pr-security-audit.org.py` blueprint.
+- **Academic Paper Defense Squad Pro** (`$29` early access / `$49` regular): 4 research personas (Blind PC Referee, Claim-to-Evidence Auditor, Novelty Scout, First-Time Reader Critic) + `paper-defense.org.py` blueprint.
+- **Staff PR & Security Audit Squad Pro** (`$29` early access / `$49` regular): 4 engineering & security personas (`execution_proven` repro-required critics) + `pr-security-audit.org.py` blueprint.
 - **Done-For-You Private Team Setup** (`$999` / team): custom `org.py`, deterministic CI gates, and local `GrowthDirector` setup in your private repo.
 
 Want early access or a free live blind audit on 1 active PR / manuscript draft? [Open a request issue](https://github.com/shangliy/persona-org/issues/new?title=Pro%20Squad%20Pack%20%2F%20Free%20Live%20Blind%20Audit) *(direct Polar.sh / Gumroad checkout links will be posted here as soon as the storefront goes live)*.

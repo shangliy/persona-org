@@ -194,3 +194,60 @@ def test_changed_responsibility_requires_new_confirmation(tmp_path, pool):
     )
     assert changed["plan_changed"] and changed["run_result"] is None
     assert TaskScheduler(dest).project.spec.goal["confirmed_by"] == []
+
+
+def test_creative_studio_composes_real_specialists(tmp_path, pool):
+    for person, role, skill in [
+        ("sound", "art_director", "game-art-bible-and-playtest"),
+        ("illustrator", "art_director", "pub-figures"),
+        ("spatial", "creative_director", "linear-3d-motion-and-reactive-sound"),
+        ("film", "video_producer", "adal-launch-video-craft"),
+        ("critic", "fe_taste_critic", "frontend-taste-and-shaders"),
+        ("interaction", "fe_motion_engineer", "frontend-motion-and-microinteractions"),
+    ]:
+        pool.create(person, persona=role, skills=[skill], scope="global")
+    goal = "改进首页UI与介绍页，加入像素风插画、3D 运镜、交互回放和 demo video"
+    dest = tmp_path / "studio"
+    result = start_project(goal, dest=dest, auto_staff=True)
+    assignments = result["assignments"]
+    assert assignments["art_director"] == "illustrator"
+    assert assignments["creative_director"] == "spatial"
+    assert assignments["video_producer"] == "film"
+    assert assignments["fe_motion_engineer"] == "interaction"
+    routes = TaskScheduler(dest, workspace_root=dest).team.task_routes
+    assert routes["fe_taste_critic_review"]["steps"][0]["protocol"] == "BLIND_REVIEW"
+    assert "art_director_review" in routes
+    assert start_project(goal, dest=dest, auto_staff=True)["assignments"] == assignments
+
+
+def test_illustration_reports_gap_when_only_audio_available(tmp_path, pool):
+    pool.create("audio", persona="art_director", skills=["game-art-bible-and-playtest"], scope="global")
+    result = start_project("landing page mascot", dest=tmp_path / "demo", auto_staff=True)
+    assert "art_director" not in result["assignments"]
+    assert any(g["role"] == "art_director" and g["reason"] == "No active assignment"
+               for g in result["team_plan"]["gaps"])
+
+
+def test_creative_studio_scopes_review_by_medium():
+    from persona_org.staffing import review_needs
+
+    needs = review_needs("Dashboard UI")
+    assert set(needs) == {"fe_art_director", "fe_ui_engineer", "fe_taste_critic"}
+    demo = review_needs("官网和介绍页的交互演示")
+    assert {"brand_strategist", "reader_critic", "storyteller",
+            "dx_product_critic", "fe_motion_engineer"} <= demo.keys()
+    assert "video_producer" not in demo
+    assert not review_needs("optimize 3D vector math for an audio library")
+    assert not review_needs("首页只改错别字")
+
+
+def test_linked_aesthetic_review_without_ui_keywords():
+    from persona_org.staffing import review_needs
+
+    links = "https://shangliy.github.io/persona-org/ https://shangliy.github.io/persona-org/intro/"
+    assert set(review_needs(f"@team {links}, 你看看这些符合审美吗")) == {
+        "fe_art_director", "fe_ui_engineer", "fe_taste_critic",
+        "brand_strategist", "reader_critic", "dx_product_critic",
+    }
+    assert not review_needs(f"check HTTP status of {links}")
+    assert "fe_motion_engineer" in review_needs("build an interactive demo")
