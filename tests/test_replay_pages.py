@@ -11,7 +11,11 @@ SITE = "https://shangliy.github.io/persona-org/"
 
 def test_tour_and_standalone_replay_share_navigation():
     replay = render_replay_html()
-    assert "__PORG_SCENARIOS__" not in replay
+    assert "__PORG_" not in replay
+    assert replay.count("url(data:image/webp;base64,") == 2
+    assert "url(data:font/woff;base64," in replay
+    for filename in ("harbor.woff", "crew.webp", "workbench.webp"):
+        assert f"url({filename})" not in replay
     assert replay.count("const REPLAY_DATA = ") == 1
     assert '<link rel="stylesheet"' not in replay and "<script src" not in replay
     for html in [replay, (ROOT / "docs/intro.html").read_text(encoding="utf-8")]:
@@ -36,6 +40,7 @@ def browser():
 def test_demo_controls_and_outcomes_share_the_viewport(browser, width, height):
     page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
     errors = []
+    page.on("requestfailed", lambda request: errors.append(request.url))
     page.on("pageerror", lambda error: errors.append(str(error)))
 
     def in_view(selector):
@@ -45,6 +50,11 @@ def test_demo_controls_and_outcomes_share_the_viewport(browser, width, height):
 
     try:
         page.set_content(render_replay_html())
+        page.evaluate("document.fonts.ready")
+        assert page.evaluate("document.fonts.check('24px Harbor')")
+        assert page.locator(".hero").evaluate(
+            "el => getComputedStyle(el, '::before').backgroundImage.includes('data:image/webp')"
+        )
         page.locator("summary").click()
         assert "faulty approvals" in page.inner_text("#metricsRow").lower()
         page.locator("summary").click()
@@ -68,6 +78,10 @@ def test_demo_controls_and_outcomes_share_the_viewport(browser, width, height):
         assert "Statistic: McNemar" in page.inner_text("#metricsRow")
 
         page.goto((ROOT / "docs/intro.html").as_uri())
+        assert page.locator('input[value="pending"]').is_checked()
+        assert page.locator(".hero").evaluate(
+            "el => getComputedStyle(el, '::before').backgroundImage.includes('observatory.webp')"
+        )
         for task, status, included in [
             (0, "pending", False), (0, "approved", True), (1, "approved", False),
             (2, "approved", False), (0, "withdrawn", False),

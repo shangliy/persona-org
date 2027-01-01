@@ -8,6 +8,7 @@ calls, and zero external CDN assets. Also supports replaying any local workspace
 
 from __future__ import annotations
 
+from base64 import b64encode
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -831,6 +832,17 @@ def render_replay_html(
     data_json = _safe_json_for_script(payload)
 
     template = Path(__file__).with_name("replay.html").read_text(encoding="utf-8")
+    # Keep exported replays usable as a single file, including the shared tour theme.
+    assets = Path(__file__).with_name("workshop")
+    css = (assets / "scene.css").read_text(encoding="utf-8")
+    template = template.replace("__PORG_SCENE_CSS__", css, 1)
+    for name, mime in (
+        ("harbor.woff", "font/woff"),
+        ("crew.webp", "image/webp"),
+        ("workbench.webp", "image/webp"),
+    ):
+        payload_b64 = b64encode((assets / name).read_bytes()).decode("ascii")
+        template = template.replace(f"url({name})", f"url(data:{mime};base64,{payload_b64})")
     return template.replace("__PORG_SCENARIOS__", data_json, 1)
 
 

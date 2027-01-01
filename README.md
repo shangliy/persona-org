@@ -8,13 +8,16 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start"><img src="docs/figures/nav/quick-start.svg" width="104" alt="Quick start"></a>
-  <a href="https://shangliy.github.io/persona-org/intro/"><img src="docs/figures/nav/intro.svg" width="78" alt="Try the interactive intro"></a>
-  <a href="https://shangliy.github.io/persona-org/"><img src="docs/figures/nav/replay.svg" width="84" alt="Watch the review replay"></a>
+  <strong><a href="#quick-start">Quick&nbsp;start</a></strong> · <a href="#how-to-run">How&nbsp;to&nbsp;run</a> · <a href="#what-the-benchmark-showed">Benchmark</a>
 </p>
 
 <p align="center">
-  <a href="INSTALL.md">Agent&nbsp;setup</a> · <a href="docs/INTEGRATIONS.md">Integrations</a> · <a href="docs/TECHNICAL_REPORT.md">Report</a><br>
+  <a href="https://shangliy.github.io/persona-org/"><img src="docs/figures/replay-link.png" width="410" alt="Replay a patch review"></a>
+  <a href="https://shangliy.github.io/persona-org/intro/"><img src="docs/figures/intro-link.png" width="410" alt="Try passing a lesson to another project"></a>
+</p>
+
+<p align="center">
+  <a href="INSTALL.md">Agent&nbsp;setup</a> · <a href="docs/INTEGRATIONS.md">Integrations</a> · <a href="docs/TECHNICAL_REPORT.md">Report</a> ·
   <a href="docs/intro.pdf">Slides</a> · <a href="https://github.com/shangliy/persona-org/issues">Community</a> · <a href="#cite">Cite</a>
 </p>
 
