@@ -3,24 +3,29 @@
 <h1 align="center">Build an AI team that learns from feedback</h1>
 
 <p align="center">
-  <a href="#quickstart">Quickstart</a> ·
-  <a href="https://shangliy.github.io/persona-org/">Replay</a> ·
-  <a href="#how-teams-evolve">How it learns</a>
+  <a href="#quickstart"><img src="docs/figures/nav/quick-start.svg" alt="Quick Start" width="128"></a>
+  <a href="#how-to-run"><img src="docs/figures/nav/run.svg" alt="How to run · Demos" width="128"></a>
+  <a href="INSTALL.md"><img src="docs/figures/nav/agents.svg" alt="Agent Setup · AI agents" width="128"></a>
+  <a href="https://shangliy.github.io/persona-org/intro/"><img src="docs/figures/nav/intro.svg" alt="Interactive intro · HTML" width="128"></a>
+  <a href="docs/intro.pdf"><img src="docs/figures/nav/slides.svg" alt="Intro Slides · PDF" width="128"></a>
+  <a href="https://shangliy.github.io/persona-org/"><img src="docs/figures/nav/replay.svg" alt="Interactive replay" width="128"></a>
+  <br>
+  <a href="docs/TECHNICAL_REPORT.md">Technical&nbsp;Report</a> ·
+  <a href="#what-the-benchmark-showed">Benchmark</a> ·
+  <a href="#cite">Cite</a> ·
+  <a href="https://github.com/shangliy/persona-org">★&nbsp;Star&nbsp;on&nbsp;GitHub</a> ·
+  <a href="https://github.com/shangliy/persona-org/issues">💬&nbsp;Community</a>
 </p>
 
-Give **persona-org** a goal. The `porg` CLI matches AI teammates to roles, routes work between them and lets you choose what they carry into the next project.
+Give **persona-org** a goal. The `porg` CLI assembles a team and routes work between roles. **Approve a lesson** from one README review and the same reviewer can use it on the next project.
 
-### Example · Fix the quickstart
+### Example · It worked in CI
 
-> **Reviewer** · “The first command calls `orbit`. Where do I install it?”
->
-> **Architect** · “CI installs it in advance. Add that step and test from a fresh checkout.”
->
-> **Engineer** · “Here’s the updated patch and the clean install log.”
+![A reviewer spots a missing install step. An architect asks for a clean test. An engineer hands back a patch and log.](docs/figures/handoff.svg)
 
-The [reviewer](src/persona_org/templates/software-dev/personas/blind_reviewer/PERSONA.md) sees the revised patch without the debate. **You decide whether to merge.**
+CI already had `orbit`. The engineer adds the install step to the README and tests a clean checkout. The [reviewer](src/persona_org/templates/software-dev/personas/blind_reviewer/PERSONA.md) sees the revised patch without the debate. **You decide whether to merge.**
 
-**Next project** · Approve a reminder about the missing step. It can follow the reviewer to another README, while a cache review skips it. [Run the five checks](#try-the-memory-demo).
+**Next project** · The approved install reminder appears in the next README review. A cache review skips it. [Run the five checks](#try-the-memory-demo) · [How teams evolve](#how-teams-evolve)
 
 ## Quickstart
 
@@ -33,9 +38,14 @@ porg start "Improve the README" \
   --auto-staff --dest ../review
 ```
 
-On a fresh install, look for engineer `eng_dev`, reviewer `rev_code` and a gap for art direction. The plan shows seven stages, named teammates, unfilled roles and a budget. **Planning stops for confirmation.** Your coding agent coordinates the redesign after approval.
+On a fresh install, look for engineer `eng_dev`, reviewer `rev_code` and a gap for art direction. The plan shows seven stages, named teammates, unfilled roles and a budget. **Planning stops for confirmation.** Your coding agent coordinates the redesign after approval. [Try the offline memory demo](#try-the-memory-demo) with the same installation.
 
-[Install guide](INSTALL.md) · [Add specialists](#plan-a-larger-team) · [Review a patch](#review-a-patch-in-your-own-repo)
+## How to run
+
+- **Watch a review** in the [interactive replay](https://shangliy.github.io/persona-org/) or open it locally with `porg up --replay`. No API key needed.
+- **Try a team offline.** Install the test tools with `python -m pip install -e ".[dev]"`, then run `python examples/showcase/run_showcase.py` to see scripted fixes for code, a paper and a launch post.
+- **Check what a teammate remembers.** [Run the five prompt checks](#try-the-memory-demo) before and after approval.
+- **Use your own agents.** [Set up your coding agent](INSTALL.md), [add specialists](#plan-a-larger-team) or [review a staged patch](#review-a-patch-in-your-own-repo).
 
 ## How teams evolve
 
@@ -216,12 +226,19 @@ The reviewer returned `REQUEST_CHANGES` at `price.py:2`. A 10% discount on 200 s
 
 How often did the resulting patch pass the held-out tests? The [archived comparison](benchmarks/n60-live-gemini-realistic/REPORT.md) ran four workflows on the same 60 tasks across six defect families.
 
+![Held-out tests passed out of 60. Unchanged patch 0, shared context 40, blind review 57, blind review with a gate 57.](docs/figures/benchmark.svg)
+
+<details>
+<summary>Compare passes and faulty approvals</summary>
+
 | Workflow | Passed | Faulty approvals |
 | --- | ---: | ---: |
 | Unchanged patch | 0/60 | — |
 | Shared context | 40/60 | 20/60 |
 | Blind review | **57/60** | **0/60** |
 | Blind review + gate | **57/60** | **0/60** |
+
+</details>
 
 Both blind workflows passed 17 more tasks than shared review. They also used different reviewer instructions. This comparison measures the whole workflow. It leaves the effect of memory untested.
 
@@ -289,6 +306,10 @@ python3 -m pytest -q
 ```
 
 </details>
+
+## Cite
+
+For the [technical report](docs/TECHNICAL_REPORT.md), copy the [BibTeX entry](docs/report.bib). For experiments, include the Git commit of the code you ran.
 
 [MIT license](LICENSE) · [Installation](INSTALL.md) · [Integration guide](docs/INTEGRATIONS.md)
 

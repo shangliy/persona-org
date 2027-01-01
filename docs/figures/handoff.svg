@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 232" width="840" height="232" role="img" aria-labelledby="title desc">
+  <title id="title">One missing install step</title>
+  <desc id="desc">The reviewer cannot find orbit. The architect requests a clean test. The engineer returns a patch and log.</desc>
+  <style>
+    text { font: bold 32px monospace; text-anchor: middle; fill:#211538 }
+    .name { fill:#ffedbc; font-size:32px }
+    @media (prefers-reduced-motion: no-preference) {
+      .star { animation: relay 4.6s ease-in-out both }
+      .ask { animation: nod .48s .6s }
+      .test { animation: nod .48s 2s }
+      .fix { animation: nod .48s 3.6s }
+      @keyframes relay {
+        0%,16% { transform:translate(74px,145px) }
+        26% { transform:translate(214px,115px) }
+        36%,48% { transform:translate(354px,145px) }
+        60% { transform:translate(494px,115px) }
+        72%,100% { transform:translate(634px,145px) }
+      }
+      @keyframes nod { 35% { transform:translateY(-6px) } 75% { transform:translateY(2px) } }
+    }
+  </style>
+  <defs>
+    <pattern id="sky" width="140" height="114" patternUnits="userSpaceOnUse">
+      <path fill="#18113f" d="M0 0h140v114H0z"/>
+      <path fill="#7859ba" d="M22 29h4v4h-4zM98 57h3v3h-3zM53 5h2v2h-2zM108 24h4v12h-4zM104 28h12v4h-12z"/>
+    </pattern>
+    <pattern id="blocks" width="96" height="100" patternUnits="userSpaceOnUse" y="132">
+      <path fill="#30215d" d="M0 61h10V34h34V12h23v39h23v10h6v39H0z"/>
+      <path fill="#604089" d="M18 40h6v9h-6zm12 0h6v9h-6zm20-21h5v8h-5zm10 13h5v8h-5zm12 25h6v8h-6z"/>
+      <path fill="#cc795d" d="M18 55h6v8h-6zm41-36h5v8h-5z"/>
+    </pattern>
+    <path id="balloon" d="M-111 14h222v5h7v7h5v51h-5v7h-7v5H13L-3 105V89h-108v-5h-7v-7h-5V26h5v-7h7z"/>
+    <g id="bot" stroke="#0c092d" stroke-width="4" stroke-linejoin="round">
+      <path fill="currentColor" d="M-21 150h42v24h-42zM-39 118h78v36h-78z"/>
+      <path fill="currentColor" d="M-22 107h44v4h8v8h3v28h-4v8h-8v4h-42v-4h-8v-8h-4v-28h3v-8h8z"/>
+      <path fill="#181034" stroke="none" d="M-20 119h40v4h4v21h-4v4h-40v-4h-4v-21h4z"/>
+      <path stroke="none" fill="#fff7d5" d="M-20 111h29v4h-29zM-14 165h9v5h-9z"/>
+      <path fill="#ffcf59" d="M-29 166h17v10h-17zM12 166h17v10H12z"/>
+    </g>
+    <path id="arrow" fill="#c0acf5" d="M-53 -4h87v-11h7v5h7v6h6v8h-6v6h-7v5h-7V4h-87z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h840v232H0z"/>
+  <path fill="url(#blocks)" d="M0 132h840v100H0z"/>
+  <path fill="#170e35" d="M0 180h840v52H0z"/>
+  <path fill="#9c5975" d="M0 176h840v5H0z"/>
+  <use href="#arrow" x="280" y="144"/><use href="#arrow" x="560" y="144"/>
+  <g transform="translate(140)">
+    <use href="#balloon" fill="#b4d6ff"/>
+    <text y="46">orbit</text><text y="77">not found!</text>
+    <g class="ask">
+      <use href="#bot" color="#7196fc"/>
+      <path stroke="#ffc558" fill="none" stroke-width="5" d="M-22 134a10 10 0 1 1 20 0 10 10 0 1 1-20 0m24 0a10 10 0 1 1 20 0 10 10 0 1 1-20 0"/>
+      <path fill="#ffeadd" d="M-14 129h5v9h-5zm24 0h5v9h-5z"/>
+    </g>
+    <text class="name" y="218">Reviewer</text>
+  </g>
+  <g transform="translate(420)">
+    <use href="#balloon" fill="#9cf4df"/>
+    <text y="46">Test from</text><text y="77">scratch.</text>
+    <g class="test">
+      <use href="#bot" color="#45ceb4"/>
+      <path d="M-15 129h6v10h-6zm24 0h6v10H9z" fill="#9cf4df"/>
+      <path d="M16 108v-9h13" fill="none" stroke="#44ceb4" stroke-width="5"/>
+      <path fill="#ffde83" d="M27 94h10v10H27z"/>
+    </g>
+    <text class="name" y="218">Architect</text>
+  </g>
+  <g transform="translate(700)">
+    <use href="#balloon" fill="#ffe1a3"/>
+    <text y="46">Fixed!</text><text y="77">Log ready.</text>
+    <g class="fix">
+      <use href="#bot" color="#ff912d"/>
+      <path d="M-18 137v-5h4v-3h5v3h4v5m10 0v-5h4v-3h5v3h4v5" stroke="#ffeaae" stroke-width="4" fill="none"/>
+      <path fill="#f8f0cd" d="M30 125h28v42H30z"/>
+      <path d="M35 135h18m-18 7h11" stroke="#604089" stroke-width="3"/>
+      <path d="M36 154l5 5 11-11" stroke="#08756b" stroke-width="4" fill="none"/>
+    </g>
+    <text class="name" y="218">Engineer</text>
+  </g>
+  <g class="star" transform="translate(634 145)">
+    <path fill="#fff4a1" stroke="#ffb32c" stroke-width="4" d="M-3-18h6v8h4v5h11v5h-5v5H9v10H4v-4h-8v4h-5V5h-4V0h-5v-5h11v-5h4z"/>
+  </g>
+</svg>

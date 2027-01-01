@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>persona-org · A team’s second project</title>
+<!-- Print in Chromium with background graphics enabled to update intro.pdf. -->
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #110d31; color: #fff4d5; font: 1.25rem/1.45 "Trebuchet MS", "DejaVu Sans", sans-serif }
+  nav, section { max-width: 58rem; margin: auto; padding: 1.25rem }
+  nav { display: flex; justify-content: space-between; align-items: center; font: bold 1rem monospace }
+  a { color: #8fe6d2; text-underline-offset: .2em }
+  section { border-top: 1px solid #503c7e; padding-block: clamp(2rem,7vw,5rem) }
+  h1,h2 { font-size: clamp(2rem,5vw,3.25rem); line-height: 1.1; letter-spacing: -.035em; margin: 1rem 0 }
+  small { display:block; color: #ffd46c; font: bold 1rem/1.4 monospace }
+  p { max-width: 65ch; margin: 1rem 0 0; color: #e2ddff }
+  img { display: block; width: 100%; margin: 1.5rem auto }
+  pre, .demo { background:#22194a; padding:1.25rem; border-left:4px solid #ffd46c }
+  pre { white-space: pre-wrap; overflow-wrap:anywhere; font-size:clamp(.96rem,2vw,1.35rem); color:#9cf4df }
+  fieldset { border:0; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:.6rem 1rem }
+  legend { padding:0; margin-bottom:.5rem; color:#c5b3ff }
+  label { cursor:pointer; padding-block:.35rem }
+  input { accent-color:#ffcf61; width:1.1rem; height:1.1rem; margin:0 .3rem 0 0 }
+  select { font:inherit; background:#110d31; padding:.3rem; color:#fff4d5; border:1px solid #a899df }
+  output { display:block; min-height:3em; font: bold 1.05rem/1.5 monospace; margin-top:1rem; color:#9cf4df }
+  .print { display:none }
+  @media(max-width:600px) {
+    body { font-size:1.05rem }
+    nav { font-size:.9rem }
+    section, nav { padding-inline: 1rem }
+    img { width:calc(100% + 2rem); margin-inline:-1rem }
+  }
+  @page { size: 1280px 720px; margin:0 }
+  @media print {
+    body { print-color-adjust:exact; -webkit-print-color-adjust:exact; font-size:25px }
+    nav,.demo,.web { display:none }
+    .print { display:block }
+    section { width:1280px; max-width:none; height:720px; padding:48px 88px; border:none;
+      display:flex; flex-direction:column; justify-content:center; break-after:page }
+    section:last-child { break-after:auto }
+    img { width:90%; margin:16px auto 0 }
+    h1,h2 { font-size:52px }
+    small { font-size:21px }
+    pre { font-size:25px }
+  }
+</style>
+<nav aria-label="Resources">
+  <a href="https://github.com/shangliy/persona-org">GitHub</a>
+  <a href="https://shangliy.github.io/persona-org/">Replay</a>
+  <a href="https://github.com/shangliy/persona-org/blob/main/docs/intro.pdf">Slides ↓</a>
+</nav>
+<main>
+<section>
+  <small>01 / 06 · persona-org</small>
+  <img src="figures/team-workshop.png" alt="Four robots at a rooftop workshop pass a star from the workbench to a notebook.">
+  <h1>A team’s second project</h1>
+  <p>On Monday, your AI team misses a step in the README. On Friday, the same reviewer opens a different repo. What should they remember?</p>
+</section>
+<section>
+  <small>02 / 06 · The first project</small>
+  <h2>“It worked in CI.”</h2>
+  <img src="figures/handoff.svg" alt="A reviewer spots a missing command. An architect requests a clean install. The engineer returns a patch and test log.">
+  <p>The test runner already had <code>orbit</code> installed. A new user didn’t. The engineer adds the install command and tries it from a clean checkout.</p>
+  <p>The blind reviewer gets the spec and patch without the team’s debate. You decide whether to merge.</p>
+</section>
+<section>
+  <small>03 / 06 · The second project</small>
+  <h2>Should Mira get the reminder?</h2>
+  <p>Mira reviewed Atlas. Her proposed lesson reads “README skipped the install step.” Now she’s reviewing Orbit.</p>
+  <p class="web">Choose a review and change the proposal status to preview the next prompt. This illustration uses the outcomes from the <a href="https://github.com/shangliy/persona-org/blob/main/examples/review_memory.py">offline demo</a>.</p>
+  <pre class="print">Task                   Status      Lesson in prompt
+Orbit · README         pending     absent
+Orbit · README         approved    included
+Orbit · cache          approved    absent
+Atlas · README         approved    absent
+Orbit · README         withdrawn   absent</pre>
+  <form class="demo">
+    <label>Review
+      <select name="task">
+        <option>Orbit · README</option>
+        <option>Orbit · cache</option>
+        <option>Atlas · README</option>
+      </select>
+    </label>
+    <hr style="margin:1rem 0;border:1px solid #503c7e">
+    <fieldset>
+      <legend>Lesson status</legend>
+      <label><input type="radio" name="status" value="pending" checked> Pending</label>
+      <label><input type="radio" name="status" value="approved"> Approved</label>
+      <label><input type="radio" name="status" value="withdrawn"> Withdrawn</label>
+    </fieldset>
+    <output aria-live="polite">Orbit · README → absent</output>
+    <noscript>Only Orbit’s README review with an approved lesson includes the reminder. Enable JavaScript to explore the cases.</noscript>
+  </form>
+  <p>Run <code>python examples/review_memory.py</code> after installation to inspect all five checks. They test which lessons reach the prompt. Reviewer accuracy is a separate question.</p>
+</section>
+<section>
+  <small>04 / 06 · Beyond one reminder</small>
+  <h2>What should the team keep?</h2>
+  <img src="figures/team-progress.svg" alt="A notebook, a toolbox and a branching workflow.">
+  <p><b>One teammate</b> can carry a lesson into another project after approval.</p>
+  <p><b>Several teammates</b> can use the same procedure. Graduate useful cards into a skill and equip the people who need it.</p>
+  <p><b>Every change</b> can face the same check. Add a test gate to the workflow when you can verify the result with a command.</p>
+</section>
+<section>
+  <small>05 / 06 · Evidence</small>
+  <h2>How often did the patch pass?</h2>
+  <img src="figures/benchmark.svg" alt="Out of 60 tasks, unchanged patches passed zero, shared review passed 40, and both blind workflows passed 57.">
+  <p>The <a href="https://github.com/shangliy/persona-org/tree/main/benchmarks/n60-live-gemini-realistic">archived comparison</a> used the same 60 tasks across four workflows. Reviewer instructions also changed. The experiment leaves the effect of memory untested.</p>
+</section>
+<section>
+  <small>06 / 06 · Try it locally</small>
+  <h2>Who would review your README?</h2>
+  <p>In a Python 3.10+ virtual environment, run these commands from the repository root. Planning needs no API key.</p>
+  <pre>python -m pip install -e .
+porg people init-starters
+porg start "Improve the README" \
+  --auto-staff --dest ../review</pre>
+  <p>Look for <code>eng_dev</code> and <code>rev_code</code> in a fresh pool. Check which roles still need a person. Planning pauses for your approval.</p>
+  <p><a href="https://github.com/shangliy/persona-org#quickstart">Open the quickstart</a> · <a href="https://shangliy.github.io/persona-org/">Replay a review</a></p>
+</section>
+</main>
+<script>
+  const preview = document.querySelector('.demo');
+  function update() {
+    const approved = preview.elements.status.value === 'approved';
+    const task = preview.elements.task;
+    const reasons = [
+      'included — “README skipped the install step.”',
+      'absent — this lesson only applies to README reviews.',
+      'absent — blind review excludes lessons from the same project.'
+    ];
+    preview.querySelector('output').value = task.value + ' → ' +
+      (approved ? reasons[task.selectedIndex] : 'absent — this lesson has no active approval.');
+  }
+  preview.addEventListener('change', update);
+  window.addEventListener('pageshow', update);
+</script>
+</html>

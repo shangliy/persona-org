@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="246" viewBox="0 0 840 246" role="img" aria-labelledby="title desc">
+  <title id="title">Tasks passing held-out tests</title>
+  <desc id="desc">Out of 60 tasks, the unchanged patch passed 0, shared context passed 40 and both blind review workflows passed 57.</desc>
+  <defs>
+    <pattern id="ticks" width="7" height="30" patternUnits="userSpaceOnUse" x="294">
+      <path fill="#18113f" d="M5 0h2v30H5z"/>
+    </pattern>
+  </defs>
+  <rect width="840" height="246" fill="#18113f"/>
+  <g font-family="monospace" font-size="26" font-weight="bold" fill="#ffedbc">
+    <text x="24" y="40" fill="#ffd46c">Tasks passing held-out tests</text>
+    <text x="24" y="88">Unchanged patch</text><text x="24" y="133">Shared context</text>
+    <text x="24" y="178">Blind review</text><text x="24" y="223">Blind + gate</text>
+    <text x="734" y="88" xml:space="preserve"> 0/60</text><text x="734" y="133">40/60</text>
+    <text x="734" y="178">57/60</text><text x="734" y="223">57/60</text>
+  </g>
+  <path fill="#47396b" d="M294 66h420v24H294zM294 111h420v24H294zM294 156h420v24H294zM294 201h420v24H294z"/>
+  <path fill="#c5b3ff" d="M294 111h280v24H294z"/>
+  <path fill="#73ebce" d="M294 156h399v24H294zM294 201h399v24H294z"/>
+  <rect x="294" y="66" width="420" height="159" fill="url(#ticks)"/>
+</svg>
