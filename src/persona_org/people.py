@@ -2,20 +2,27 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import datetime as dt
 from datetime import datetime, timezone
+import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import re
 import sqlite3
-from typing import Any
+import tempfile
+from typing import Any, Iterator
 
 import yaml
 
 from .spec import canonical_sha256, check_answer_guard, file_sha256
+
+
+class StaleVersionError(RuntimeError):
+    """Raised on optimistic CAS `base_version` mismatch."""
 
 VALID_PERSON_STATUSES = frozenset({"active", "benched", "retired"})
 VALID_CARD_KINDS = frozenset({"lesson", "skill", "anti_pattern", "transfer"})
@@ -238,6 +245,59 @@ def search_markdown_kb(
     return hits[:max_cards]
 
 
+@contextmanager
+def _file_lock(lock_path: Path) -> Iterator[None]:
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+", encoding="utf-8") as lfh:
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(lfh.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                msvcrt.locking(lfh.fileno(), msvcrt.LK_UNLCK, 1)
+            return
+        import fcntl
+
+        fcntl.flock(lfh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lfh.fileno(), fcntl.LOCK_UN)
+
+
+def _atomic_write_text(
+    target: Path,
+    content: str,
+    *,
+    expected_sha256: str | None = None,
+) -> str:
+    """Lock-guarded, optimistic-CAS atomic text write via temp file + os.replace."""
+    lock_path = target.parent / f".{target.name}.lock"
+    with _file_lock(lock_path):
+        if expected_sha256 is not None:
+            current_sha = file_sha256(target) if target.is_file() else ""
+            if current_sha != expected_sha256:
+                raise StaleVersionError(
+                    f"Optimistic CAS conflict on {target.name}: expected base_version={expected_sha256[:12]!r}, "
+                    f"actual={current_sha[:12]!r}"
+                )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(content)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_path, target)
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            raise
+        return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
 def load_person(person_dir: Path, *, scope: str) -> PersonSpec:
     pfile = person_dir / "PERSON.yaml"
     if pfile.is_symlink() or not pfile.is_file():
@@ -308,6 +368,40 @@ class PersonRuntime:
     def reload(self) -> PersonSpec:
         self.spec = load_person(self.spec.root_dir, scope=self.spec.scope)
         return self.spec
+
+    def update_spec_atomic(
+        self,
+        updates: dict[str, Any],
+        *,
+        expected_sha256: str | None = None,
+    ) -> PersonSpec:
+        """Apply updates to PERSON.yaml with optimistic concurrency control (`base_version`) and atomic replace."""
+        pfile = self.spec.source_path
+        expected = self.spec.sha256 if expected_sha256 is None else expected_sha256
+        lock_path = pfile.parent / f".{pfile.name}.lock"
+        with _file_lock(lock_path):
+            actual_sha = file_sha256(pfile) if pfile.is_file() else ""
+            if expected and actual_sha != expected:
+                raise StaleVersionError(
+                    f"Optimistic CAS conflict on {pfile}: expected base_version={expected[:12]!r}, "
+                    f"actual={actual_sha[:12]!r}"
+                )
+            doc = yaml.safe_load(pfile.read_text(encoding="utf-8")) or {}
+            doc.update(updates)
+            doc["updated_at"] = _now_iso()
+            serialized = yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
+            fd, tmp_name = tempfile.mkstemp(prefix=".PERSON.", suffix=".tmp", dir=str(pfile.parent))
+            tmp_path = Path(tmp_name)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(serialized)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp_path, pfile)
+            except BaseException:
+                tmp_path.unlink(missing_ok=True)
+                raise
+        return self.reload()
 
     def equip_skill(self, skill_name: str) -> dict[str, Any]:
         sn = skill_name.strip()
@@ -684,8 +778,13 @@ class PersonRuntime:
             if reason:
                 candidates.append({"id": c.id, "kind": c.kind, "reason": reason})
                 if apply:
+                    arch_dir = self.spec.root_dir / ".archive" / "cards"
+                    arch_dir.mkdir(parents=True, exist_ok=True)
+                    src_card = self.cards_dir / f"{c.id}.md"
+                    if src_card.is_file():
+                        (arch_dir / f"{c.id}.md").write_text(src_card.read_text(encoding="utf-8"), encoding="utf-8")
                     c.status = "evicted"
-                    (self.cards_dir / f"{c.id}.md").write_text(_serialize_card(c), encoding="utf-8")
+                    _atomic_write_text(src_card, _serialize_card(c))
         if apply and candidates:
             self.reindex()
         return candidates
@@ -726,9 +825,9 @@ class PersonRuntime:
     def _save_calibration(self, cal: dict[str, Any]) -> None:
         self.spec.root_dir.mkdir(parents=True, exist_ok=True)
         cal["updated_at"] = _now_iso()
-        self.calibration_path.write_text(
+        _atomic_write_text(
+            self.calibration_path,
             json.dumps(cal, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
         )
 
     def record_step_outcome(
@@ -742,37 +841,51 @@ class PersonRuntime:
         validator_ok: bool = True,
         prose_only_rebuttal: bool = False,
     ) -> dict[str, Any]:
-        cal = self.load_calibration()
-        cal["total_steps"] = int(cal.get("total_steps") or 0) + 1
-        projs = list(cal.get("projects_worked") or [])
-        if project_id and project_id not in projs:
-            projs.append(project_id)
-        cal["projects_worked"] = projs
-        cal["total_cost_usd"] = round(float(cal.get("total_cost_usd") or 0.0) + float(cost_usd or 0.0), 6)
-        cal["total_tokens"] = int(cal.get("total_tokens") or 0) + int(tokens or 0)
-        vc = dict(cal.get("verdict_counts") or {})
-        if verdict:
-            vc[verdict] = int(vc.get(verdict) or 0) + 1
-        cal["verdict_counts"] = vc
-        if not validator_ok:
-            cal["validator_failures"] = int(cal.get("validator_failures") or 0) + 1
-        if prose_only_rebuttal:
-            cal["prose_only_rebuttals"] = int(cal.get("prose_only_rebuttals") or 0) + 1
-        hist = list(cal.get("recent_history") or [])
-        hist.append(
-            {
-                "at": _now_iso(),
-                "project_id": project_id,
-                "decision_id": decision_id,
-                "verdict": verdict,
-                "cost_usd": round(float(cost_usd or 0.0), 6),
-                "tokens": int(tokens or 0),
-                "validator_ok": bool(validator_ok),
-            }
-        )
-        cal["recent_history"] = hist[-30:]
-        self._save_calibration(cal)
-        return cal
+        lock_path = self.calibration_path.parent / ".calibration.json.lock"
+        with _file_lock(lock_path):
+            cal = self.load_calibration()
+            cal["total_steps"] = int(cal.get("total_steps") or 0) + 1
+            projs = list(cal.get("projects_worked") or [])
+            if project_id and project_id not in projs:
+                projs.append(project_id)
+            cal["projects_worked"] = projs
+            cal["total_cost_usd"] = round(float(cal.get("total_cost_usd") or 0.0) + float(cost_usd or 0.0), 6)
+            cal["total_tokens"] = int(cal.get("total_tokens") or 0) + int(tokens or 0)
+            vc = dict(cal.get("verdict_counts") or {})
+            if verdict:
+                vc[verdict] = int(vc.get(verdict) or 0) + 1
+            cal["verdict_counts"] = vc
+            if not validator_ok:
+                cal["validator_failures"] = int(cal.get("validator_failures") or 0) + 1
+            if prose_only_rebuttal:
+                cal["prose_only_rebuttals"] = int(cal.get("prose_only_rebuttals") or 0) + 1
+            hist = list(cal.get("recent_history") or [])
+            hist.append(
+                {
+                    "at": _now_iso(),
+                    "project_id": project_id,
+                    "decision_id": decision_id,
+                    "verdict": verdict,
+                    "cost_usd": round(float(cost_usd or 0.0), 6),
+                    "tokens": int(tokens or 0),
+                    "validator_ok": bool(validator_ok),
+                }
+            )
+            cal["recent_history"] = hist[-30:]
+            cal["updated_at"] = _now_iso()
+            serialized = json.dumps(cal, indent=2, ensure_ascii=False) + "\n"
+            fd, tmp_name = tempfile.mkstemp(prefix=".cal.", suffix=".tmp", dir=str(self.calibration_path.parent))
+            tmp_path = Path(tmp_name)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(serialized)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp_path, self.calibration_path)
+            except BaseException:
+                tmp_path.unlink(missing_ok=True)
+                raise
+            return cal
 
     def record_human_outcome(self, *, action: str, decision_id: str = "") -> dict[str, Any]:
         cal = self.load_calibration()

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -49,6 +50,21 @@ class BudgetExceededError(RuntimeError):
 
 class GoalNotConfirmedError(RuntimeError):
     """Raised when an execution route requires a persona-confirmed goal first."""
+
+
+def _parse_usd_bound(raw: Any, *, field_name: str, allow_none: bool = True) -> float | None:
+    if raw is None:
+        if allow_none:
+            return None
+        raise ValueError(f"{field_name} cannot be None")
+    if type(raw) is bool or not isinstance(raw, (int, float)):
+        raise ValueError(
+            f"{field_name} must be a non-negative finite number or null, got {type(raw).__name__} ({raw!r})"
+        )
+    val = float(raw)
+    if not math.isfinite(val) or val < 0:
+        raise ValueError(f"{field_name} must be finite and >= 0, got {raw!r}")
+    return val
 
 
 @dataclass(frozen=True)
@@ -183,12 +199,22 @@ def load_project(path: Path) -> ProjectSpec:
     budget = data["budget"]
     if not isinstance(budget, dict):
         raise ValueError(f"budget must be a mapping in {p}")
-    max_usd = float(budget.get("max_total_usd", 0.0))
-    max_run_usd = float(budget.get("max_per_run_usd", max_usd))
-    max_tok = int(budget.get("max_total_tokens", 0))
-    max_iter = int(budget.get("max_iterations", 1))
-    if max_usd < 0 or max_run_usd < 0 or max_tok < 0 or max_iter < 1:
-        raise ValueError(f"Invalid negative/zero budget bounds in {p}")
+    raw_max_usd = budget["max_total_usd"] if "max_total_usd" in budget else 0.0
+    max_usd = _parse_usd_bound(raw_max_usd, field_name=f"budget.max_total_usd in {p}", allow_none=True)
+    if "max_per_run_usd" in budget:
+        max_run_usd = _parse_usd_bound(
+            budget["max_per_run_usd"], field_name=f"budget.max_per_run_usd in {p}", allow_none=True
+        )
+    else:
+        max_run_usd = max_usd
+    raw_max_tok = budget.get("max_total_tokens", 0)
+    raw_max_iter = budget.get("max_iterations", 1)
+    if type(raw_max_tok) is bool or not isinstance(raw_max_tok, int) or raw_max_tok < 0:
+        raise ValueError(f"Invalid budget.max_total_tokens in {p}: {raw_max_tok!r}")
+    if type(raw_max_iter) is bool or not isinstance(raw_max_iter, int) or raw_max_iter < 1:
+        raise ValueError(f"Invalid budget.max_iterations in {p}: {raw_max_iter!r}")
+    max_tok = int(raw_max_tok)
+    max_iter = int(raw_max_iter)
 
     tags_raw = data.get("tags") or {}
     if not isinstance(tags_raw, dict):
@@ -270,11 +296,17 @@ class ProjectRuntime:
         rsi_tok = sum(int(r.get("all_in_tokens") or r.get("total_tokens") or 0) for r in rsi_rows)
         iterations = len(rows)
         b = self.spec.budget
+        max_total_usd = b["max_total_usd"]
+        remaining_usd = (
+            None if max_total_usd is None else round(max(0.0, max_total_usd - spent_usd), 6)
+        )
         return {
             "currency": b["currency"],
             "spent_usd": spent_usd,
-            "max_total_usd": b["max_total_usd"],
-            "remaining_usd": round(max(0.0, b["max_total_usd"] - spent_usd), 6),
+            "max_total_usd": max_total_usd,
+            "max_per_run_usd": b["max_per_run_usd"],
+            "remaining_usd": remaining_usd,
+            "unlimited_usd": max_total_usd is None,
             "spent_tokens": spent_tokens,
             "cached_tokens": cached_tokens,
             "max_total_tokens": b["max_total_tokens"],
@@ -288,18 +320,20 @@ class ProjectRuntime:
         }
 
     def check_budget(self, *, estimated_run_usd: float = 0.0) -> dict[str, Any]:
+        est = _parse_usd_bound(estimated_run_usd, field_name="estimated_run_usd", allow_none=False)
+        assert est is not None
         s = self.budget_summary()
         if not s["enforce_hard_stop"]:
             return s
         b = self.spec.budget
-        if (s["spent_usd"] + estimated_run_usd) > b["max_total_usd"]:
+        if b["max_total_usd"] is not None and (s["spent_usd"] + est) > b["max_total_usd"]:
             raise BudgetExceededError(
                 f"Project {self.spec.project_id!r} exceeded money cap: "
-                f"${s['spent_usd']:.4f} + ${estimated_run_usd:.4f} > ${b['max_total_usd']:.4f}"
+                f"${s['spent_usd']:.4f} + ${est:.4f} > ${b['max_total_usd']:.4f}"
             )
-        if estimated_run_usd > b["max_per_run_usd"]:
+        if b["max_per_run_usd"] is not None and est > b["max_per_run_usd"]:
             raise BudgetExceededError(
-                f"Single run estimate ${estimated_run_usd:.4f} exceeds max_per_run_usd=${b['max_per_run_usd']:.4f}"
+                f"Single run estimate ${est:.4f} exceeds max_per_run_usd=${b['max_per_run_usd']:.4f}"
             )
         if b["max_total_tokens"] > 0 and s["spent_tokens"] >= b["max_total_tokens"]:
             raise BudgetExceededError(
@@ -560,13 +594,18 @@ class ProjectRuntime:
             if persona_name in c["allowed_personas"] or "*" in c["allowed_personas"]
         ]
         b = self.budget_summary()
+        budget_line = (
+            f"Budget Spent: ${b['spent_usd']:.4f} / unlimited {b['currency']} | Iterations: {b['iterations']}/{b['max_iterations']}"
+            if b["max_total_usd"] is None
+            else f"Budget Remaining: ${b['remaining_usd']:.2f} / ${b['max_total_usd']:.2f} {b['currency']} | Iterations: {b['iterations']}/{b['max_iterations']}"
+        )
         lines = [
             f"Project: {self.spec.name} (`{self.spec.project_id}` | domain={self.spec.domain})",
             f"Goal Status: {g.get('status')} | Target Benchmark: {g.get('target_benchmark', 'N/A')}",
             f"Goal Statement: {g.get('statement')}",
             "Acceptance Criteria:",
             *[f"  - {c}" for c in (g.get("acceptance_criteria") or [])],
-            f"Budget Remaining: ${b['remaining_usd']:.2f} / ${b['max_total_usd']:.2f} {b['currency']} | Iterations: {b['iterations']}/{b['max_iterations']}",
+            budget_line,
             f"Scoped Databases: {json.dumps(dbs, ensure_ascii=False)}",
             f"Scoped Credentials (env refs only): {creds}",
         ]
@@ -620,8 +659,8 @@ def generate_project_yaml(
     target_benchmark: str = "",
     target_metric: str = "",
     acceptance_criteria: list[str] | None = None,
-    max_total_usd: float = 25.0,
-    max_per_run_usd: float = 2.0,
+    max_total_usd: float | None = 25.0,
+    max_per_run_usd: float | None = 2.0,
     max_iterations: int = 20,
     tags: dict[str, str] | None = None,
     databases: list[dict[str, Any]] | None = None,
@@ -694,8 +733,8 @@ def generate_project_yaml(
         "credentials": default_creds,
         "budget": {
             "currency": "USD",
-            "max_total_usd": float(max_total_usd),
-            "max_per_run_usd": float(max_per_run_usd),
+            "max_total_usd": _parse_usd_bound(max_total_usd, field_name="max_total_usd", allow_none=True),
+            "max_per_run_usd": _parse_usd_bound(max_per_run_usd, field_name="max_per_run_usd", allow_none=True),
             "max_total_tokens": 2000000,
             "max_iterations": int(max_iterations),
             "enforce_hard_stop": True,

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass, field
+import math
 from pathlib import Path
 import re
 from typing import Any
@@ -82,8 +83,8 @@ class OrgProjectDef:
     name: str = ""
     domain: str = ""
     team: str = "custom-org"
-    budget_usd: float = 25.0
-    max_per_run_usd: float = 2.5
+    budget_usd: float | None = 25.0
+    max_per_run_usd: float | None = 2.5
     max_iterations: int = 20
     acceptance_criteria: list[str] = field(default_factory=list)
     tags: dict[str, str] = field(default_factory=dict)
@@ -126,6 +127,7 @@ class OrgSlotDef:
     write: list[str] = field(default_factory=list)
     blind_hidden: bool = False
     format: str = "text"
+    accepts_handoff: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -138,6 +140,8 @@ class OrgGateDef:
     require_diff_changed_slot: str = ""
     timeout_sec: int = 180
     output_slot: str = ""
+    audit_file: str = ""
+    advisory: bool = False
 
 
 @dataclass
@@ -378,15 +382,38 @@ class _SafeOrgASTEvaluator:
             raise OrgDSLCompileError(
                 f"Field 'tags' must be a dict, not {type(raw_tags).__name__} ({raw_tags!r})"
             )
+
+        def _parse_budget(raw: Any, fname: str) -> float | None:
+            if raw is None:
+                return None
+            if type(raw) is bool or not isinstance(raw, (int, float)):
+                raise OrgDSLCompileError(
+                    f"Project {fname} must be a non-negative finite number or None, got {type(raw).__name__} ({raw!r})"
+                )
+            val = float(raw)
+            if not math.isfinite(val) or val < 0:
+                raise OrgDSLCompileError(f"Project {fname} must be finite and >= 0, got {raw!r}")
+            return val
+
+        budget_usd = _parse_budget(kw["budget_usd"], "budget_usd") if "budget_usd" in kw else 25.0
+        if "max_per_run_usd" in kw:
+            max_per_run_usd = _parse_budget(kw["max_per_run_usd"], "max_per_run_usd")
+        else:
+            max_per_run_usd = None if budget_usd is None else min(2.5, budget_usd)
+        raw_max_iter = kw.get("max_iterations", 20)
+        if type(raw_max_iter) is bool or not isinstance(raw_max_iter, int) or raw_max_iter < 1:
+            raise OrgDSLCompileError(
+                f"Project max_iterations must be an int >= 1 (not bool), got {raw_max_iter!r}"
+            )
         pdef = OrgProjectDef(
             goal=goal,
             project_id=pid,
             name=name,
             domain=str(kw.get("domain") or inferred_dom).strip(),
             team=str(kw.get("team") or f"{pid}-team").strip(),
-            budget_usd=float(kw.get("budget_usd", 25.0)),
-            max_per_run_usd=float(kw.get("max_per_run_usd", min(2.5, float(kw.get("budget_usd", 25.0))))),
-            max_iterations=int(kw.get("max_iterations", 20)),
+            budget_usd=budget_usd,
+            max_per_run_usd=max_per_run_usd,
+            max_iterations=int(raw_max_iter),
             acceptance_criteria=[str(x).strip() for x in raw_ac if str(x).strip()],
             tags={str(k): str(v) for k, v in (raw_tags or {}).items()},
         )
@@ -484,6 +511,16 @@ class _SafeOrgASTEvaluator:
             raise OrgDSLCompileError(f"Invalid Slot name {name!r}")
         if not path:
             raise OrgDSLCompileError(f"Slot {name!r} requires a non-empty file path")
+        raw_ah = _require_list(kw.get("accepts_handoff"), field_name="accepts_handoff")
+        accepts_handoff: list[str] = []
+        for item in raw_ah:
+            if not isinstance(item, str) or (item.strip() != "*" and not _ID_RE.fullmatch(item.strip())):
+                raise OrgDSLCompileError(
+                    f"Slot {name!r} accepts_handoff entry must be a project slug or '*', got {item!r}"
+                )
+            s_item = item.strip()
+            if s_item not in accepts_handoff:
+                accepts_handoff.append(s_item)
         sdef = OrgSlotDef(
             var_name=var_name or name,
             name=name,
@@ -492,6 +529,7 @@ class _SafeOrgASTEvaluator:
             write=[self._resolve_role_ref(x) for x in _require_list(kw.get("write"), field_name="write")],
             blind_hidden=bool(kw.get("blind_hidden", False)),
             format=str(kw.get("format") or "text").strip(),
+            accepts_handoff=accepts_handoff,
         )
         self.slots.append(sdef)
         return sdef
@@ -534,6 +572,22 @@ class _SafeOrgASTEvaluator:
             )
         diff_slot = kw.get("require_diff_changed_slot")
         out_slot = kw.get("output_slot")
+        raw_audit = kw.get("audit_file")
+        if isinstance(raw_audit, OrgSlotDef):
+            audit_file = raw_audit.path
+        elif raw_audit is None:
+            audit_file = ""
+        elif isinstance(raw_audit, str):
+            audit_file = raw_audit.strip()
+        else:
+            raise OrgDSLCompileError(
+                f"Gate {name!r} audit_file must be a Slot or relative path string, got {type(raw_audit).__name__}"
+            )
+        raw_advisory = kw.get("advisory", False)
+        if type(raw_advisory) is not bool:
+            raise OrgDSLCompileError(
+                f"Gate {name!r} advisory must be a strict bool, got {raw_advisory!r}"
+            )
         gdef = OrgGateDef(
             var_name=var_name or name,
             name=name,
@@ -543,6 +597,8 @@ class _SafeOrgASTEvaluator:
             require_diff_changed_slot=self._resolve_slot_ref(diff_slot) if diff_slot else "",
             timeout_sec=raw_timeout,
             output_slot=self._resolve_slot_ref(out_slot) if out_slot else "",
+            audit_file=audit_file,
+            advisory=raw_advisory,
         )
         self.gates.append(gdef)
         return gdef
@@ -670,17 +726,56 @@ def _static_check_ir(ir: CompiledOrgIR) -> None:
                 raise OrgDSLCompileError(
                     f"Blind isolation violation: blind_hidden slot {s.name!r} cannot be read by blind role {r_role!r}"
                 )
+            if s.accepts_handoff and by_role[r_role].blind:
+                raise OrgDSLCompileError(
+                    f"Blind isolation violation: handoff-enabled slot {s.name!r} cannot be read by blind role {r_role!r}"
+                )
+        if s.accepts_handoff and s.blind_hidden:
+            raise OrgDSLCompileError(
+                f"Handoff isolation violation: blind_hidden slot {s.name!r} cannot declare accepts_handoff"
+            )
+        if s.accepts_handoff and s.name == "decisions":
+            raise OrgDSLCompileError("Built-in slot 'decisions' cannot declare accepts_handoff")
+        if s.accepts_handoff:
+            norm_s = Path(s.path).as_posix()
+            if norm_s == ".team" or norm_s.startswith(".team/"):
+                raise OrgDSLCompileError(
+                    f"Handoff isolation violation: slot {s.name!r} path {s.path!r} overlaps internal .team/ ledger"
+                )
+
+    # Reject path-alias overlaps involving any handoff-enabled slot (blocks blind/gate bypass via shared file path)
+    for s in ir.slots:
+        if not s.accepts_handoff:
+            continue
+        norm_s = Path(s.path).as_posix()
+        for other in ir.slots:
+            if other.name != s.name and Path(other.path).as_posix() == norm_s:
+                raise OrgDSLCompileError(
+                    f"Path alias violation: handoff-enabled slot {s.name!r} ({s.path!r}) overlaps slot {other.name!r}"
+                )
 
     gates_by_name: dict[str, OrgGateDef] = {}
     for g in ir.gates:
         if g.name in gates_by_name:
             raise OrgDSLCompileError(f"Duplicate Gate name {g.name!r} in org.py")
-        if not (g.cmd or g.require_non_empty_diff or g.require_diff_changed_slot):
+        if g.advisory:
+            if not g.cmd:
+                raise OrgDSLCompileError(f"Advisory Gate {g.name!r} requires a non-empty `cmd`")
+            if not g.output_slot:
+                raise OrgDSLCompileError(f"Advisory Gate {g.name!r} requires a non-empty `output_slot`")
+            if g.audit_file or g.require_non_empty_diff or g.require_diff_changed_slot:
+                raise OrgDSLCompileError(
+                    f"Advisory Gate {g.name!r} cannot combine `advisory=True` with "
+                    "`audit_file`, `require_non_empty_diff`, or `require_diff_changed_slot`"
+                )
+        if not (g.cmd or g.require_non_empty_diff or g.require_diff_changed_slot or g.audit_file):
             raise OrgDSLCompileError(
-                f"Gate {g.name!r} must specify at least one check (`cmd`, `require_non_empty_diff=True`, or `require_diff_changed_slot`)"
+                f"Gate {g.name!r} must specify at least one check (`cmd`, `audit_file`, `require_non_empty_diff=True`, or `require_diff_changed_slot`)"
             )
         try:
             validate_relative_path_str(g.cwd, label=f"Gate {g.name!r} cwd", allow_dot=True)
+            if g.audit_file:
+                validate_relative_path_str(g.audit_file, label=f"Gate {g.name!r} audit_file", allow_dot=False)
         except ValueError as exc:
             raise OrgDSLCompileError(str(exc)) from exc
         if g.output_slot and g.output_slot not in slots_by_name:
@@ -689,6 +784,21 @@ def _static_check_ir(ir: CompiledOrgIR) -> None:
             raise OrgDSLCompileError(
                 f"Gate {g.name!r} require_diff_changed_slot references undeclared slot {g.require_diff_changed_slot!r}"
             )
+        if g.output_slot and slots_by_name[g.output_slot].accepts_handoff:
+            raise OrgDSLCompileError(
+                f"Gate {g.name!r} output_slot {g.output_slot!r} cannot also enable accepts_handoff"
+            )
+        if g.require_diff_changed_slot and slots_by_name[g.require_diff_changed_slot].accepts_handoff:
+            raise OrgDSLCompileError(
+                f"Gate {g.name!r} require_diff_changed_slot {g.require_diff_changed_slot!r} cannot also enable accepts_handoff"
+            )
+        if g.audit_file:
+            norm_audit = Path(g.audit_file).as_posix()
+            for s in ir.slots:
+                if s.accepts_handoff and Path(s.path).as_posix() == norm_audit:
+                    raise OrgDSLCompileError(
+                        f"Gate {g.name!r} audit_file {g.audit_file!r} overlaps handoff-enabled slot {s.name!r}"
+                    )
         gates_by_name[g.name] = g
 
     # Validate loop steps, rebuttal evidence enforcement, and step-level reads
@@ -712,6 +822,10 @@ def _static_check_ir(ir: CompiledOrgIR) -> None:
             if slots_by_name[rs].blind_hidden and p.blind:
                 raise OrgDSLCompileError(
                     f"Blind isolation violation: blind role {p.role!r} reads blind_hidden slot {rs!r}"
+                )
+            if slots_by_name[rs].accepts_handoff and p.blind:
+                raise OrgDSLCompileError(
+                    f"Blind isolation violation: blind role {p.role!r} reads handoff-enabled slot {rs!r}"
                 )
         if st.protocol == "EVIDENCE_REBUTTAL" and not st.must_modify:
             raise OrgDSLCompileError(
@@ -766,6 +880,8 @@ def _static_check_ir(ir: CompiledOrgIR) -> None:
                     w_keys.add(_slot_key(gdef.output_slot))
                 if gdef.require_diff_changed_slot:
                     r_keys.add(_slot_key(gdef.require_diff_changed_slot))
+                if gdef.audit_file:
+                    r_keys.add(Path(gdef.audit_file).as_posix())
             else:
                 for ms in st.must_modify:
                     w_keys.add(_slot_key(ms))
@@ -796,8 +912,14 @@ def _static_check_ir(ir: CompiledOrgIR) -> None:
                         f"while concurrent sibling {w_actor!r} writes it"
                     )
 
-    if ir.project.budget_usd < 0:
-        raise OrgDSLCompileError("Project budget_usd must be >= 0")
+    if ir.project.budget_usd is not None and (
+        not math.isfinite(ir.project.budget_usd) or ir.project.budget_usd < 0
+    ):
+        raise OrgDSLCompileError("Project budget_usd must be >= 0 or None")
+    if ir.project.max_per_run_usd is not None and (
+        not math.isfinite(ir.project.max_per_run_usd) or ir.project.max_per_run_usd < 0
+    ):
+        raise OrgDSLCompileError("Project max_per_run_usd must be >= 0 or None")
 
 
 def parse_org_dsl(source: str) -> CompiledOrgIR:
@@ -958,9 +1080,14 @@ def compile_org_source(
         )
 
     # Write TEAM.yaml
-    public_slots: dict[str, Any] = {
-        s.name: {"path": s.path, "format": s.format} for s in ir.slots
-    }
+    public_slots: dict[str, Any] = {}
+    for s in ir.slots:
+        s_entry: dict[str, Any] = {"path": s.path, "format": s.format}
+        if s.blind_hidden:
+            s_entry["blind_hidden"] = True
+        if s.accepts_handoff:
+            s_entry["accepts_handoff"] = list(s.accepts_handoff)
+        public_slots[s.name] = s_entry
     public_slots["decisions"] = {"builtin": "decisions"}
     used_protocols = sorted({st.protocol for st in ir.loop.steps} | {"HANDOFF", "VERDICT"})
     trip_persona = next((p.role for p in ir.people if p.role_type == "advisor"), ir.people[0].role)
@@ -995,6 +1122,10 @@ def compile_org_source(
             g_entry["timeout_sec"] = g.timeout_sec
         if g.output_slot:
             g_entry["output_slot"] = g.output_slot
+        if g.audit_file:
+            g_entry["audit_file"] = g.audit_file
+        if g.advisory:
+            g_entry["advisory"] = True
         gates_doc[g.name] = g_entry
 
     team_doc: dict[str, Any] = {
@@ -1047,8 +1178,8 @@ def compile_org_source(
     created_people: list[str] = []
     for p in ir.people:
         existing = ppl_reg.get(p.person_id)
-        if existing is not None and existing.spec.persona == p.role:
-            # Never mutate global/reused PERSON.yaml on project compile; project-local skills live in PERSONA.md.
+        if existing is not None:
+            # Never mutate global/reused PERSON.yaml on project compile; project-local role/skills live in PERSONA.md.
             reused_people.append(p.person_id)
         else:
             mounts = [{"path": m, "tags": [], "read_only": True, "max_cards": 4} for m in p.mounts]
@@ -1062,7 +1193,7 @@ def compile_org_source(
                 skills=p.skills,
                 knowledge_mounts=mounts,
                 scope=people_scope,
-                force=(existing is not None and force),
+                force=False,
             )
             created_people.append(p.person_id)
         assignments[p.role] = p.person_id
@@ -1133,13 +1264,19 @@ def decompile_project_to_org_py(workspace_root: Path, *, team_name: str | None =
     sched = TaskScheduler(workspace_root, workspace_root=workspace_root, team_name=team_name)
     goal_stmt = sched.project.spec.goal["statement"] if sched.project else sched.team.description
     budget = sched.project.spec.budget["max_total_usd"] if sched.project else 25.0
+    max_per_run = sched.project.spec.budget.get("max_per_run_usd") if sched.project else None
     domain = sched.project.spec.domain if sched.project else "general"
     assigns = sched.project.spec.assignments if sched.project else {}
+    budget_repr = "None" if budget is None else repr(budget)
+    proj_kw = [f"domain={domain!r}", f"budget_usd={budget_repr}"]
+    default_per_run = None if budget is None else min(2.5, budget)
+    if sched.project is not None and max_per_run != default_per_run:
+        proj_kw.append(f"max_per_run_usd={'None' if max_per_run is None else repr(max_per_run)}")
 
     lines = [
         '"""Decompiled persona-org OrgDSL specification."""',
         "",
-        f"project = Project({goal_stmt!r}, domain={domain!r}, budget_usd={budget})",
+        f"project = Project({goal_stmt!r}, {', '.join(proj_kw)})",
         "",
     ]
 
@@ -1185,8 +1322,10 @@ def decompile_project_to_org_py(workspace_root: Path, *, team_name: str | None =
             slot_vars[sname] = sv
             readers = [var_by_role[r] for r in sched.team.roster if sname in sched.personas[r].context_contract["reads_public"]]
             writers = [var_by_role[r] for r in sched.team.roster if sched.personas[r].tools["mode"] != "read_only" and sname in sched.personas[r].context_contract["reads_public"]]
-            is_hidden = bool(blind_roles) and all(
-                sname not in sched.personas[r].context_contract["reads_public"] for r in blind_roles
+            is_hidden = bool(sdef.get("blind_hidden")) or (
+                bool(blind_roles)
+                and not sdef.get("accepts_handoff")
+                and all(sname not in sched.personas[r].context_contract["reads_public"] for r in blind_roles)
             )
             extra = []
             if writers:
@@ -1195,6 +1334,8 @@ def decompile_project_to_org_py(workspace_root: Path, *, team_name: str | None =
                 extra.append(f"read=[{', '.join(readers)}]")
             if is_hidden:
                 extra.append("blind_hidden=True")
+            if sdef.get("accepts_handoff"):
+                extra.append(f"accepts_handoff={list(sdef['accepts_handoff'])!r}")
             extra_s = (", " + ", ".join(extra)) if extra else ""
             lines.append(f"{sv} = Slot({sname!r}, {sdef['path']!r}{extra_s})")
 
@@ -1218,8 +1359,12 @@ def decompile_project_to_org_py(workspace_root: Path, *, team_name: str | None =
             if gspec.get("output_slot"):
                 oslot = gspec["output_slot"]
                 gkw.append(f"output_slot={slot_vars.get(oslot, repr(oslot))}")
+            if gspec.get("audit_file"):
+                gkw.append(f"audit_file={gspec['audit_file']!r}")
             if gspec.get("timeout_sec") and gspec["timeout_sec"] != 180:
                 gkw.append(f"timeout_sec={int(gspec['timeout_sec'])}")
+            if gspec.get("advisory"):
+                gkw.append("advisory=True")
             if gspec.get("cmd"):
                 lines.append(f"{gv} = Gate({gname!r}, {', '.join(gkw)})")
             else:

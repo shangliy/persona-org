@@ -273,13 +273,28 @@ def graduate_cards_to_skill(
     description: str | None = None,
     dest_root: Path | None = None,
     force: bool = False,
+    verified_by: str | None = None,
+    require_independent_verifier: bool = False,
 ) -> dict[str, Any]:
-    """Promote Answer-Guard-clean learned Person cards into a reusable organization SKILL.md."""
+    """Promote Answer-Guard-clean learned Person cards into a reusable organization SKILL.md.
+
+    Prevents self-certification: when `require_independent_verifier=True` (or `verified_by`
+    is supplied), `verified_by` must be non-empty and strictly distinct from `person_id`.
+    """
     sname = skill_name.strip().lower()
     if not _SKILL_NAME_RE.fullmatch(sname):
         raise ValueError(f"Invalid skill_name {skill_name!r} (expected lowercase slug)")
     if not cards:
         raise ValueError("No eligible cards provided to graduate into a skill")
+    verifier = str(verified_by or "").strip()
+    if require_independent_verifier and not verifier:
+        raise ValueError(
+            f"Graduating skill {sname!r} requires an independent `verified_by` distinct from author {person_id!r}"
+        )
+    if verifier and verifier.lower() == str(person_id or "").strip().lower():
+        raise ValueError(
+            f"Anti-self-certification violation: author {person_id!r} cannot self-verify skill {sname!r}"
+        )
 
     # Enforce general==True, status=='active', and Answer-Guard across every graduated card
     for c in cards:
@@ -314,6 +329,7 @@ def graduate_cards_to_skill(
         "source_cards": [c.id for c in cards],
         "tags": all_tags,
         "graduated_epoch": int(time.time()),
+        **({"verified_by": verifier} if verifier else {}),
     }
     body_lines = [
         f"# Skill: `{sname}`",

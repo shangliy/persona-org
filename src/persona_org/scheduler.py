@@ -781,7 +781,9 @@ class TaskScheduler:
                     batch_verdicts = [
                         e["verdict"]
                         for e in par_out["history_entries"]
-                        if e.get("status") == "COMPLETED" and e.get("verdict")
+                        if e.get("status") == "COMPLETED"
+                        and e.get("verdict")
+                        and not e.get("advisory")
                     ]
                     if "KILL" in batch_verdicts and "KILL" in terminal:
                         return {
@@ -812,11 +814,13 @@ class TaskScheduler:
                 if _is_gate_step(st):
                     gname = str(st["gate"])
                     grep = self.run_gate(gname)
+                    is_adv = bool(grep.get("advisory", False))
                     history.append(
                         {
                             "round": rnd,
                             "persona": f"gate:{gname}",
                             "protocol": "GATE",
+                            "advisory": is_adv,
                             "status": "COMPLETED",
                             "verdict": grep["verdict"],
                             "decision_id": grep.get("decision_id"),
@@ -824,7 +828,14 @@ class TaskScheduler:
                         }
                     )
                     if not grep["ok"]:
-                        last_gate_feedback = "\n".join(grep.get("failures") or [])
+                        if is_adv:
+                            rc = (grep.get("cmd_result") or {}).get("returncode")
+                            oslot = grep.get("output_slot") or ""
+                            last_gate_feedback = (
+                                f"[Advisory Gate {gname!r} returned rc={rc}; full output written to slot {oslot!r}]"
+                            )
+                        else:
+                            last_gate_feedback = "\n".join(grep.get("failures") or [])
                     else:
                         last_gate_feedback = ""
                     continue
@@ -1088,6 +1099,7 @@ class TaskScheduler:
                         "parallel_wall_s": wall_s,
                         "persona": f"gate:{gname}",
                         "protocol": "GATE",
+                        "advisory": bool(res.get("advisory", False)),
                         "status": "COMPLETED",
                         "verdict": res["verdict"],
                         "decision_id": res.get("decision_id"),
@@ -1095,7 +1107,14 @@ class TaskScheduler:
                     }
                 )
                 if not res["ok"]:
-                    gate_failures.append(f"[{gname}] " + "\n".join(res.get("failures") or []))
+                    if res.get("advisory"):
+                        rc = (res.get("cmd_result") or {}).get("returncode")
+                        oslot = res.get("output_slot") or ""
+                        gate_failures.append(
+                            f"[Advisory Gate {gname!r} returned rc={rc}; full output written to slot {oslot!r}]"
+                        )
+                    else:
+                        gate_failures.append(f"[{gname}] " + "\n".join(res.get("failures") or []))
             else:
                 bundle = item["bundle"]
                 if res.get("status") == "COMPLETED":

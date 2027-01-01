@@ -115,7 +115,7 @@ visual:
 ---
 ```
 
-## v0.3 Eight-Verb CLI Surface (Legacy Aliases Supported)
+## CLI reference
 
 ```bash
 # 0. Install & register skill
@@ -132,6 +132,13 @@ porg new "Fix Django ORM bug" --synth --dest ./fix-orm
 porg new --from ./org.py --dest ./my-proj        # fail-closed AST compiler (zero exec())
 porg new --decompile                             # export project as clean org.py
 porg start "Fix Django ORM bug" --auto-staff     # legacy shortcut
+
+# Plan without changing profiles. Use approved sources only for --mine-memory.
+porg people build-team "Improve the CLI" --plan-only --json
+# Chat sends role context to the chosen provider. Check consent and budget first.
+porg chat --once "@architect Summarize the plan"
+# Only send a handoff to a receiver that explicitly accepts the source project.
+porg handoff --to ../review --slot inbox --ticket-id report-1 --message "Tests passed"
 
 # 3. `porg run`: Loops, single steps, native `Gate(...)`, or repro verification
 porg run --gate verify_gate                      # execute declared Gate(...) & log GATE_PASS/FAIL

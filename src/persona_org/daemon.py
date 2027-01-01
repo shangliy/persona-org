@@ -211,8 +211,13 @@ class OvernightDaemon:
         ]
         if self.scheduler.project is not None:
             b = self.scheduler.project.budget_summary()
+            cap_str = (
+                f"unlimited {b['currency']}"
+                if b.get("max_total_usd") is None
+                else f"`${b['max_total_usd']:.2f}` {b['currency']}"
+            )
             lines.append(
-                f"- **Project Budget:** `${b['spent_usd']:.4f}` / `${b['max_total_usd']:.2f}` {b['currency']} "
+                f"- **Project Budget:** `${b['spent_usd']:.4f}` / {cap_str} "
                 f"(All-in tokens: `{b['spent_tokens']:,}` / `{b['max_total_tokens']:,}` | Iterations: `{b['iterations']}/{b['max_iterations']}`)"
             )
             lines.append(
