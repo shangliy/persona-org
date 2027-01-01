@@ -1,139 +1,303 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>persona-org · A team’s second project</title>
-<!-- Print in Chromium with background graphics enabled to update intro.pdf. -->
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>persona-org · What reaches the next review?</title>
 <style>
-  * { box-sizing: border-box }
-  body { margin: 0; background: #110d31; color: #fff4d5; font: 1.25rem/1.45 "Trebuchet MS", "DejaVu Sans", sans-serif }
-  nav, section { max-width: 58rem; margin: auto; padding: 1.25rem }
-  nav { display: flex; justify-content: space-between; align-items: center; font: bold 1rem monospace }
-  a { color: #8fe6d2; text-underline-offset: .2em }
-  section { border-top: 1px solid #503c7e; padding-block: clamp(2rem,7vw,5rem) }
-  h1,h2 { font-size: clamp(2rem,5vw,3.25rem); line-height: 1.1; letter-spacing: -.035em; margin: 1rem 0 }
-  small { display:block; color: #ffd46c; font: bold 1rem/1.4 monospace }
-  p { max-width: 65ch; margin: 1rem 0 0; color: #e2ddff }
-  img { display: block; width: 100%; margin: 1.5rem auto }
-  pre, .demo { background:#22194a; padding:1.25rem; border-left:4px solid #ffd46c }
-  pre { white-space: pre-wrap; overflow-wrap:anywhere; font-size:clamp(.96rem,2vw,1.35rem); color:#9cf4df }
-  fieldset { border:0; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:.6rem 1rem }
-  legend { padding:0; margin-bottom:.5rem; color:#c5b3ff }
-  label { cursor:pointer; padding-block:.35rem }
-  input { accent-color:#ffcf61; width:1.1rem; height:1.1rem; margin:0 .3rem 0 0 }
-  select { font:inherit; background:#110d31; padding:.3rem; color:#fff4d5; border:1px solid #a899df }
-  output { display:block; min-height:3em; font: bold 1.05rem/1.5 monospace; margin-top:1rem; color:#9cf4df }
-  .print { display:none }
-  @media(max-width:600px) {
-    body { font-size:1.05rem }
-    nav { font-size:.9rem }
-    section, nav { padding-inline: 1rem }
-    img { width:calc(100% + 2rem); margin-inline:-1rem }
-  }
-  @page { size: 1280px 720px; margin:0 }
-  @media print {
-    body { print-color-adjust:exact; -webkit-print-color-adjust:exact; font-size:25px }
-    nav,.demo,.web { display:none }
-    .print { display:block }
-    section { width:1280px; max-width:none; height:720px; padding:48px 88px; border:none;
-      display:flex; flex-direction:column; justify-content:center; break-after:page }
-    section:last-child { break-after:auto }
-    img { width:90%; margin:16px auto 0 }
-    h1,h2 { font-size:52px }
-    small { font-size:21px }
-    pre { font-size:25px }
-  }
+:root {
+  --blue:#133cd5; --ink:#12253e; --ink-muted:#496079; --paper:#f8f6ee; --line:#c9cfcd;
+  --orange:#d64a18; --gold:#ffdc62; --green:#00694e;
+}
+* {box-sizing:border-box}
+body {margin:0; color:var(--ink); background:var(--paper); font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; overflow-wrap:anywhere}
+.wrap {width:min(1120px,92%); margin:auto}
+header {background:var(--blue); color:white}
+nav {display:flex; align-items:center; min-height:68px; gap:clamp(18px,3.5vw,40px)}
+nav a {font-weight:650; color:inherit; text-decoration:none; padding:10px 0; position:relative}
+nav [aria-current]:after {content:""; position:absolute; left:0; bottom:2px; width:100%; height:4px; background:var(--gold)}
+.brand {display:flex; align-items:center; gap:9px; margin-right:auto; font-size:24px; letter-spacing:-1.1px; font-weight:850}
+a {color:var(--blue); text-underline-offset:.2em}
+a:hover {text-decoration:underline}
+:focus-visible {outline:3px solid var(--blue); outline-offset:4px}
+header :focus-visible {outline-color:white}
+h1,h2,h3,p,pre {margin:0}
+h1,h2 {line-height:1.04; letter-spacing:-.05em; text-wrap:balance}
+h1 {font-size:clamp(38px,4.3vw,64px); font-weight:800}
+h2 {font-size:clamp(28px,3vw,43px)}
+h3 {font-size:20px; letter-spacing:-.03em}
+.hero {display:grid; grid-template-columns:1.46fr 1fr; align-items:center; gap:26px; padding:38px 0 32px}
+.hero p {font-size:18px; max-width:58ch; color:#334b66; margin-top:14px; text-wrap:pretty}
+.eyebrow {color:var(--blue); font: bold 13px/1.4 ui-monospace,monospace; letter-spacing:.06em; text-transform:uppercase; margin-bottom:10px}
+.train {width:100%; height:auto; display:block}
+button,select {color:var(--ink); border:1px solid #98a6b7; background:white; border-radius:8px; font:inherit; font-size:15px; font-weight:650; padding:9px 16px; min-height:44px; cursor:pointer; max-width:100%}
+button:hover:not(:disabled),select:hover {border-color:var(--blue); color:var(--blue); background:#f2f5ff}
+.primary,.primary:hover:not(:disabled) {background:var(--blue); color:white; border-color:var(--blue)}
+.primary:hover:not(:disabled) {background:#082da9}
+button:disabled,select:disabled {cursor:default; opacity:.52}
+code,pre {font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
+pre {white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.6}
+footer {border-top:1px solid var(--line); padding:24px 0 48px}
+@media(max-width:760px){
+  .wrap {width:calc(100% - 32px)}
+  nav {min-height:57px; font-size:14px; gap:16px}
+  .brand {font-size:19px; gap:6px}
+  .brand svg {width:22px; height:26px}
+  .hero {display:block; padding:24px 0 20px}
+  .hero p {font-size:16px; margin-top:10px}
+  .eyebrow {font-size:12px; margin-bottom:8px}
+  .train {display:none}
+}
+@media(max-width:365px){
+  nav {gap:10px; font-size:13px}
+  .brand {font-size:17px}
+  .brand svg {width:18px}
+}
+
+.demo {border:1px solid #aab8cb; border-radius:18px; background:white; overflow:hidden}
+.ticket {display:flex; gap:12px; align-items:center; justify-content:space-between; color:white; background:var(--blue); padding:12px 24px; font-weight:700}
+.ticket span {font:700 13px monospace; letter-spacing:.06em}
+.choices {display:grid; grid-template-columns:1fr 1.45fr; gap:30px; padding:22px 24px}
+fieldset {border:none; min-width:0; padding:0; margin:0}
+legend,.target {padding:0; font-weight:700; font-size:15px}
+select {display:block; width:100%; margin-top:7px}
+.switch {display:flex; gap:8px; margin-top:7px}
+.switch label {flex:1; position:relative}
+.switch input {appearance:none; position:absolute; inset:0; margin:0; width:100%; height:100%;
+  background:white; border:1px solid #95a5bb; border-radius:8px; cursor:pointer}
+.switch span {position:relative; pointer-events:none; display:grid; min-height:44px; align-items:center;
+  text-align:center; font-weight:650; font-size:15px}
+.switch input:checked {background:var(--gold); border:2px solid var(--ink)}
+.switch input:hover {border-color:var(--blue)}
+@media(forced-colors:active){.switch input:checked {border:4px solid Highlight}}
+.result {position:relative; display:grid; grid-template-columns:1fr 1.45fr; gap:30px; align-items:center; border-top:2px dashed #bfc8d5; padding:24px}
+.result:before,.result:after {content:""; position:absolute; top:-13px; left:-13px; width:24px; height:24px; border:1px solid #adb8c6; background:var(--paper); border-radius:50%}
+.result:after {left:auto; right:-13px}
+.route {width:100%; max-width:440px}
+output {display:block; background:#eff3f9; border-left:5px solid #61718a; border-radius:5px; padding:15px 20px; min-height:106px}
+output strong {font-size:20px; display:block; margin-bottom:3px}
+[data-included="true"] output {background:#dff8ec; border-color:var(--green)}
+[data-included="true"] .track {stroke:var(--orange); stroke-dasharray:none}
+[data-included="true"] .signal {fill:var(--gold)}
+[data-included="true"] .stop {display:none}
+[data-included="false"] .check {display:none}
+.hint {color:var(--ink-muted); font-size:15px; margin:15px 0 30px}
+.chapter {padding:52px 0; border-top:1px solid var(--line)}
+.chapter:first-of-type {border:0}
+.chapter h2 {margin-bottom:24px}
+.cards {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:30px}
+.cards article {border-top:5px solid var(--blue); padding-top:14px}
+.cards article:last-child {border-color:var(--orange)}
+.cards h3 {margin-bottom:8px}
+.chapter p {max-width:74ch}
+.duo {display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:42px}
+.chart {display:grid; gap:13px}
+.chart div {display:grid; grid-template-columns:9em 1fr 3em; align-items:center; gap:8px; font-size:15px}
+meter {width:100%; height:25px; border:0}
+meter::-webkit-meter-bar {border-radius:0; border:none; background:#e3e4de}
+meter::-webkit-meter-optimum-value {background:var(--blue)}
+pre {padding:20px; border-radius:11px; background:#14263e; color:#fff}
+.links {display:flex; flex-wrap:wrap; gap:16px 25px; font-weight:650}
+.print {display:none}
+@media(max-width:760px) {
+  .choices,.result,.cards,.duo {grid-template-columns:1fr; gap:16px}
+  .choices,.result {padding:16px}
+  .ticket {padding:10px 16px; font-size:15px}
+  .switch {gap:5px}
+  .switch span {font-size:14px}
+  .route {max-width:300px; justify-self:center}
+  output {padding:11px 13px; font-size:15px}
+  output strong {font-size:17px}
+  .chapter {padding:32px 0}
+  .chapter h2 {margin-bottom:18px}
+  .chart div {font-size:14px}
+  .hint {font-size:14px}
+  pre {font-size:13px; padding:14px}
+}
+@page {size:12in 6.75in; margin:0}
+@media print {
+  * {print-color-adjust:exact; -webkit-print-color-adjust:exact}
+  body {font-size:23px}
+  header,footer.links,.web {display:none}
+  .print {display:block}
+  .wrap {width:100%}
+  .chapter,.hero {height:6.75in; padding:64px 78px; break-after:page; border-top:15px solid var(--blue)}
+  .chapter {display:flex; flex-direction:column; align-items:stretch; justify-content:center}
+  .duo {gap:26px}
+  .chapter:last-child {break-after:auto}
+  h1 {font-size:56px}
+  h2 {font-size:48px}
+  .hero p, h3 {font-size:26px}
+  .eyebrow,.chart div {font-size:20px}
+  pre {font-size:21px; margin:16px 0}
+}
 </style>
-<nav aria-label="Resources">
-  <a href="https://github.com/shangliy/persona-org">GitHub</a>
-  <a href="https://shangliy.github.io/persona-org/">Replay</a>
-  <a href="https://github.com/shangliy/persona-org/blob/main/docs/intro.pdf">Slides ↓</a>
-</nav>
-<main>
-<section>
-  <small>01 / 06 · persona-org</small>
-  <img src="figures/team-workshop.png" alt="Four robots at a rooftop workshop pass a star from the workbench to a notebook.">
-  <h1>A team’s second project</h1>
-  <p>On Monday, your AI team misses a step in the README. On Friday, the same reviewer opens a different repo. What should they remember?</p>
-</section>
-<section>
-  <small>02 / 06 · The first project</small>
-  <h2>“It worked in CI.”</h2>
-  <img src="figures/handoff.svg" alt="A reviewer spots a missing command. An architect requests a clean install. The engineer returns a patch and test log.">
-  <p>The test runner already had <code>orbit</code> installed. A new user didn’t. The engineer adds the install command and tries it from a clean checkout.</p>
-  <p>The blind reviewer gets the spec and patch without the team’s debate. You decide whether to merge.</p>
-</section>
-<section>
-  <small>03 / 06 · The second project</small>
-  <h2>Should Mira get the reminder?</h2>
-  <p>Mira reviewed Atlas. Her proposed lesson reads “README skipped the install step.” Now she’s reviewing Orbit.</p>
-  <p class="web">Choose a review and change the proposal status to preview the next prompt. This illustration uses the outcomes from the <a href="https://github.com/shangliy/persona-org/blob/main/examples/review_memory.py">offline demo</a>.</p>
-  <pre class="print">Task                   Status      Lesson in prompt
-Orbit · README         pending     absent
-Orbit · README         approved    included
-Orbit · cache          approved    absent
-Atlas · README         approved    absent
-Orbit · README         withdrawn   absent</pre>
-  <form class="demo">
-    <label>Review
-      <select name="task">
-        <option>Orbit · README</option>
-        <option>Orbit · cache</option>
-        <option>Atlas · README</option>
-      </select>
-    </label>
-    <hr style="margin:1rem 0;border:1px solid #503c7e">
-    <fieldset>
-      <legend>Lesson status</legend>
-      <label><input type="radio" name="status" value="pending" checked> Pending</label>
-      <label><input type="radio" name="status" value="approved"> Approved</label>
-      <label><input type="radio" name="status" value="withdrawn"> Withdrawn</label>
-    </fieldset>
-    <output aria-live="polite">Orbit · README → absent</output>
-    <noscript>Only Orbit’s README review with an approved lesson includes the reminder. Enable JavaScript to explore the cases.</noscript>
+</head>
+<body>
+<header><nav class="wrap" aria-label="Main">
+  <a class="brand" href="https://github.com/shangliy/persona-org" aria-label="persona-org on GitHub">
+    <svg width="30" height="32" viewBox="0 0 60 68" fill="currentColor" aria-hidden="true">
+      <path d="M9 54 1 66h10l4-6h31l4 6h10l-8-12Z"/><rect x="3" width="55" height="53" rx="12"/>
+      <g fill="#133cd5"><rect x="10" y="13" width="41" height="21" rx="4"/><rect x="22" y="5" width="17" height="4" rx="2"/>
+      <circle cx="15" cy="43" r="4"/><circle cx="46" cy="43" r="4"/></g><path d="M30 12v23" stroke="currentColor" stroke-width="3"/>
+    </svg>persona-org</a>
+  <a href="https://shangliy.github.io/persona-org/intro/" aria-current="page">Intro</a><a href="https://shangliy.github.io/persona-org/">Replay</a><a href="https://github.com/shangliy/persona-org">GitHub ↗</a>
+</nav></header>
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <div class="eyebrow">persona-org &nbsp; / &nbsp; Interactive intro</div>
+      <h1>What reaches the next review?</h1>
+      <p>An engineer sends Mira a README patch on Atlas. The team misses an install step. You decide if Mira gets a reminder when she reviews Orbit.</p>
+    </div>
+    <svg class="train" viewBox="0 0 460 200" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="344" cy="83" r="72" fill="#ffdc62"/>
+  <path fill="#dce3ee" d="M8 154V96h46v18h8V66h18V51h15v15h17v59h24V91h50v19h19V62h24V27h9v35h20v36h42v32h76V69h31v30h36v55Z"/>
+  <path d="M9 113h39M10 122h38M10 131h38M75 82h22m-22 10h22m-22 10h22m50 3h26m44-26h28m-28 10h28m146-6v40m35-10v38" stroke="#f8f6ee" stroke-width="5"/>
+  <path d="M43 32q10-5 15 4 5-10 15-7m56 28q8-5 14 2 4-9 12-7M287 31q10-4 16 4 4-8 14-7" stroke="#12253e" fill="none" stroke-linecap="round" stroke-width="3"/>
+  <g stroke="#12253e" stroke-width="4">
+    <path d="M20 154h411" stroke-linecap="round"/>
+    <path d="M64 154v34m48-34v34m226-34v34m48-34v34" stroke-width="10"/>
+    <path fill="#fffefa" d="M33 145v-32q0-14 14-14h235v46Z"/>
+    <path fill="#133cd5" d="M192 145v-38q0-13 14-13h70l37 51Z"/>
+    <path fill="#fffefa" d="M269 145v-39q0-19 19-19h42q24 0 41 19l25 27q10 12-6 12Z"/>
+    <path fill="#12253e" d="M324 98h14q13 0 24 12l9 10h-38Z"/>
+    <path d="M35 135h157m79 0h125" stroke="#e35722" stroke-width="6"/>
+    <path d="M49 116h20m10 0h20m10 0h20m10 0h20m128-6h24" stroke-width="12"/>
+    <path d="M171 100v34M178 100v34" stroke-width="3"/>
+    <path d="M55 150h21m68 0h21m123 0h21m40 0h21" stroke-width="7"/>
+  </g>
+  <path d="M206 118h43m-10-10 10 10-10 10" stroke="white" stroke-width="4" fill="none"/>
+  <path d="M91 173h219l26-26 30 26h62" stroke="#133cd5" fill="none" stroke-width="7"/>
+  <path d="M336 147h64l40-40" stroke="#dd521c" stroke-width="7" fill="none"/>
+  <g stroke="#12253e" stroke-width="4" fill="#fff">
+    <circle cx="91" cy="173" r="8"/><circle cx="241" cy="173" r="8"/><circle cx="440" cy="107" r="8"/>
+    <circle cx="336" cy="147" r="17" fill="#ffdc62"/>
+    <path d="m328 146 6 6 10-11" fill="none"/>
+  </g>
+</svg>
+
+  </section>
+
+  <form class="demo web" data-included="false">
+    <div class="ticket"><b>Try approving the lesson</b><span>LESSON 01</span></div>
+    <div class="choices">
+      <label class="target">Review
+        <select name="task">
+          <option>Orbit · README</option>
+          <option>Orbit · cache</option>
+          <option>Atlas · README</option>
+        </select>
+      </label>
+      <fieldset>
+        <legend>Lesson status</legend>
+        <div class="switch">
+          <label><input type="radio" name="status" value="pending" checked><span>Pending</span></label>
+          <label><input type="radio" name="status" value="approved"><span>Approved</span></label>
+          <label><input type="radio" name="status" value="withdrawn"><span>Withdrawn</span></label>
+        </div>
+      </fieldset>
+    </div>
+    <div class="result">
+      <svg class="route" viewBox="0 0 360 80" aria-hidden="true">
+        <path d="M12 46H180" stroke="#133cd5" stroke-width="9"/>
+        <path class="track" d="M180 46h21q8 0 15-7l18-18q7-7 16-7h94" fill="none" stroke="#8090a5" stroke-width="9" stroke-dasharray="9 6"/>
+        <g stroke="#14263e" fill="#fff" stroke-width="4">
+          <circle cx="13" cy="46" r="9"/><circle cx="345" cy="14" r="9"/>
+          <circle class="signal" cx="180" cy="46" r="16"/>
+          <path class="stop" d="M172 46h16"/>
+          <path class="check" d="m172 45 6 6 10-11" fill="none"/>
+        </g>
+        <g font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#14263e">
+          <text x="4" y="24">Atlas</text><text x="180" y="18" text-anchor="middle">You</text>
+          <text x="354" y="54" text-anchor="end">Mira’s prompt</text>
+        </g>
+      </svg>
+      <output aria-live="polite" aria-atomic="true"><strong>Orbit · README · Absent</strong>Waiting for approval. Try changing its status.</output>
+    </div>
+    <noscript>Enable JavaScript to try the controls. Only the approved Orbit README review includes the reminder.</noscript>
   </form>
-  <p>Run <code>python examples/review_memory.py</code> after installation to inspect all five checks. They test which lessons reach the prompt. Reviewer accuracy is a separate question.</p>
-</section>
-<section>
-  <small>04 / 06 · Beyond one reminder</small>
-  <h2>What should the team keep?</h2>
-  <img src="figures/team-progress.svg" alt="A notebook, a toolbox and a branching workflow.">
-  <p><b>One teammate</b> can carry a lesson into another project after approval.</p>
-  <p><b>Several teammates</b> can use the same procedure. Graduate useful cards into a skill and equip the people who need it.</p>
-  <p><b>Every change</b> can face the same check. Add a test gate to the workflow when you can verify the result with a command.</p>
-</section>
-<section>
-  <small>05 / 06 · Evidence</small>
-  <h2>How often did the patch pass?</h2>
-  <img src="figures/benchmark.svg" alt="Out of 60 tasks, unchanged patches passed zero, shared review passed 40, and both blind workflows passed 57.">
-  <p>The <a href="https://github.com/shangliy/persona-org/tree/main/benchmarks/n60-live-gemini-realistic">archived comparison</a> used the same 60 tasks across four workflows. Reviewer instructions also changed. The experiment leaves the effect of memory untested.</p>
-</section>
-<section>
-  <small>06 / 06 · Try it locally</small>
-  <h2>Who would review your README?</h2>
-  <p>In a Python 3.10+ virtual environment, run these commands from the repository root. Planning needs no API key.</p>
-  <pre>python -m pip install -e .
-porg people init-starters
-porg start "Improve the README" \
-  --auto-staff --dest ../review</pre>
-  <p>Look for <code>eng_dev</code> and <code>rev_code</code> in a fresh pool. Check which roles still need a person. Planning pauses for your approval.</p>
-  <p><a href="https://github.com/shangliy/persona-org#quickstart">Open the quickstart</a> · <a href="https://shangliy.github.io/persona-org/">Replay a review</a></p>
-</section>
+  <p class="hint web">Preview of <a href="https://github.com/shangliy/persona-org/blob/main/examples/review_memory.py">five offline prompt checks</a>. This page changes no saved lessons. Try a cache review or withdraw approval.</p>
+  <section class="chapter print">
+    <div class="eyebrow">persona-org / Prompt inspection</div>
+    <h2>One reminder, five checks</h2>
+    <p>“README skipped the install step.”</p>
+    <pre>Project   Review   Status       In Mira’s prompt
+Orbit     README   pending      absent
+Orbit     README   approved     included
+Orbit     cache    approved     absent
+Atlas     README   approved     absent
+Orbit     README   withdrawn    absent</pre>
+    <p>Blind review excludes this lesson on its project of origin. Withdrawal changes future prompts.</p>
+  </section>
+  <section class="chapter">
+    <div class="eyebrow">persona-org / Collaboration</div>
+    <h2>Who gets to see what?</h2>
+    <div class="cards">
+      <article><h3>01 &nbsp; Engineer</h3><p>Submits the patch. On Atlas, a command worked in CI because a dependency was already installed.</p></article>
+      <article><h3>02 &nbsp; Blind reviewer</h3><p>Mira checks the spec and diff without the engineer’s private reasoning. Later, the team records the missed step.</p></article>
+      <article><h3>03 &nbsp; You</h3><p>Approve the reminder for future README reviews. It stays out of unrelated tasks and Atlas’s own blind review.</p></article>
+    </div>
+  </section>
+  <section class="chapter">
+    <div class="eyebrow">persona-org / Learning</div>
+    <h2>Where should the fix live?</h2>
+    <div class="cards">
+      <article><h3>One teammate</h3><p>Save an approved lesson for Mira. The next matching prompt can include it. Withdraw it to stop future reuse.</p></article>
+      <article><h3>Several teammates</h3><p>Turn repeated checks into a shared skill. Equip each reviewer who needs the same clean-install procedure.</p></article>
+      <article><h3>The workflow</h3><p>If a command can verify the install, make it a required check before accepting a change.</p></article>
+    </div>
+  </section>
+  <section class="chapter duo">
+    <div>
+      <div class="eyebrow">persona-org / Evidence</div>
+      <h2>Which patches passed?</h2>
+      <p>In an <a href="https://github.com/shangliy/persona-org/tree/main/benchmarks/n60-live-gemini-realistic">archived comparison</a>, four workflows faced the same 60 tasks. Reviewer instructions varied too. The experiment did not measure the effect of memory.</p>
+    </div>
+    <div class="chart" aria-label="Held-out tests passed out of 60">
+      <div>Unchanged <meter aria-label="Unchanged" max="60" value="0"></meter><b>0/60</b></div>
+      <div>Shared context <meter aria-label="Shared context" max="60" value="40"></meter><b>40/60</b></div>
+      <div>Blind review <meter aria-label="Blind review" max="60" value="57"></meter><b>57/60</b></div>
+      <div>Blind + gate <meter aria-label="Blind review and gate" max="60" value="57"></meter><b>57/60</b></div>
+    </div>
+  </section>
+  <section class="chapter duo">
+    <div>
+      <div class="eyebrow">persona-org / Quick start</div>
+      <h2>Inspect the actual prompts</h2>
+      <p>From a checkout in a Python 3.10+ virtual environment, run the five checks offline. Then <a href="https://github.com/shangliy/persona-org#quick-start">plan your own team</a>.</p>
+    </div>
+    <pre>python -m pip install -e .
+python examples/review_memory.py</pre>
+  </section>
+  <footer class="links">
+    <a href="https://shangliy.github.io/persona-org/">Replay a code review →</a>
+    <a href="https://github.com/shangliy/persona-org/blob/main/docs/intro.pdf">Intro slides</a>
+    <a href="https://github.com/shangliy/persona-org/blob/main/docs/TECHNICAL_REPORT.md">Technical report</a>
+  </footer>
 </main>
 <script>
-  const preview = document.querySelector('.demo');
-  function update() {
-    const approved = preview.elements.status.value === 'approved';
-    const task = preview.elements.task;
-    const reasons = [
-      'included — “README skipped the install step.”',
-      'absent — this lesson only applies to README reviews.',
-      'absent — blind review excludes lessons from the same project.'
-    ];
-    preview.querySelector('output').value = task.value + ' → ' +
-      (approved ? reasons[task.selectedIndex] : 'absent — this lesson has no active approval.');
-  }
-  preview.addEventListener('change', update);
-  window.addEventListener('pageshow', update);
+const preview = document.querySelector('.demo');
+function update() {
+  const state = preview.elements.status.value;
+  const task = preview.elements.task;
+  const included = state === 'approved' && task.selectedIndex === 0;
+  const reason = {
+    pending: 'Waiting for approval. Try changing its status.',
+    approved: [
+      '“README skipped the install step.”',
+      'The reminder only applies to README reviews.',
+      'Blind review excludes lessons from the original project.'
+    ][task.selectedIndex],
+    withdrawn: 'The reminder stays out of future prompts.'
+  }[state];
+  preview.dataset.included = String(included);
+  const title = document.createElement('strong');
+  title.textContent = task.selectedOptions[0].text + (included ? ' · Included' : ' · Absent');
+  preview.querySelector('output').replaceChildren(title, reason);
+}
+preview.addEventListener('change', update);
+update();
 </script>
+</body>
 </html>

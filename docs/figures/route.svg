@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="372" viewBox="0 0 900 372" role="img" aria-labelledby="title desc">
+  <title id="title">persona-org · Atlas to Orbit</title>
+  <desc id="desc">An engineer passes a patch to Mira for blind review. You decide whether to carry a lesson to Orbit’s README review.</desc>
+  <defs>
+    <clipPath id="card"><rect width="900" height="372" rx="19"/></clipPath>
+    <g id="stop"><circle r="19" fill="#14263a"/><circle r="12" fill="#fffdf4"/></g>
+    <g id="arrow"><path d="M-5 -6 2 0 -5 6" stroke="#fffdf4" fill="none" stroke-width="4.5"/></g>
+  </defs>
+  <g clip-path="url(#card)" font-family="Inter,Helvetica,Arial,sans-serif">
+    <path fill="#f8f5e8" d="M0 0h900v372H0z"/>
+    <path fill="#133cd5" d="M0 0h900v104H0z"/>
+    <!-- The logomark is the front of a metro car. -->
+    <g transform="translate(35 18)" fill="#fffdf4">
+      <path d="M9 54 1 66h10l4-6h31l4 6h10l-8-12Z"/>
+      <rect x="3" width="55" height="53" rx="12"/>
+      <g fill="#133cd5">
+        <rect x="10" y="13" width="41" height="21" rx="4"/>
+        <rect x="22" y="5" width="17" height="4" rx="2"/>
+        <circle cx="15" cy="43" r="4"/><circle cx="46" cy="43" r="4"/>
+      </g>
+      <path d="M30 12v23" stroke="#fffdf4" stroke-width="3"/>
+    </g>
+    <text x="111" y="69" fill="#fffdf4" font-size="64" font-weight="800" letter-spacing="-3.1">persona-org</text>
+    <g font-size="33" font-weight="700" fill="#fffdf4" text-anchor="middle">
+      <text x="624" y="64">Atlas</text>
+      <path d="M692 52h48m-14-14 14 14-14 14" fill="none" stroke="#fffdf4" stroke-width="5"/>
+      <text x="812" y="64">Orbit</text>
+    </g>
+    <!-- Two lines share a single interchange controlled by the user. -->
+    <g fill="none" stroke-width="19">
+      <path stroke="#133cd5" d="M-8 235H164q14 0 24 10l22 22q10 10 24 10H561"/>
+      <path stroke="#dc511e" d="M561 277H648q14 0 24-10l69-69q10-10 24-10H920"/>
+    </g>
+    <use href="#arrow" x="154" y="235"/><use href="#arrow" x="440" y="277"/>
+    <use href="#arrow" transform="translate(707 232) rotate(-45)"/>
+    <use href="#stop" x="103" y="235"/><use href="#stop" x="324" y="277"/>
+    <use href="#stop" x="803" y="188"/>
+    <g transform="translate(561 277)">
+      <circle r="33" fill="#14263a"/><circle r="26" fill="#ffe16a"/>
+      <path d="m-12 0 8 8L13-9" stroke="#14263a" stroke-width="6" fill="none"/>
+    </g>
+    <g font-size="37" font-weight="750" fill="#14263a" text-anchor="middle" letter-spacing="-1">
+      <text x="103" y="156">Engineer</text>
+      <text x="324" y="191">Mira</text>
+      <text x="561" y="191">You</text>
+      <text x="803" y="242">Orbit</text>
+      <g font-size="33" font-weight="500" letter-spacing="-.5">
+        <text x="103" y="199">Patch</text>
+        <text x="324" y="230">Blind review</text>
+        <text x="561" y="230">Approve lesson</text>
+        <text x="803" y="281">README</text>
+      </g>
+    </g>
+    <g fill="#14263a">
+      <path d="M34 333H860" stroke="#14263a" stroke-opacity=".25" stroke-width="2" stroke-dasharray="7 7"/>
+    </g>
+    <circle cy="333" r="13" fill="white"/><circle cx="900" cy="333" r="13" fill="white"/>
+  </g>
+</svg>

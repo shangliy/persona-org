@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "src/persona_org/replay.py"
+      - "src/persona_org/replay.html"
       - "docs/intro.html"
       - "docs/figures/*"
       - ".github/workflows/pages-replay.yml"
