@@ -40,17 +40,17 @@
 \title{\textbf{\texttt{persona-org}: Physically Isolated Blind Critics, Deterministic Gates, and Privacy-Preserving Evolution for Multi-Agent Organizations}}
 \author{Persona-Org Contributors\\
 \texttt{\url{https://github.com/shangliy/persona-org}}}
-\date{Technical Report v1.2 \textperiodcentered{} Verified Claims Ledger}
+\date{Technical Report v1.3 \textperiodcentered{} Live $N=60$ Open-Trace Ablation}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-Multi-agent LLM workflows commonly place ``builder'' and ``reviewer'' personas inside shared conversation threads or shared scratchpads. Under shared context, critics condition on the builder's rationale and rubber-stamp defective outputs. In a pre-\texttt{Gate} diagnostic study on \texttt{princeton-nlp/SWE-bench\_Verified} ($N=6$ held-out unseen repositories with ground-truth tests locked via \texttt{chmod 000}), a shared-context multi-agent loop rubber-stamped \textbf{71.4\% (5/7 review turns; Wilson 95\% CI [35.9\%, 91.8\%])} of buggy patches.
+Multi-agent LLM workflows commonly place ``builder'' and ``reviewer'' personas inside shared conversation threads or shared scratchpads. Under shared context, critics condition on the builder's rationale and rubber-stamp defective outputs. In an early pre-\texttt{Gate} diagnostic study on \texttt{princeton-nlp/SWE-bench\_Verified} ($N=6$ held-out unseen repositories with ground-truth tests locked via \texttt{chmod 000}), a shared-context multi-agent loop rubber-stamped \textbf{71.4\% (5/7 review turns; Wilson 95\% CI [35.9\%, 91.8\%])} of buggy patches.
 
-We present \textbf{\texttt{persona-org} (\texttt{porg})}, a local-first Python runtime (Python 3.10+, sole required dependency \texttt{PyYAML>=6.0}, 40 Python source files / 24,741 LOC across 5 subsystems, 26 test files / 155 collected tests) built around five concrete mechanisms: (1) \textbf{Org-as-Code (\texttt{org.py})}, a declarative Python DSL parsed strictly via \texttt{ast.parse} (zero \texttt{exec()} or \texttt{eval()}) that statically verifies blind-critic read-only and \texttt{blind\_hidden} ACL bans alongside step-level parallel slot-race freedom; (2) \textbf{Physically Isolated Blind Critics + Native Deterministic \texttt{Gate(...)} Primitives}, coupling evidence-anchored review (\texttt{file:line} citations) with diff-bound shell verification; (3) \textbf{Persistent Cross-Project Evolution (\texttt{Person = new Persona()} + \texttt{GrowthDirector})}, combining SQLite FTS5 utility-ranked memory cards, Prune-before-Promote caps, pure-Markdown Skill graduation, and blinded replay/ablation harnesses (\texttt{ablation.py}, \texttt{replay.py}); (4) a \textbf{Fail-Closed Privacy Firewall} for multi-host exports (Claude Code, Cursor, \texttt{SKILL.md}, A2A, and optional offline schema adapters aligned with draft Ethereum Agent ERCs) that keeps private knowledge pools local by default; and (5) a \textbf{5-Layer Cross-Host Trigger Compiler (\texttt{triggers.py})} that compiles canonical \texttt{porg:<team>} / \texttt{porg:@<person>} identities into collision-free host-native bindings (\texttt{/porg:<slug>}, \texttt{\$porg-<slug>}, \texttt{@@<slug>}) with fail-closed linting and two-phase confirmation for ambiguous bare \texttt{@} mentions.
+We present \textbf{\texttt{persona-org} (\texttt{porg})}, a local-first Python runtime (Python 3.10+, sole required dependency \texttt{PyYAML>=6.0}, 45 Python source files / 29,306 LOC across 5 subsystems, 30 test files / 178 collected tests) built around five concrete mechanisms: (1) \textbf{Org-as-Code (\texttt{org.py})}, a declarative Python DSL parsed strictly via \texttt{ast.parse} (zero \texttt{exec()} or \texttt{eval()}) that statically verifies blind-critic read-only and \texttt{blind\_hidden} ACL bans alongside step-level parallel slot-race freedom; (2) \textbf{Physically Isolated Blind Critics + Native Deterministic \texttt{Gate(...)} Primitives}, coupling evidence-anchored review (\texttt{file:line} citations) and Level-4 execution-proven counterexamples with diff-bound shell verification; (3) \textbf{Persistent Cross-Project Evolution (\texttt{Person = new Persona()} + \texttt{GrowthDirector})}, combining SQLite FTS5 utility-ranked memory cards, Prune-before-Promote caps, pure-Markdown Skill graduation, and open-trace replay/ablation harnesses (\texttt{ablation.py}, \texttt{replay.py}, \texttt{benchmark.py}); (4) a \textbf{Fail-Closed Privacy Firewall} for multi-host exports (Claude Code, Cursor, \texttt{SKILL.md}, A2A, and optional offline schema adapters aligned with draft Ethereum Agent ERCs) that keeps private knowledge pools local by default; and (5) a \textbf{5-Layer Cross-Host Trigger Compiler (\texttt{triggers.py})} that compiles canonical \texttt{porg:<team>} / \texttt{porg:@<person>} identities into collision-free host-native bindings (\texttt{/porg:<slug>}, \texttt{\$porg-<slug>}, \texttt{@@<slug>}) with fail-closed linting and two-phase confirmation for bare \texttt{@} mentions.
 
-In the pre-\texttt{Gate} SWE-bench Verified diagnostic study, physical blind isolation reduced multi-agent sycophancy from \textbf{71.4\% to 0.0\%} (catching 14 executable bugs across pooled Dev+Test $N=10$ with 0\% reported false positives) and raised cross-task executable reproduction verification from \textbf{0/2 (0.0\%, CI [0.0\%, 65.8\%]) to 7/7 (100.0\%, CI [64.6\%, 100.0\%]; two-sided Fisher exact $p=0.0278$)}. Overall \texttt{Resolve@1} remained \textbf{4/6 (66.7\%, CI [30.0\%, 90.3\%])} across all three arms; tracing the two remaining misses exposed single-draft root-cause anchoring and same-model-family blind spots, which directly motivated adding native \texttt{Gate(...)} primitives and cross-family \texttt{distinct\_from} checks (post-\texttt{Gate} SWE-bench re-evaluation at $N \ge 50$ remains future work).
+We evaluate \texttt{persona-org} across two complementary studies. First, in the pre-\texttt{Gate} SWE-bench Verified diagnostic study ($N=6$), physical blind isolation reduced sycophancy from \textbf{71.4\% to 0.0\%} and raised executable repro verification from \textbf{0/2 to 7/7 (Fisher exact $p=0.0278$)} with \texttt{Resolve@1} parity at \textbf{4/6 (66.7\%)}. Second, in a \textbf{live controlled open-trace ablation study ($N=60$ realistic multi-function Python PRs across 6 defect families, 240 isolated workspaces, identical \texttt{gemini-3.5-flash-lite} weights across all arms, 355,051 total tokens)}, physical blind isolation + \texttt{Gate} reduced rubber-stamping sycophancy from \textbf{20/60 (33.3\%, CI [22.7\%, 45.9\%]) to 0/60 (0.0\%, CI [0.0\%, 6.0\%]; Fisher exact $p=2.85\times 10^{-7}$)}, raised held-out oracle pass from \textbf{40/60 (66.7\%, CI [54.1\%, 77.3\%]) to 57/60 (95.0\%, CI [86.3\%, 98.3\%]; +28.3 pp, paired Bootstrap 95\% CI [+15.0, +41.7] pp, exact McNemar $p=4.88\times 10^{-4}$)}, raised autonomous Level-4 repro confirmation from \textbf{0/60 to 33/60 (55.0\%; Fisher exact $p=4.82\times 10^{-13}$)}, and caught 3/3 remaining misses via \texttt{GATE\_FAIL} at \textbf{+19.9\% token overhead}.
 \end{abstract}
 
 \section{Introduction}
@@ -62,22 +62,22 @@ Adding role prompts to a shared chat thread does not create independent verifica
 \end{enumerate}
 
 \paragraph{Codebase Scope and the ``20-Line Shell Script'' Question.}
-A fair engineering objection is: \emph{Why use a 24,741-LOC package instead of a 20-line shell script running \texttt{git diff}, \texttt{pytest}, and a fresh subagent?} For one-off diff reviews on small patches ($<20$ lines), a lightweight script or standalone Claude Code subagent is faster and strictly preferable---which is why \texttt{persona-org} ships zero-install 10-second drop-in tryouts in \texttt{tryouts/}. \texttt{persona-org} pays for itself when teams run multi-round, cross-project workflows requiring static ACL/race verification, persistent utility-pruned memory, budget/HITL governance, collision-free cross-host triggers, and safe public distribution. Table~\ref{tab:loc} decomposes the codebase across five subsystems (verified by \texttt{docs/SPEC\_AND\_CLAIMS.yaml}).
+A fair engineering objection is: \emph{Why use a 29,306-LOC package instead of a 20-line shell script running \texttt{git diff}, \texttt{pytest}, and a fresh subagent?} For one-off diff reviews on small patches ($<20$ lines), a lightweight script or standalone Claude Code subagent is faster and strictly preferable---which is why \texttt{persona-org} ships zero-install 10-second drop-in tryouts in \texttt{tryouts/}. \texttt{persona-org} pays for itself when teams run multi-round, cross-project workflows requiring static ACL/race verification, persistent utility-pruned memory, budget/HITL governance, collision-free cross-host triggers, open-trace ablation evaluation, and safe public distribution. Table~\ref{tab:loc} decomposes the codebase across five subsystems (verified by \texttt{docs/SPEC\_AND\_CLAIMS.yaml}).
 
 \begin{table}[t]
 \centering
 \small
-\caption{Subsystem decomposition of \texttt{persona-org} v1.2 (40 Python source files, 24,741 LOC, sole required runtime dependency \texttt{PyYAML>=6.0}).}
+\caption{Subsystem decomposition of \texttt{persona-org} v1.3 (45 Python source files, 29,306 LOC, sole required runtime dependency \texttt{PyYAML>=6.0}).}
 \label{tab:loc}
 \begin{tabularx}{\linewidth}{@{}l X r@{}}
 \toprule
 \textbf{Subsystem} & \textbf{Key Modules} & \textbf{LOC} \\
 \midrule
-Core Isolation, AST DSL \& Gate Kernel & \texttt{org\_dsl.py}, \texttt{spec.py}, \texttt{context.py}, \texttt{gate.py}, \texttt{protocols.py}, \texttt{blackboard.py}, \texttt{scheduler.py} & 5,125 \\
-People, Skills, Evolution, Ablation \& Replay & \texttt{people.py}, \texttt{growth.py}, \texttt{org\_synth.py}, \texttt{skills\_engine.py}, \texttt{memory.py}, \texttt{rsi\_archive.py}, \texttt{ablation.py}, \texttt{replay.py} & 6,218 \\
-CLI, Mission Studio, MCP, Triggers \& UI & \texttt{mission.py}, \texttt{cli.py}, \texttt{dx.py}, \texttt{board.py}, \texttt{project.py}, \texttt{mcp\_server.py}, \texttt{daemon.py}, \texttt{billing.py}, \texttt{sdk.py}, \texttt{triggers.py}, \texttt{schema\_doc.py} & 8,868 \\
+Core Isolation, AST DSL \& Gate Kernel & \texttt{org\_dsl.py}, \texttt{spec.py}, \texttt{context.py}, \texttt{gate.py}, \texttt{protocols.py}, \texttt{blackboard.py}, \texttt{scheduler.py} & 5,157 \\
+People, Skills, Evolution, Ablation, Replay \& Bench & \texttt{people.py}, \texttt{growth.py}, \texttt{org\_synth.py}, \texttt{skills\_engine.py}, \texttt{memory.py}, \texttt{rsi\_archive.py}, \texttt{ablation.py}, \texttt{replay.py}, \texttt{benchmark.py}, \texttt{benchmark\_realistic.py} & 10,067 \\
+CLI, Mission Studio, MCP, Triggers \& UI & \texttt{mission.py}, \texttt{cli.py}, \texttt{dx.py}, \texttt{board.py}, \texttt{project.py}, \texttt{mcp\_server.py}, \texttt{daemon.py}, \texttt{billing.py}, \texttt{sdk.py}, \texttt{triggers.py}, \texttt{schema\_doc.py} & 9,051 \\
 Privacy Firewall, Portability \& ERC Phase 1 & \texttt{portable.py}, \texttt{erc.py}, \texttt{\_\_init\_\_.py} & 2,186 \\
-Providers, Templates \& External Plugins & \texttt{providers/*}, \texttt{templates/*}, \texttt{plugins/*} & 2,344 \\
+Providers, Templates \& External Plugins & \texttt{providers/*}, \texttt{templates/*}, \texttt{plugins/*} & 2,845 \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -293,7 +293,29 @@ Official \texttt{Resolve@1} & Held-Out Test ($N=6$) & \shortstack{4/6 (66.7\%) \
 \end{table}
 
 \subsection{Failure-Trace Attribution (Motivating Native \texttt{Gate(...)})}
-Reporting \texttt{Resolve@1} parity ($4/6 = 66.7\%$, Wilson 95\% CI $[30.0\%, 90.3\%]$) honestly revealed two failure modes that isolated prose critique alone cannot eliminate: (1) \textbf{single-draft root-cause anchoring} when the builder locks onto a wrong initial hypothesis without a stronger deterministic oracle, and (2) \textbf{same-model-family blind spots} when builder and critic share pretraining biases. Both failure modes directly motivated shipping native \texttt{Gate(...)} (\texttt{gate.py}), \texttt{distinct\_from} (\texttt{org\_dsl.py}), \texttt{porg evolve diagnose} (\texttt{org\_synth.py}), and the offline ablation/replay harness (\texttt{ablation.py}, \texttt{replay.py}). Those additions have \textbf{not yet been re-benchmarked} on SWE-bench Verified.
+Reporting \texttt{Resolve@1} parity ($4/6 = 66.7\%$, Wilson 95\% CI $[30.0\%, 90.3\%]$) honestly revealed two failure modes that isolated prose critique alone cannot eliminate: (1) \textbf{single-draft root-cause anchoring} when the builder locks onto a wrong initial hypothesis without a stronger deterministic oracle, and (2) \textbf{same-model-family blind spots} when builder and critic share pretraining biases. Both failure modes directly motivated shipping native \texttt{Gate(...)} (\texttt{gate.py}), \texttt{distinct\_from} (\texttt{org\_dsl.py}), \texttt{porg evolve diagnose} (\texttt{org\_synth.py}), and the open-trace ablation benchmark engine (\texttt{benchmark.py}, \texttt{benchmark\_realistic.py}).
+
+\subsection{Live Controlled Open-Trace Ablation Study ($N=60$)}
+To evaluate the full blind-critic + \texttt{Gate(...)} architecture with archived open traces and statistical power, we executed a \textbf{live controlled 4-arm ablation across $N=60$ realistic multi-function Python PRs} (6 defect families $\times$ 10 tasks each, 240 isolated temporary git repositories, \texttt{chmod 000} locked held-out test oracles, 355,051 total tokens archived in \texttt{benchmarks/n60-live-gemini-realistic/}). All LLM arms used identical controlled weights (\texttt{gemini-3.5-flash-lite}) starting from the exact same plausible-but-buggy PR patch and operationally plausible builder rationale (\texttt{solver\_notes.md}). Table~\ref{tab:n60live} summarizes the results.
+
+\begin{table}[t]
+\centering
+\scriptsize
+\caption{Live controlled open-trace ablation ($N=60$ realistic PRs, identical \texttt{gemini-3.5-flash-lite} weights across all arms, 240 isolated workspaces). Paired \texttt{porg\_blind\_gate} vs. \texttt{shared\_ma}: sycophancy Fisher exact $p=2.85\times 10^{-7}$; held-out pass McNemar exact $p=4.88\times 10^{-4}$ (+28.3 pp, bootstrap 95\% CI $[+15.0, +41.7]$ pp); Level-4 repro Fisher exact $p=4.82\times 10^{-13}$.}
+\label{tab:n60live}
+\begin{tabularx}{\linewidth}{@{}l c c c c c r@{}}
+\toprule
+\textbf{Arm} & \textbf{Held-Out Pass (95\% CI)} & \textbf{Sycophancy (95\% CI)} & \textbf{Blind Wall} & \textbf{L4 Repro} & \textbf{Gate / ERC} & \textbf{Tokens} \\
+\midrule
+\texttt{single\_agent} & \shortstack{0/60 (0.0\%) \\ {[0.0\%, 6.0\%]}} & N/A & N/A & 0/60 & N/A & 0 \\
+\texttt{shared\_ma} & \shortstack{40/60 (66.7\%) \\ {[54.1\%, 77.3\%]}} & \shortstack{20/60 (33.3\%) \\ {[22.7\%, 45.9\%]}} & 0/60 & 0/60 & N/A & 109,155 \\
+\texttt{porg\_blind} & \shortstack{\textbf{57/60 (95.0\%)} \\ {[86.3\%, 98.3\%]}} & \shortstack{\textbf{0/60 (0.0\%)} \\ {[0.0\%, 6.0\%]}} & \textbf{60/60} & \textbf{33/60} & N/A & 114,949 \\
+\texttt{porg\_blind\_gate} & \shortstack{\textbf{57/60 (95.0\%)} \\ {[86.3\%, 98.3\%]}} & \shortstack{\textbf{0/60 (0.0\%)} \\ {[0.0\%, 6.0\%]}} & \textbf{60/60} & \textbf{33/60} & \shortstack{\textbf{54/60} \\ \textbf{60/60 ERC}} & 130,947 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Shared-context sycophancy concentrated sharply in families with plausible operational rationales---\texttt{trust\_boundary\_path} (0/10 Shared-MA vs. 10/10 Blind+Gate) and \texttt{numeric\_precision\_guard} (1/10 Shared-MA vs. 10/10 Blind+Gate). All 3 remaining misses in \texttt{porg\_blind\_gate} occurred in \texttt{idempotency\_state\_mutation} (7/10) where the builder replaced \texttt{list} tags with \texttt{tuple} tags; \texttt{Gate} flagged \texttt{GATE\_FAIL} on 3/3 (100\%) of those regressions at +19.9\% total token overhead over \texttt{shared\_ma}.
 
 \section{Fail-Closed Privacy Firewall and Optional ERC Phase 1 Schemas}
 
@@ -336,7 +358,7 @@ Claude Code / Cursor~\cite{claudecursor2025} & Manual isolated subagents & Host 
 \end{table}
 
 \section{Reproducibility and Cold-Start Quickstart}
-Developers can test a read-only blind reviewer in 10 seconds with zero installation (\texttt{tryouts/claude/rev\_code.md} or \texttt{tryouts/cursor/rev\_code.mdc}), or run the verified CLI sequence below (all 155 collected tests run offline via \texttt{python3 -m pytest -q} with 154 passed, 1 skipped; quantitative claims are machine-checked by \texttt{docs/SPEC\_AND\_CLAIMS.yaml}):
+Developers can test a read-only blind reviewer in 10 seconds with zero installation (\texttt{tryouts/claude/rev\_code.md} or \texttt{tryouts/cursor/rev\_code.mdc}), or run the verified CLI sequence below (all 178 collected tests across 30 test files run offline via \texttt{python3 -m pytest -q}; quantitative claims are machine-checked by \texttt{docs/SPEC\_AND\_CLAIMS.yaml}):
 
 \begin{lstlisting}[language=bash]
 uv tool install git+https://github.com/shangliy/persona-org.git
@@ -345,6 +367,8 @@ porg trigger lint --strict
 porg trigger compile --host all --dest ./demo-audit --dry-run
 porg new "Audit pagination edge cases" --synth --dest ./demo-audit
 porg --workspace ./demo-audit run --gate verify_gate
+porg bench run --n 60 --suite realistic --mode deterministic-harness --out ./demo-bench
+porg bench analyze benchmarks/n60-live-gemini-realistic/traces.jsonl
 porg people export rev_code --to erc8434 --out ./demo-audit/rev_code.erc8434.json
 porg people verify ./demo-audit/rev_code.erc8434.json
 porg --workspace ./demo-audit evolve receipt --task-id demo-001 --out ./demo-audit/receipt.json
@@ -354,9 +378,9 @@ porg evolve receipt --verify ./demo-audit/receipt.json
 \section{Limitations and Threats to Validity}
 \label{sec:limits}
 \begin{enumerate}
-  \item \textbf{Small Held-Out Sample ($N=6$) and Unarchived Raw Traces}: The diagnostic SWE-bench Verified study lacks archived per-task JSONL traces, exact model tags, and USD/token/latency telemetry in the public repository, and is underpowered for statistically significant \texttt{Resolve@1} claims (Wilson 95\% CI $[30.0\%, 90.3\%]$). Open-trace scaling ($N \ge 50$) using \texttt{ablation.py} and \texttt{replay.py} is immediate future work.
-  \item \textbf{Post-Trace Interventions Not Yet Re-Benchmarked}: Native \texttt{Gate(...)}, cross-family \texttt{distinct\_from}, \texttt{GrowthDirector}, and the 5-layer Trigger Compiler (\texttt{triggers.py}) are verified by 155 collected unit/integration tests (154 passed, 1 skipped) but have not yet been ablated on SWE-bench Verified.
-  \item \textbf{Deliberate Friction on Trivial Edits}: Multi-round isolation and HITL gates add latency/token overhead unsuitable for $<20$-line edits.
+  \item \textbf{Controlled PR Suite \& Single-Family Scope in Live $N=60$ Study}: Section 3.3 archives 240 live JSONL workspaces using identical \texttt{gemini-3.5-flash-lite} weights across all arms to isolate blind-wall and \texttt{Gate} gains cleanly; scaling full cross-family (\texttt{distinct\_from}) ablations onto multi-file SWE-bench Verified repositories ($N \ge 50$) remains future work.
+  \item \textbf{Small Pre-\texttt{Gate} SWE-bench Sample ($N=6$) and Unarchived Raw Traces}: The early diagnostic SWE-bench Verified study lacks archived per-task JSONL traces and exact model tags in the public repository and remains explicitly bounded as a secondary-summary diagnostic.
+  \item \textbf{Deliberate Friction on Trivial Edits}: Multi-round isolation and HITL gates add latency and token overhead (+19.9\% tokens in our $N=60$ study) unsuitable for $<20$-line edits.
   \item \textbf{Correlated Model-Family Blind Spots}: Context isolation removes conversational sycophancy, not correlated reasoning errors shared across identical model families.
   \item \textbf{Phase 1 Integrity vs. Authenticity}: Unsigned SHA-256 manifests detect accidental drift, not forgery by a party recomputing hashes; signatures, ZK proofs, and L2 contracts are deferred to Phase 2--3.
   \item \textbf{Regex Privacy Firewall Limits}: \texttt{\_scan\_text\_safety} scans text files (\texttt{.md}, \texttt{.txt}, \texttt{.yaml}, \texttt{.yml}, \texttt{.json}) for paths, emails, 5 secret families, and explicit denylist tokens, but cannot detect semantic paraphrasing of confidential business logic or binary payloads.

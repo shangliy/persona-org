@@ -71,6 +71,7 @@ from .benchmark import (
     ARMS as BENCH_ARMS,
     analyze_benchmark_traces,
     generate_n60_task_suite,
+    load_task_suite,
     load_traces_jsonl,
     render_benchmark_markdown,
     run_ablation_benchmark,
@@ -624,9 +625,11 @@ def build_parser() -> argparse.ArgumentParser:
     bench_sub = p_bench.add_subparsers(dest="bench_action", required=True)
     b_list = bench_sub.add_parser("list-tasks", help="List executable benchmark defect tasks across all 6 families")
     b_list.add_argument("--n", type=int, default=60, help="Number of tasks to list (1..60, default 60)")
+    b_list.add_argument("--suite", choices=("compact", "realistic"), default="compact", help="Task suite: compact or realistic multi-function PRs")
 
     b_run = bench_sub.add_parser("run", help="Run open-trace multi-arm ablation benchmark")
     b_run.add_argument("--n", type=int, default=60, help="Number of tasks to evaluate (1..60, default 60)")
+    b_run.add_argument("--suite", choices=("compact", "realistic"), default="compact", help="Task suite: compact or realistic multi-function PRs")
     b_run.add_argument(
         "--mode",
         choices=("deterministic-harness", "live"),
@@ -1184,9 +1187,10 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.action == "bench":
             if args.bench_action == "list-tasks":
-                tasks = generate_n60_task_suite(n=args.n)
+                tasks = load_task_suite(suite=args.suite, n=args.n)
                 payload = {
                     "ok": True,
+                    "suite": args.suite,
                     "count": len(tasks),
                     "families": sorted({t.family for t in tasks}),
                     "tasks": [t.to_metadata() for t in tasks],
@@ -1195,12 +1199,13 @@ def main(argv: list[str] | None = None) -> int:
                     return _emit(payload)
                 for t in tasks:
                     print(f"  {t.task_id:18s} [{t.family:26s}] {t.title}")
-                print(f"\nTotal: {len(tasks)} tasks across {len(payload['families'])} defect families.")
+                print(f"\nTotal: {len(tasks)} tasks ({args.suite}) across {len(payload['families'])} defect families.")
                 return 0
             if args.bench_action == "run":
                 arms_list = [a.strip() for a in str(args.arms).split(",") if a.strip()]
                 res = run_ablation_benchmark(
                     n_tasks=args.n,
+                    suite=args.suite,
                     mode=args.mode,
                     arms=arms_list,
                     out_dir=args.out,

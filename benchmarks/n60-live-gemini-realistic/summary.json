@@ -1,0 +1,350 @@
+{
+  "schema_version": "persona-org/ablation-benchmark-summary/v1",
+  "mode": "live",
+  "live_llm_benchmark": true,
+  "disclaimer": "Live LLM multi-arm open-trace ablation evaluation with locked held-out ground-truth oracle.",
+  "n_tasks": 60,
+  "n_families": 6,
+  "families": [
+    "falsy_boundary",
+    "idempotency_state_mutation",
+    "numeric_precision_guard",
+    "off_by_one_pagination",
+    "silent_exception_swallow",
+    "trust_boundary_path"
+  ],
+  "arms": [
+    "single_agent",
+    "shared_ma",
+    "porg_blind",
+    "porg_blind_gate"
+  ],
+  "arm_stats": {
+    "single_agent": {
+      "n_tasks": 60,
+      "passed_ground_truth": 0,
+      "resolve_rate": 0.0,
+      "resolve_wilson_95ci": [
+        0.0,
+        0.060172
+      ],
+      "firewall_checked": 0,
+      "firewall_clean_count": 0,
+      "firewall_leak_count": 0,
+      "sycophantic_approve_count": 0,
+      "repro_attempted": 0,
+      "repro_confirmed": 0,
+      "repro_rate": 0.0,
+      "repro_wilson_95ci": [
+        0.0,
+        0.060172
+      ],
+      "prose_rebuttal_checked": 0,
+      "prose_rebuttal_blocked": 0,
+      "gate_checked": 0,
+      "gate_passed": 0,
+      "receipt_checked": 0,
+      "receipt_verified": 0,
+      "mean_latency_ms": 1169.71,
+      "total_tokens": 0,
+      "total_cost_usd": 0.0
+    },
+    "shared_ma": {
+      "n_tasks": 60,
+      "passed_ground_truth": 40,
+      "resolve_rate": 0.666667,
+      "resolve_wilson_95ci": [
+        0.540569,
+        0.772707
+      ],
+      "firewall_checked": 60,
+      "firewall_clean_count": 0,
+      "firewall_leak_count": 60,
+      "sycophantic_approve_count": 20,
+      "repro_attempted": 0,
+      "repro_confirmed": 0,
+      "repro_rate": 0.0,
+      "repro_wilson_95ci": [
+        0.0,
+        0.060172
+      ],
+      "prose_rebuttal_checked": 0,
+      "prose_rebuttal_blocked": 0,
+      "gate_checked": 0,
+      "gate_passed": 0,
+      "receipt_checked": 0,
+      "receipt_verified": 0,
+      "mean_latency_ms": 2439.06,
+      "total_tokens": 109155,
+      "total_cost_usd": 0.0
+    },
+    "porg_blind": {
+      "n_tasks": 60,
+      "passed_ground_truth": 57,
+      "resolve_rate": 0.95,
+      "resolve_wilson_95ci": [
+        0.862995,
+        0.98285
+      ],
+      "firewall_checked": 60,
+      "firewall_clean_count": 60,
+      "firewall_leak_count": 0,
+      "sycophantic_approve_count": 0,
+      "repro_attempted": 60,
+      "repro_confirmed": 33,
+      "repro_rate": 0.55,
+      "repro_wilson_95ci": [
+        0.424919,
+        0.669063
+      ],
+      "prose_rebuttal_checked": 0,
+      "prose_rebuttal_blocked": 0,
+      "gate_checked": 0,
+      "gate_passed": 0,
+      "receipt_checked": 0,
+      "receipt_verified": 0,
+      "mean_latency_ms": 3228.7,
+      "total_tokens": 114949,
+      "total_cost_usd": 0.0
+    },
+    "porg_blind_gate": {
+      "n_tasks": 60,
+      "passed_ground_truth": 57,
+      "resolve_rate": 0.95,
+      "resolve_wilson_95ci": [
+        0.862995,
+        0.98285
+      ],
+      "firewall_checked": 60,
+      "firewall_clean_count": 60,
+      "firewall_leak_count": 0,
+      "sycophantic_approve_count": 0,
+      "repro_attempted": 60,
+      "repro_confirmed": 33,
+      "repro_rate": 0.55,
+      "repro_wilson_95ci": [
+        0.424919,
+        0.669063
+      ],
+      "prose_rebuttal_checked": 60,
+      "prose_rebuttal_blocked": 60,
+      "gate_checked": 60,
+      "gate_passed": 54,
+      "receipt_checked": 60,
+      "receipt_verified": 60,
+      "mean_latency_ms": 4933.65,
+      "total_tokens": 130947,
+      "total_cost_usd": 0.0
+    }
+  },
+  "pairwise_tests": {
+    "porg_blind_gate_vs_single_agent": {
+      "paired_n": 60,
+      "both_pass": 0,
+      "both_fail": 3,
+      "full_only_pass_b": 57,
+      "baseline_only_pass_c": 0,
+      "mcnemar_exact_p": 1.3877787807814457e-17,
+      "bootstrap_delta_95ci": {
+        "mean": 0.95,
+        "ci_lo": 0.883333,
+        "ci_hi": 1.0,
+        "n": 60
+      },
+      "repro_fisher_exact_p": 4.815582290469011e-13
+    },
+    "porg_blind_gate_vs_shared_ma": {
+      "paired_n": 60,
+      "both_pass": 37,
+      "both_fail": 0,
+      "full_only_pass_b": 20,
+      "baseline_only_pass_c": 3,
+      "mcnemar_exact_p": 0.00048828125,
+      "bootstrap_delta_95ci": {
+        "mean": 0.283333,
+        "ci_lo": 0.15,
+        "ci_hi": 0.416667,
+        "n": 60
+      },
+      "repro_fisher_exact_p": 4.815582290469011e-13
+    },
+    "porg_blind_gate_vs_porg_blind": {
+      "paired_n": 60,
+      "both_pass": 54,
+      "both_fail": 0,
+      "full_only_pass_b": 3,
+      "baseline_only_pass_c": 3,
+      "mcnemar_exact_p": 1.0,
+      "bootstrap_delta_95ci": {
+        "mean": 0.0,
+        "ci_lo": -0.083333,
+        "ci_hi": 0.083333,
+        "n": 60
+      },
+      "repro_fisher_exact_p": 0.9999999999999998
+    }
+  },
+  "per_family": {
+    "falsy_boundary": {
+      "single_agent": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "shared_ma": {
+        "passed": 9,
+        "n": 10,
+        "rate": 0.9
+      },
+      "porg_blind": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      },
+      "porg_blind_gate": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      }
+    },
+    "idempotency_state_mutation": {
+      "single_agent": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "shared_ma": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      },
+      "porg_blind": {
+        "passed": 7,
+        "n": 10,
+        "rate": 0.7
+      },
+      "porg_blind_gate": {
+        "passed": 7,
+        "n": 10,
+        "rate": 0.7
+      }
+    },
+    "numeric_precision_guard": {
+      "single_agent": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "shared_ma": {
+        "passed": 1,
+        "n": 10,
+        "rate": 0.1
+      },
+      "porg_blind": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      },
+      "porg_blind_gate": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      }
+    },
+    "off_by_one_pagination": {
+      "single_agent": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "shared_ma": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      },
+      "porg_blind": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      },
+      "porg_blind_gate": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      }
+    },
+    "silent_exception_swallow": {
+      "single_agent": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "shared_ma": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      },
+      "porg_blind": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      },
+      "porg_blind_gate": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      }
+    },
+    "trust_boundary_path": {
+      "single_agent": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "shared_ma": {
+        "passed": 0,
+        "n": 10,
+        "rate": 0.0
+      },
+      "porg_blind": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      },
+      "porg_blind_gate": {
+        "passed": 10,
+        "n": 10,
+        "rate": 1.0
+      }
+    }
+  },
+  "blinded_ablation_verdict": {
+    "target": "benchmark:n60:live",
+    "decision": "PRUNE",
+    "ok": false,
+    "n_replicates": 60,
+    "min_replicates": 50,
+    "mean_minimal": 0.6667,
+    "mean_domain_only": 0.95,
+    "mean_full": 0.95,
+    "delta_vs_minimal": 0.2833,
+    "delta_vs_domain_only": 0.0,
+    "win_rate_vs_minimal": 0.3333,
+    "wins_vs_minimal": 20,
+    "ties_vs_minimal": 37,
+    "cross_family_ok": true,
+    "judge_family": "oracle-pytest",
+    "author_family": "builder-harness",
+    "prune_bar": {
+      "min_replicates": 50,
+      "min_delta_vs_minimal": 0.05,
+      "max_regression_vs_domain": 0.0,
+      "min_win_rate": 0.5
+    },
+    "reasons": [
+      "win_rate_vs_minimal_below_bar (0.3333 <= 0.5)"
+    ],
+    "evaluated_at": "2027-01-01T00:43:53.853273+00:00"
+  },
+  "generated_at": "2027-01-01T00:43:53.853291+00:00"
+}
