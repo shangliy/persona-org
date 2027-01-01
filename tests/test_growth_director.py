@@ -753,3 +753,61 @@ def test_install_evolution_hooks_security_and_shell_execution(
         install_evolution_hooks(sym_wf_repo, targets=("github-ci",), force=True)
 
 
+
+
+def test_topic_corrections_require_review_and_match_on_reuse(tmp_path, monkeypatch):
+    monkeypatch.setenv("PERSONA_ORG_HOME", str(tmp_path / "home"))
+    people = PeopleRegistry(global_dir=tmp_path / "home/people")
+    people.create("buyer_cold", persona="skeptical_buyer", display_name="Buyer", scope="global")
+    project = _run_gtm_mission(tmp_path, tmp_path / "home")
+    director = GrowthDirector()
+
+    def propose(summary, topic):
+        record_outcome(project, result="fail", summary=summary, tags=["a", "b", "c", "d", topic])
+        rows = director.reflect(project, force=True)["new_proposals"]
+        return next(row for row in rows if row["target_id"] == "buyer_cold")
+
+    rejected = propose("没有说明目标用户", "topic:readme")
+    director.reject_proposal(rejected["proposal_id"])
+    proposal = propose("没有说明产品价值", "topic:readme")
+    assert not people.require("buyer_cold").search_cards("README")
+    director.apply_proposal(proposal["proposal_id"])
+    person = people.require("buyer_cold")
+    card_id = proposal["payload"]["card_id"]
+    assert [c.id for c in person.list_cards()] == [card_id]
+    assert [r["id"] for r in person.search_cards("优化README.md")] == [card_id]
+    assert not person.search_cards("database")
+    assert not person.search_cards("verify database evidence")
+    assert not person.search_cards("readme2")
+    assert not person.search_cards("README", general_only=True, exclude_project=proposal["project_id"])
+
+    second = propose("缺少可运行示例", "topic:教程")
+    director.apply_proposal(second["proposal_id"])
+    assert [r["id"] for r in person.search_cards("优化教程")] == [second["payload"]["card_id"]]
+    assert [r["id"] for r in person.search_cards("README")] == [card_id]
+    person.evict_card(card_id)
+    assert not people.require("buyer_cold").search_cards("README")
+    person.add_card(card_id="legacy", title="Old", body="Existing advice")
+    assert [r["id"] for r in person.search_cards("unrelated")] == ["legacy"]
+
+
+def test_untagged_chinese_corrections_do_not_overwrite_each_other(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setenv("PERSONA_ORG_HOME", str(home))
+    person = PeopleRegistry(global_dir=home / "people").create(
+        "buyer_cold", persona="skeptical_buyer", display_name="Buyer", scope="global"
+    )
+    project = _run_gtm_mission(tmp_path, home)
+    director = GrowthDirector()
+    for suffix in ("甲", "乙", "甲"):
+        correction = "请核对产品介绍中的目标用户和使用场景并确认所有示例均可运行" + suffix
+        record_outcome(project, result="fail", summary=correction, false_positives=[correction])
+        rows = director.reflect(project, force=True)["new_proposals"]
+        for row in rows:
+            if row["target_id"] == "buyer_cold":
+                director.apply_proposal(row["proposal_id"])
+    cards = person.list_cards()
+    assert len(cards) == 4
+    for suffix in ("甲", "乙"):
+        assert {c.kind for c in cards if suffix in c.body} == {"anti_pattern", "lesson"}
+    assert not director.reflect(project, force=True)["new_proposals"]

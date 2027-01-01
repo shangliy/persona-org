@@ -387,6 +387,8 @@ class GrowthDirector:
         builder_roles = [r for r in sched.team.roster if sched.personas[r].role_type in ("builder", "worker")]
         advisor_roles = [r for r in sched.team.roster if sched.personas[r].role_type == "advisor"]
 
+        # Keep legacy proposal fingerprints so replay never reopens a reviewed outcome.
+        # Suffix only the stored card ID: distinct corrections can have identical ASCII slugs.
         # 1. External Outcomes (Prediction vs Reality)
         for out in outcomes:
             res = str(out.get("result") or "")
@@ -395,6 +397,9 @@ class GrowthDirector:
             missed = list(out.get("missed_issues") or [])
             fps = list(out.get("false_positives") or [])
 
+            tags = list(dict.fromkeys(out.get("tags") or []))
+            topics = [t for t in tags if t.startswith("topic:")]
+            miss_tags = list(dict.fromkeys(["growth", "anti-pattern", *tags]))
             if res in ("fail", "partial") or missed:
                 # Did any blind critic rubber-stamp APPROVE before a real failure?
                 approving_critics = [
@@ -418,6 +423,7 @@ class GrowthDirector:
                     card_id = f"growth-{_slug(defect_text, 28)}"
                     evict_id = self._pick_eviction_candidate(p_rt)
                     fp = {"kind": "person_card", "person_id": p_rt.spec.person_id, "card_id": card_id, "outcome_id": out.get("outcome_id")}
+                    card_id += "-" + canonical_sha256([proj_id, defect_text, sorted(topics)])[:12]
                     candidates.append(
                         {
                             "proposal_id": self._make_proposal_id(fp),
@@ -434,7 +440,7 @@ class GrowthDirector:
                                 "body": clean_body,
                                 "card_kind": "anti_pattern",
                                 "general": True,
-                                "tags": list(dict.fromkeys(["growth", "anti-pattern", *list(out.get("tags") or [])]))[:6],
+                                "tags": miss_tags if topics else miss_tags[:6],
                                 "sources": [f"outcome:{src_label}:{proj_id}"],
                                 "evict_card_id": evict_id,
                             },
@@ -462,6 +468,7 @@ class GrowthDirector:
                     card_id = f"cal-{_slug(fp_text, 28)}"
                     evict_id = self._pick_eviction_candidate(p_rt)
                     fp_key = {"kind": "person_card", "person_id": p_rt.spec.person_id, "card_id": card_id, "outcome_id": out.get("outcome_id")}
+                    card_id += "-" + canonical_sha256([proj_id, fp_text, sorted(topics)])[:12]
                     candidates.append(
                         {
                             "proposal_id": self._make_proposal_id(fp_key),
@@ -481,7 +488,7 @@ class GrowthDirector:
                                 ),
                                 "card_kind": "lesson",
                                 "general": True,
-                                "tags": ["growth", "calibration"],
+                                "tags": ["growth", "calibration", *topics],
                                 "sources": [f"outcome:{src_label}:{proj_id}"],
                                 "evict_card_id": evict_id,
                             },

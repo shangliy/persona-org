@@ -7,12 +7,14 @@ from typing import Any
 
 import yaml
 
+from . import readme_studio
 from .scheduler import TaskScheduler
 from .spec import canonical_sha256
 from .templates import TEMPLATES_ROOT
 
 # Only deterministic, supported capabilities. Each match has a review contract.
 _REVIEWS = {
+    **readme_studio.REVIEWS,
     "fe_art_director": (
         "Direct typography, color and visual hierarchy.",
         "frontend-taste-and-shaders",
@@ -45,7 +47,7 @@ _REVIEWS = {
 
 
 def review_skills(role: str) -> tuple[str, ...]:
-    return (_REVIEWS[role][1],) if role in _REVIEWS else ()
+    return (_REVIEWS[role][1],) if role in _REVIEWS and _REVIEWS[role][1] else ()
 
 
 def review_needs(goal: str) -> dict[str, str]:
@@ -71,6 +73,10 @@ def review_needs(goal: str) -> dict[str, str]:
         needs["fe_taste_critic"] = "Independent visual review"
     if re.search(r"motion design|micro.?interaction|animation|动效|微交互", text):
         needs["fe_motion_engineer"] = "Motion design"
+    if readme_studio.is_redesign(goal):
+        needs.update({role: task for role, (task, _) in readme_studio.REVIEWS.items()})
+        needs["dx_product_critic"] = "Five-second cold comprehension test"
+        needs["fe_motion_engineer"] = "Plan and verify an actual product demonstration"
     return needs
 
 
