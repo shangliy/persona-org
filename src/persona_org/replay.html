@@ -6,96 +6,101 @@
 <title>persona-org · Replay Studio (Zero-Key)</title>
 <style>
 :root {
-  --blue:#133cd5; --ink:#12253e; --ink-muted:#496079; --paper:#f8f6ee; --line:#c9cfcd;
-  --orange:#d64a18; --gold:#ffdc62; --green:#00694e;
+  color-scheme:dark;
+  --accent:#88edd2; --ink:#f5efff; --ink-muted:#beb8df; --paper:#100e27; --line:#48416c;
+  --orange:#ffa36a; --gold:#ffda78; --green:#8aefc4; --panel:#211c40; --well:#120f2c;
 }
 * {box-sizing:border-box}
 body {margin:0; color:var(--ink); background:var(--paper); font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; overflow-wrap:anywhere}
 .wrap {width:min(1120px,92%); margin:auto}
-header {background:var(--blue); color:white}
-nav {display:flex; align-items:center; min-height:68px; gap:clamp(18px,3.5vw,40px)}
+header {background:#14102d; border-bottom:1px solid #332b53; color:var(--ink-muted)}
+nav {display:flex; align-items:center; min-height:64px; gap:clamp(18px,3.5vw,40px)}
 nav a {font-weight:650; color:inherit; text-decoration:none; padding:10px 0; position:relative}
-nav [aria-current]:after {content:""; position:absolute; left:0; bottom:2px; width:100%; height:4px; background:var(--gold)}
-.brand {display:flex; align-items:center; gap:9px; margin-right:auto; font-size:24px; letter-spacing:-1.1px; font-weight:850}
-a {color:var(--blue); text-underline-offset:.2em}
+nav [aria-current] {color:var(--gold)}
+nav [aria-current]:after {content:""; position:absolute; left:0; bottom:2px; width:100%; height:3px; background:var(--gold)}
+.brand {display:flex; align-items:center; gap:10px; margin-right:auto; color:#ffedbb; font:bold 23px monospace; letter-spacing:-1px}
+a {color:var(--accent); text-underline-offset:.2em}
 a:hover {text-decoration:underline}
-:focus-visible {outline:3px solid var(--blue); outline-offset:4px}
-header :focus-visible {outline-color:white}
+:focus-visible {outline:3px solid var(--accent); outline-offset:4px}
 h1,h2,h3,p,pre {margin:0}
-h1,h2 {line-height:1.04; letter-spacing:-.05em; text-wrap:balance}
-h1 {font-size:clamp(38px,4.3vw,64px); font-weight:800}
+h1,h2 {line-height:1.04; letter-spacing:-.045em; text-wrap:balance; color:#fff1cb}
+h1 {font-size:clamp(38px,4.15vw,60px); font-weight:800; text-shadow:0 3px #522b53}
 h2 {font-size:clamp(28px,3vw,43px)}
 h3 {font-size:20px; letter-spacing:-.03em}
-.hero {display:grid; grid-template-columns:1.46fr 1fr; align-items:center; gap:26px; padding:38px 0 32px}
-.hero p {font-size:18px; max-width:58ch; color:#334b66; margin-top:14px; text-wrap:pretty}
-.eyebrow {color:var(--blue); font: bold 13px/1.4 ui-monospace,monospace; letter-spacing:.06em; text-transform:uppercase; margin-bottom:10px}
-.train {width:100%; height:auto; display:block}
-button,select {color:var(--ink); border:1px solid #98a6b7; background:white; border-radius:8px; font:inherit; font-size:15px; font-weight:650; padding:9px 16px; min-height:44px; cursor:pointer; max-width:100%}
-button:hover:not(:disabled),select:hover {border-color:var(--blue); color:var(--blue); background:#f2f5ff}
-.primary,.primary:hover:not(:disabled) {background:var(--blue); color:white; border-color:var(--blue)}
-.primary:hover:not(:disabled) {background:#082da9}
+.hero {display:grid; grid-template-columns:1.15fr 1fr; align-items:center; gap:24px; padding:30px 0}
+.hero p {font-size:18px; max-width:58ch; color:#d2cdea; margin-top:14px; text-wrap:pretty}
+.eyebrow {color:var(--accent); font:bold 13px/1.4 ui-monospace,monospace; letter-spacing:.06em; text-transform:uppercase; margin-bottom:10px}
+.workshop {width:100%; height:auto; display:block}
+button,select {color:var(--ink); border:1px solid #766da2; background:#332b59; border-radius:5px; font:inherit; font-size:15px; font-weight:650; padding:9px 16px; min-height:44px; cursor:pointer; max-width:100%; box-shadow:inset 0 -3px #201939}
+button:hover:not(:disabled),select:hover {border-color:var(--accent); background:#433675}
+.primary,.primary:hover:not(:disabled) {background:var(--gold); color:var(--well); border-color:#ffedb8; box-shadow:inset 0 -3px #d98c44}
+.primary:hover:not(:disabled) {background:#ffea9d}
 button:disabled,select:disabled {cursor:default; opacity:.52}
 code,pre {font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
 pre {white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.6}
 footer {border-top:1px solid var(--line); padding:24px 0 48px}
 @media(max-width:760px){
   .wrap {width:calc(100% - 32px)}
-  nav {min-height:57px; font-size:14px; gap:16px}
-  .brand {font-size:19px; gap:6px}
-  .brand svg {width:22px; height:26px}
-  .hero {display:block; padding:24px 0 20px}
-  .hero p {font-size:16px; margin-top:10px}
+  nav {min-height:54px; font-size:14px; gap:16px}
+  .brand {font-size:18px; gap:6px}
+  .brand svg {width:22px; height:24px}
+  .hero {display:grid; grid-template-columns:1.35fr 1fr; gap:8px; padding:20px 0 18px}
+  .hero>div {display:contents}
+  .hero .eyebrow,.hero p {grid-column:1/-1; margin:0}
+  .hero p {font-size:16px}
+  .hero h1 {font-size:clamp(26px,7.2vw,40px)}
   .eyebrow {font-size:12px; margin-bottom:8px}
-  .train {display:none}
+  .workshop {grid-area:2/2}
 }
 @media(max-width:365px){
   nav {gap:10px; font-size:13px}
-  .brand {font-size:17px}
+  .brand {font-size:16px}
   .brand svg {width:18px}
 }
-.console {border:1px solid var(--line); border-radius:16px; background:white; padding:18px 24px; margin-bottom:20px}
+.console {border:1px solid var(--line); border-radius:8px; background:var(--panel); padding:18px 24px; margin-bottom:20px}
 .toolbar,.controls,.current,.progress,#stepDots,.pane-head,.repro-meta,.chips,.cli-actions,.cli-bar {display:flex; align-items:center; gap:12px}
-#scenarioSelect {color:var(--blue); background:#f2f5ff; border-color:#ccd6ff; max-width:42%}
+#scenarioSelect {color:var(--accent); background:#30294e; border-color:#766da2; max-width:42%}
 #stepCounter {font-weight:650; margin-right:auto; font-size:14px; font-variant-numeric:tabular-nums}
 .controls {gap:7px}
 #playBtn {min-width:85px}
 .progress {margin:14px 0; gap:26px}
-#scrubber {flex:1; accent-color:var(--blue); cursor:pointer; margin:0; min-width:0; height:26px}
+#scrubber {flex:1; accent-color:var(--gold); cursor:pointer; margin:0; min-width:0; height:26px}
 #stepDots {gap:6px}
-.step-dot {border-radius:50%; width:32px; min-height:32px; padding:0; font-size:14px}
-.step-dot.active {border-color:var(--ink); background:var(--gold)}
+.step-dot {border-radius:4px; width:32px; min-height:32px; padding:0; font-size:14px}
+.step-dot.active {border-color:#ffedb8; background:var(--gold); color:var(--well); box-shadow:inset 0 -3px #d98c44}
 .current {justify-content:space-between; line-height:1.25}
 #stepTitle {font-size:22px; letter-spacing:-.03em}
 #phaseTag,.badge,.pane-title,.ledger-k,.cli-label {font:700 13px/1.4 ui-monospace,monospace; letter-spacing:.03em; text-transform:uppercase}
 #phaseTag,.actor,.ledger-k,.cli-label {color:var(--ink-muted)}
 .arena,.evidence-grid,.ledger {display:grid; gap:18px; grid-template-columns:repeat(2,minmax(0,1fr))}
-.pane,.card {border:1px solid var(--line); background:#fff; border-radius:14px; padding:20px 22px; min-width:0}
-.pane {border-top:5px solid #8390a3}
-.right {border-top-color:var(--blue)}
-.right .pane-title {color:var(--blue)}
+.pane,.card {border:1px solid var(--line); background:var(--panel); border-radius:8px; padding:20px 22px; min-width:0}
+.pane {border-top:5px solid #ab90ef}
+.right {border-top-color:var(--accent)}
+.pane-title {margin-right:auto}
+.right .pane-title {color:var(--accent)}
 .pane-head,.ledger-row,.ledger-foot,.card h3 {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px}
-.badge,.chip,.repro-pill {display:inline-block; border-radius:6px; background:#e5eaff; color:#1236ab; padding:4px 9px}
+.badge,.chip,.repro-pill {display:inline-block; border-radius:6px; background:#443971; color:#dfdaff; padding:4px 9px}
 .badge:before {content:"● "; font-size:10px}
 .ok,.good,.vis,.success {color:var(--green)}
-.badge.ok,.badge.good,.vis,.badge.success {background:#d9f7e7}
-.bad,.blk,.fail {color:#962e0d}
-.badge.bad,.badge.fail,.blk {background:#ffe7dc}
-.badge.warn {background:#fff1c2; color:#704509}
+.badge.ok,.badge.good,.vis,.badge.success {background:#17483f}
+.bad,.blk,.fail {color:#ffb899}
+.badge.bad,.badge.fail,.blk {background:#58273a}
+.badge.warn {background:#4c392b; color:#ffdd85}
 .actor {font-size:14px; margin:14px 0 5px; font-weight:650}
 .pane-summary {min-height:4.5em}
-.term {background:#14263e; color:#f2f7ff; padding:16px; border-radius:9px; margin-top:14px}
-.inline-code {font-size:.9em; color:#1236ab}
+.term {background:var(--well); color:#f2f7ff; padding:16px; border-radius:4px; margin-top:14px}
+.inline-code {font-size:.9em; color:#dfdaff}
 .evidence {margin-top:20px}
-summary {cursor:pointer; font-weight:bold; padding:14px 0; width:fit-content; color:var(--blue)}
+summary {cursor:pointer; font-weight:bold; padding:14px 0; width:fit-content; color:var(--accent)}
 .card h3 {margin-bottom:12px}
 .card code {font-size:13px}
 .evidence-stack {display:grid; gap:14px; min-width:0}
 .chips,.repro-meta {flex-wrap:wrap; gap:6px; font-size:14px}
 .kv {margin:9px 0 4px}
 .abar-row {display:grid; grid-template-columns:84px 1fr 50px; gap:8px; align-items:center}
-.abar-track,.abar-fill {height:9px; background:#dce3ee}
-.abar-fill {background:var(--blue)}
-.ledger {margin-top:16px; padding:16px; background:#edece5; border-radius:10px}
+.abar-track,.abar-fill {height:9px; background:#423761}
+.abar-fill {background:var(--accent)}
+.ledger {margin-top:16px; padding:16px; background:var(--panel); border-radius:10px}
 .ledger-foot {grid-column:1/-1; font-size:14px}
 .next {margin:14px 0 26px}
 .cli-bar,.cli-actions {flex-wrap:wrap}
@@ -126,22 +131,21 @@ summary {cursor:pointer; font-weight:bold; padding:14px 0; width:fit-content; co
   #scenarioSelect {max-width:26%}
   .controls>* {padding:8px}
 }
-@media(min-width:360px) and (max-width:760px){
-  .hero {display:grid; grid-template-columns:1fr 36%; gap:8px; align-items:center}
-  .hero>div {display:contents}
-  .hero .eyebrow,.hero p {grid-column:1/-1; margin:0}
-  .hero h1 {font-size:clamp(29px,7.3vw,40px)}
-  .train {display:block; grid-area:2/2}
+@media(prefers-reduced-motion:no-preference){
+  .prize {animation:lift 2s steps(5) alternate 2}
+  @keyframes lift {to {transform:translateY(-6px)}}
 }
 </style>
 </head>
 <body>
 <header><nav class="wrap" aria-label="Main">
   <a class="brand" href="https://github.com/shangliy/persona-org" aria-label="persona-org on GitHub">
-    <svg width="30" height="32" viewBox="0 0 60 68" fill="currentColor" aria-hidden="true">
-      <path d="M9 54 1 66h10l4-6h31l4 6h10l-8-12Z"/><rect x="3" width="55" height="53" rx="12"/>
-      <g fill="#133cd5"><rect x="10" y="13" width="41" height="21" rx="4"/><rect x="22" y="5" width="17" height="4" rx="2"/>
-      <circle cx="15" cy="43" r="4"/><circle cx="46" cy="43" r="4"/></g><path d="M30 12v23" stroke="currentColor" stroke-width="3"/>
+    <svg width="30" height="30" viewBox="-10 -10 21 21" aria-hidden="true" shape-rendering="crispEdges">
+      <g id="seed">
+          <path fill="#ed6928" d="M-1-8h3v2h1v2h1v1h5v3H8v1H7v1H6v1H5v2h1v3H3V7H1V6H0v1h-2v1h-3V5h1V3h-1V2h-1V1h-1V0h-1v-3h5v-1h1v-2h1Z"/>
+          <path fill="#ffd035" d="M0-8h1v2h1v2h1v2h6v1H8v1H6v1H5v1H4v2h1v3H4V6H2V5H1V4H0v1h-1v1h-2v1h-1V4h1V2h-1V1h-1V0h-1v-1h-2v-1h6v-2h1v-2h1Z"/>
+          <path fill="#ffffc7" d="M0-5h1v3h1v1h3v1H3v1H2v1h1v2L1 3H0l-2 1V2h1V1h-1V0h-2v-1h3v-1h1Z"/>
+        </g>
     </svg>persona-org</a>
   <a href="https://shangliy.github.io/persona-org/intro/">Intro</a><a href="https://shangliy.github.io/persona-org/" aria-current="page">Replay</a><a href="https://github.com/shangliy/persona-org">GitHub ↗</a>
 </nav></header>
@@ -152,33 +156,85 @@ summary {cursor:pointer; font-weight:bold; padding:14px 0; width:fit-content; co
       <h1 id="scenarioTitle"></h1>
       <p id="scenarioSummary"></p>
     </div>
-    <svg class="train" viewBox="0 0 460 200" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-  <circle cx="344" cy="83" r="72" fill="#ffdc62"/>
-  <path fill="#dce3ee" d="M8 154V96h46v18h8V66h18V51h15v15h17v59h24V91h50v19h19V62h24V27h9v35h20v36h42v32h76V69h31v30h36v55Z"/>
-  <path d="M9 113h39M10 122h38M10 131h38M75 82h22m-22 10h22m-22 10h22m50 3h26m44-26h28m-28 10h28m146-6v40m35-10v38" stroke="#f8f6ee" stroke-width="5"/>
-  <path d="M43 32q10-5 15 4 5-10 15-7m56 28q8-5 14 2 4-9 12-7M287 31q10-4 16 4 4-8 14-7" stroke="#12253e" fill="none" stroke-linecap="round" stroke-width="3"/>
-  <g stroke="#12253e" stroke-width="4">
-    <path d="M20 154h411" stroke-linecap="round"/>
-    <path d="M64 154v34m48-34v34m226-34v34m48-34v34" stroke-width="10"/>
-    <path fill="#fffefa" d="M33 145v-32q0-14 14-14h235v46Z"/>
-    <path fill="#133cd5" d="M192 145v-38q0-13 14-13h70l37 51Z"/>
-    <path fill="#fffefa" d="M269 145v-39q0-19 19-19h42q24 0 41 19l25 27q10 12-6 12Z"/>
-    <path fill="#12253e" d="M324 98h14q13 0 24 12l9 10h-38Z"/>
-    <path d="M35 135h157m79 0h125" stroke="#e35722" stroke-width="6"/>
-    <path d="M49 116h20m10 0h20m10 0h20m10 0h20m128-6h24" stroke-width="12"/>
-    <path d="M171 100v34M178 100v34" stroke-width="3"/>
-    <path d="M55 150h21m68 0h21m123 0h21m40 0h21" stroke-width="7"/>
-  </g>
-  <path d="M206 118h43m-10-10 10 10-10 10" stroke="white" stroke-width="4" fill="none"/>
-  <path d="M91 173h219l26-26 30 26h62" stroke="#133cd5" fill="none" stroke-width="7"/>
-  <path d="M336 147h64l40-40" stroke="#dd521c" stroke-width="7" fill="none"/>
-  <g stroke="#12253e" stroke-width="4" fill="#fff">
-    <circle cx="91" cy="173" r="8"/><circle cx="241" cy="173" r="8"/><circle cx="440" cy="107" r="8"/>
-    <circle cx="336" cy="147" r="17" fill="#ffdc62"/>
-    <path d="m328 146 6 6 10-11" fill="none"/>
-  </g>
-</svg>
-
+    <svg class="workshop" viewBox="0 0 168 76" shape-rendering="crispEdges" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="dusk"><stop stop-color="#9547ba"/><stop offset=".55" stop-color="#502899"/><stop offset="1" stop-color="#321965" stop-opacity="0"/></radialGradient>
+        <radialGradient id="glow"><stop stop-color="#fff8b6"/><stop offset=".35" stop-color="#ffac32" stop-opacity=".85"/><stop offset="1" stop-color="#ff7731" stop-opacity="0"/></radialGradient>
+        <path id="spark" fill="currentColor" d="M0-3h1v2h1v1h2v1H2v1H1v2H0V2h-1V1h-2V0h2v-1h1Z"/>
+                <pattern id="windows" width="9" height="10" patternUnits="userSpaceOnUse">
+          <path fill="#8e5ad4" d="M1 1h2v2H1zM5 6h2v2H5z"/><path fill="#f3a56b" d="M5 1h2v2H5z"/>
+        </pattern>
+        <g id="city">
+          <path d="M9 55V42h5v-5h3v-9h1v9h3v5h4v6h3V32h2v-4h7v4h2v11h20v-7h9v6h6v-9h4v-4h1v4h3v14h9V35h3v-6h2v6h3v5h7v-6h11v9h14V31h3v-5h2v-8h1v8h2v5h3v11h6v-5h5v5h4v14Z"/>
+        </g>
+        <!-- The engineer and reviewer share a helmet, with different visors. -->
+        <g id="helmet">
+          <path fill="#100c2b" d="M9 0h14v1h3v1h2v2h2v2h2v4h1v12h-2v2h-3v1H7v-1H4v-2H2v-3H0V9h2V6h2V4h2V2h3Z"/>
+          <path fill="var(--shade)" d="M9 2h15v1h3v2h2v2h1v3h1v9h-2v3h-4v1H8v-1H5v-4H3V9h1V7h2V5h3Z"/>
+          <path fill="var(--shell)" d="M10 2h13v1h3v2h2v2h2v3H14v1H9v4H5V8h1V6h2V4h2Z"/>
+          <path fill="var(--rim)" d="M12 2h11v1h3v2h2v2h-2V6h-5V4h-9zM9 6h3v2H9zM7 8h2v1H7zM16 21h13v1H16z"/>
+          <path fill="#fffacd" d="M17 2h5v1h-5zM23 3h2v1h-2z"/>
+          <path fill="#161034" d="M0 11h2V9h5v1h2v2h1v6H8v2H2v-2H0Z"/>
+          <path fill="var(--shell)" d="M2 12h1v-1h4v2h1v4H6v1H3v-1H2Z"/>
+          <path fill="var(--rim)" d="M3 11h3v2H3z"/><path fill="var(--shade)" d="M4 13h3v4H4z"/>
+          <path fill="var(--rim)" d="M13 8h16v1h2v2h1v8h-2v2H13v-1h-2v-2h-1v-7h1V9h2Z"/>
+          <path fill="#15102f" d="M13 10h16v1h2v8H13v-1h-1v-7h1Z"/>
+          <path fill="#473259" d="M13 11h10v1h-8v2h-2z"/>
+        </g>
+        <g id="engineer" style="--shell:#ff9721;--rim:#ffda63;--shade:#c44a2a">
+          <path fill="#160e31" d="M8 3h3v7H8zM6 0h5v1h1v4h-1v1H6V5H5V1h1z"/>
+          <path fill="#ff9227" d="M7 1h3v3H7z"/><path fill="#fff4b1" d="M7 1h2v1H7z"/>
+          <use href="#helmet" y="7"/>
+          <path fill="#ffdd52" d="M17 24v-3h1v-1h3v1h1v3h-1v-1h-3v1zM25 24v-3h1v-1h3v1h1v3h-1v-1h-3v1z"/>
+        </g>
+        <g id="reviewer" style="--shell:#6989ff;--rim:#b2e5ff;--shade:#42349c">
+          <path fill="#100c2b" d="M4 11V7h2V5h4V3h9V1h7v7h-3v3Z"/>
+          <path fill="#5061ca" d="M6 9V7h5V5h7V4h6v2h-3v2h-9v1Z"/>
+          <path fill="#b2e5ff" d="M11 5h5v1h-5z"/>
+          <use href="#helmet" y="7"/>
+          <g fill="#191338" stroke="#191338" stroke-width="3"><path id="lens" d="M12 18h2v-2h6v2h2v7h-2v2h-6v-2h-2Zm12 0h2v-2h6v2h2v7h-2v2h-6v-2h-2Z"/></g>
+          <use href="#lens" fill="#253773" stroke="#ffc75b" stroke-width="1.6"/>
+          <path fill="#66ccff" d="M14 19h2v-1h3v1h-2v2h-1v2h-2zM26 19h2v-1h3v1h-2v2h-1v2h-2z"/>
+          <path fill="#fffde3" d="M14 19h2v2h-2zM26 19h2v2h-2z"/>
+        </g>
+        <g id="arm">
+          <path fill="#110b29" d="M5 0h18v3h4v2h8v1h3v2h2v6H1V4h2V2h2Z"/>
+          <path fill="var(--shade)" d="M6 2h15v2h3v5h7V7h5v2h2v4H4V5h2Z"/>
+          <path fill="var(--shell)" d="M6 2h6v2h2v7H6V9H4V5h2zM26 9h4v3h-4zM32 7h4v2h2v3h-6z"/>
+          <path fill="var(--rim)" d="M6 2h6v2H6zM4 5h2v3H4zM17 4h5v2h-5zM32 7h4v2h-4z"/>
+          <path fill="#221332" d="M14 4h2v5h4V8h3v3h-3v1h-6zM30 8h2v5h-2z"/>
+        </g>
+        <g id="books">
+          <path fill="#130d2f" d="M0 0h17v6h2v7H0Z"/><path fill="#ae4b67" d="M1 7h17v5H1Z"/>
+          <path fill="#64d0ac" d="M1 1h15v4H1Z"/><path fill="#ffe69c" d="M5 2h11v2H5zM8 8h9v2H8z"/>
+        </g>
+      </defs>
+      <ellipse cx="84" cy="43" rx="84" ry="42" fill="url(#dusk)"/>
+      <use href="#city" fill="#261957"/><use href="#city" fill="url(#windows)" opacity=".8"/>
+      <path fill="#191338" d="M4 58v-9h18v-4h8v5h110v-4h15v4h7v8Z"/>
+      <path fill="#9587ed" d="M14 22h1v1h-1zM30 10h1v1h-1zM55 4h1v1h-1zM68 19h2v1h-2zM89 5h1v1h-1zM106 14h1v1h-1zM126 7h1v1h-1zM150 28h2v1h-2zM78 12h1v1h-1zM95 23h1v1h-1Z"/>
+      <g color="#ffe498"><use href="#spark" x="25" y="19"/><use href="#spark" x="64" y="10"/><use href="#spark" x="119" y="16"/><use href="#spark" x="155" y="17"/></g>
+      <path fill="#ffe798" d="M140 5h4v2h2v2h1v5h-2v2h-2v1h-6v-2h-2v-2h5v-1h2V8h-1V6h-1Z"/>
+      <path fill="#140d2d" d="M7 55h154v11h-7v5h-9v-5H24v5h-9v-5H7Z"/>
+      <path fill="#783456" d="M9 58h150v6H9zM17 64h5v6h-5zM147 64h5v6h-5z"/>
+      <path fill="#d66c51" d="M9 57h150v3H9Z"/><path fill="#ffbd65" d="M16 57h29v1H16zM61 57h49v2H61zM131 57h18v1h-18z"/>
+      <path fill="#49204d" d="M11 62h17v1H11zM32 61h19v1H32zM103 63h28v1h-28zM129 61h12v1h-12z"/>
+      <path fill="#522774" stroke="#170d39" stroke-width="2" d="M62 56h44v9h-5v2h-5v2h-6v2h-4v2h-4v-2h-4v-2h-6v-2h-5v-2h-5Z"/>
+      <path fill="#f49a69" d="M63 59h6v3h5v2h6v2h8v-2h6v-2h5v-3h6v2h-4v3h-5v2h-6v2H78v-2h-6v-2h-5v-3h-4z"/>
+      <use href="#books" x="13" y="44"/>
+      <use href="#arm" x="34" y="44" style="--shell:#ff942b;--shade:#a63d33;--rim:#ffe269"/>
+      <use href="#engineer" x="34" y="15"/>
+      <g transform="translate(134 0) scale(-1 1)">
+        <use href="#arm" y="44" style="--shell:#899dff;--shade:#413d95;--rim:#f8dca8"/>
+        <use href="#reviewer" y="14"/>
+      </g>
+      <path fill="#1a1032" d="M137 46h13v2h4v7h-4v3h-13Z"/><path fill="#fa9d66" d="M138 48h10v7h-10zM150 50h2v3h-2z"/>
+      <path fill="#fff1b8" d="M138 48h10v2h-10zM141 51h1v2h-1zM145 51h1v2h-1z"/>
+      <path fill="#e0bcff" opacity=".7" d="M142 45v-4h2v-3h-2v-3h2v3h2v3h-2v4z"/>
+      <ellipse cx="84" cy="44" rx="25" ry="24" fill="url(#glow)"/>
+      <g class="prize"><use href="#seed" x="84" y="44"/></g>
+      <g color="#fff4b0"><use href="#spark" x="74" y="35"/><use href="#spark" x="94" y="29"/></g>
+    </svg>
   </section>
   <section class="console" aria-label="Playback controls">
     <div class="toolbar">
@@ -203,6 +259,7 @@ summary {cursor:pointer; font-weight:bold; padding:14px 0; width:fit-content; co
   <section class="arena" aria-label="Side-by-side comparison">
     <article id="leftPane" class="pane left">
       <div class="pane-head">
+        <svg aria-hidden="true" width="32" height="30" viewBox="0 0 36 33" shape-rendering="crispEdges"><use href="#engineer"/></svg>
         <span id="leftPaneTitle" class="pane-title">Baseline · Shared-Context Agents</span>
         <span id="leftBadge" class="badge"></span>
       </div>
@@ -212,6 +269,7 @@ summary {cursor:pointer; font-weight:bold; padding:14px 0; width:fit-content; co
     </article>
     <article id="rightPane" class="pane right">
       <div class="pane-head">
+        <svg aria-hidden="true" width="32" height="30" viewBox="0 0 36 33" shape-rendering="crispEdges"><use href="#reviewer"/></svg>
         <span id="rightPaneTitle" class="pane-title">persona-org · Isolated Blind Critics + Gates</span>
         <span id="rightBadge" class="badge" role="status"></span>
       </div>
@@ -276,8 +334,8 @@ const samples = {
   "swebench-blind-gate": {
     label: "Code patch",
     title: "Does zero count as missing?",
-    description: "A patch rejects zero along with missing values. Follow the engineer’s change through two reviews of the same code.",
-    captions: ["Decide what the reviewer can see", "The engineer hands over a faulty patch", "A test catches the zero case", "The revised patch passes", "Test the lesson on other tasks"]
+    description: "A patch rejects zero along with missing values. Compare a blind review with one where the reviewer sees the engineer’s notes.",
+    captions: ["Compare what each reviewer sees", "The engineer hands over a faulty patch", "A test catches the zero case", "The revised patch passes", "Test the lesson on other tasks"]
   },
   "security-pr-audit": {
     label: "Security review",

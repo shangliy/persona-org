@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="32" viewBox="0 0 128 32" role="img" aria-label="Quick Start">
-  <path fill="#ffcf61" stroke="#d88a37" d="M4.5 1.5h119v3h3v22h-3v3H4.5v-3h-3v-22h3z"/>
-  <path fill="#211947" fill-rule="evenodd" transform="translate(9 8)" d="M3 1v14l12-7z"/>
-  <text x="73" y="21" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-weight="600" font-size="12.5" fill="#211947">Quick Start</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="104" height="38" viewBox="0 0 104 38" role="img" aria-label="Quick start">
+  <path fill="#ffcf61" stroke="#d88a37" d="M4.5 1.5h95v3h3v28h-3v3H4.5v-3h-3v-28h3z"/>
+  <path fill="#211947" fill-rule="evenodd" transform="translate(5 11)" d="M3 1v14l12-7z"/>
+  <text x="60" y="24" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-weight="600" font-size="12" fill="#211947">Quick start</text>
 </svg>

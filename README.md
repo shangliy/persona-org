@@ -1,11 +1,22 @@
-![persona-org · An Atlas engineer hands a patch to Mira for blind review. You decide which lesson travels to Orbit.](docs/figures/route.svg)
+![persona-org · Four AI teammates at a rooftop workshop research, build, review and save a lesson.](docs/figures/team-workshop.png)
 
-**Staff an AI team. Choose what it keeps.**<br>
-Give `porg` a goal. This Python CLI matches AI agents to roles, flags gaps and prepares handoffs for your coding agent.
+<h2 align="center">Build an AI team that learns from feedback</h2>
 
-**[Try the lesson →](https://shangliy.github.io/persona-org/intro/)**　 [Quick start](#quick-start)　 [Review replay](https://shangliy.github.io/persona-org/)
+<p align="center">
+  Give <code>porg</code> a goal. This Python CLI matches agents to roles, flags gaps and plans handoffs.<br>
+  You decide which lessons your team takes to the next project.
+</p>
 
-[Agent setup](INSTALL.md) · [Integrations](docs/INTEGRATIONS.md) · [Technical report](docs/TECHNICAL_REPORT.md) · [Slides](docs/intro.pdf) · [Community](https://github.com/shangliy/persona-org/issues) · [Cite](#cite)
+<p align="center">
+  <a href="#quick-start"><img src="docs/figures/nav/quick-start.svg" width="104" alt="Quick start"></a>
+  <a href="https://shangliy.github.io/persona-org/intro/"><img src="docs/figures/nav/intro.svg" width="78" alt="Try the interactive intro"></a>
+  <a href="https://shangliy.github.io/persona-org/"><img src="docs/figures/nav/replay.svg" width="84" alt="Watch the review replay"></a>
+</p>
+
+<p align="center">
+  <a href="INSTALL.md">Agent&nbsp;setup</a> · <a href="docs/INTEGRATIONS.md">Integrations</a> · <a href="docs/TECHNICAL_REPORT.md">Report</a><br>
+  <a href="docs/intro.pdf">Slides</a> · <a href="https://github.com/shangliy/persona-org/issues">Community</a> · <a href="#cite">Cite</a>
+</p>
 
 ## What travels with Mira?
 
