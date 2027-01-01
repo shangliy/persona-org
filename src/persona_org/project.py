@@ -632,6 +632,22 @@ def delivery_template(goal: str) -> tuple[str, str] | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def organization_research(goal: str) -> bool:
+    """Identify exploration of porg itself, not incidental benchmark or README topics."""
+    text = re.sub(r"https?://\S+", " ", goal.casefold())
+    product = r"(?<![a-z0-9])(?:porg|persona-org)(?![a-z0-9])"
+    if not re.search(product, text) or re.search(r"readme|项目主页|只修复|仅修复|\bfix only\b", text):
+        return False
+    return bool(re.search(
+        rf"{product}\s*(?:的|进行|实现|:)?\s*(?:持续|长期|不断|自动)?\s*(?:自己优化自己|自我?优化|自我改进|自我进化|self[ -]improv\w*)|"
+        rf"\bself[ -]improv\w*\s+(?:of\s+)?{product}|"
+        rf"(?:自我?优化|改进)\s*{product}\s*(?:本身|自身)|"
+        rf"(?:比较|调研|对比).{{0,16}}{product}\s*的?(?:组织方案|组队策略|组织形式)|"
+        rf"\b(?:compare|investigate|research)\b.{{0,40}}{product}(?:'s)? (?:team designs|staffing strategies)\b",
+        text,
+    ))
+
+
 def infer_template_for_goal(goal_text: str, domain_hint: str | None = None) -> tuple[str, str]:
     """Deterministically infer the best template and domain from a plain-language goal."""
     if domain_hint:
@@ -670,6 +686,8 @@ def infer_template_for_goal(goal_text: str, domain_hint: str | None = None) -> t
         return "gtm-brand", "gtm-brand"
     if re.search(r"(?<![a-z])auto(?:mated)?[ _-]?research(?![a-z])|自动化?研究|自动科研|等预算复验|预注册.{0,12}假设|留出集.{0,8}复验", gl):
         return "auto-research", "auto-research"
+    if organization_research(goal_text):
+        return "software-dev", "coding-software"
     if re.search(r"\b(?:rsi|self-improv\w*|benchmark|sota|terminal-bench|swe-bench|harness|library)\b", gl):
         return "rsi-library-dev", "rsi-benchmark"
     if re.search(r"\b(?:gtm|brand|linkedin|reputation|positioning|launch post|growth|outbound)\b", gl):

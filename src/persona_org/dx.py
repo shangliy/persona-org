@@ -16,7 +16,7 @@ from .providers import ProviderError, ProviderRegistry
 from .scheduler import TaskScheduler
 from .spec import discover_teams, validate_organization
 from .staffing import (
-    prepare_reviews, refresh_proposal, review_candidates, review_needs,
+    needs_organization_research, prepare_reviews, refresh_proposal, review_candidates, review_needs,
     review_skills, team_summary, visual_surface,
 )
 from .templates import scaffold_project
@@ -829,6 +829,8 @@ def start_project(
     existing = final_assignments.copy()
     planned = auto_staff or (sched.project.team_dir / "workflow-proposal.json").is_file()
     needs = review_needs(" ".join([saved_goal, *map(str, created["acceptance_criteria"])])) if planned else {}
+    if planned and needs_organization_research(sched):
+        needs["research_scientist"] = "Compare organization alternatives and replay historical failures"
     if auto_staff and not mismatch:
         sched = prepare_reviews(sched, needs)
         final_assignments = _auto_staff_project(sched)
@@ -878,7 +880,8 @@ def start_project(
         out["next_step"] = "The goal, team or budget changed. Confirm the revised proposal before launch."
         write_board_markdown(sched)
         return out
-    invalid = [gap for gap in out["team_plan"]["gaps"] if gap["person_id"] and not gap["advisory"]]
+    invalid = [gap for gap in out["team_plan"]["gaps"]
+               if not gap["advisory"] and (gap["person_id"] or needs_organization_research(sched))]
     if invalid:
         write_board_markdown(sched)
         out["next_step"] = "Resolve unavailable primary assignments before launching the team."

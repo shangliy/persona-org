@@ -9,7 +9,8 @@ from typing import Any
 import yaml
 
 from . import readme_studio
-from .scheduler import TaskScheduler
+from .project import organization_research
+from .scheduler import TaskScheduler, _group_route_steps
 from .spec import canonical_sha256
 from .templates import TEMPLATES_ROOT
 
@@ -135,6 +136,10 @@ def review_needs(goal: str) -> dict[str, str]:
     return needs
 
 
+def needs_organization_research(sched: TaskScheduler) -> bool:
+    return sched.team.name == "software-dev" and organization_research(sched.project.spec.goal["statement"])
+
+
 def _extend_team(sched: TaskScheduler, roles: list[str]) -> TaskScheduler:
     """Only modify a generated software team. Never overwrite custom contracts."""
     if not roles or sched.team.name != "software-dev":
@@ -166,6 +171,11 @@ def _extend_team(sched: TaskScheduler, roles: list[str]) -> TaskScheduler:
             ],
         }
 
+        if role == "research_scientist" and needs_organization_research(sched):
+            steps = team["task_routes"]["dev_cycle"]["steps"]
+            steps.insert(0, {"persona": role, "protocol": "HANDOFF"})
+            steps.append({"persona": "qa_scout", "protocol": "HANDOFF"})
+
     for role in sched.team.roster:
         if role in _REVIEWS:
             add_route(role)
@@ -179,6 +189,8 @@ def _extend_team(sched: TaskScheduler, roles: list[str]) -> TaskScheduler:
             if directory.exists() or directory.is_symlink():
                 continue
             description, _ = _REVIEWS[role]
+            if role == "research_scientist" and needs_organization_research(sched):
+                description = "Compare organization alternatives against historical failures and cite a counterexample."
             contract = yaml.safe_load(scout.split("---", 2)[1])
             contract.update(name=role, description=description)
             contract["context_contract"]["reads_public"] = ["spec", "diff"]
@@ -220,7 +232,10 @@ def prepare_reviews(sched: TaskScheduler, needs: dict[str, str]) -> TaskSchedule
     roles = [
         role
         for role in needs
-        if role not in sched.team.roster and any(p["persona"] == role for p in review_candidates(role, pool))
+        if role not in sched.team.roster and (
+            (role == "research_scientist" and needs_organization_research(sched))
+            or any(p["persona"] == role for p in review_candidates(role, pool))
+        )
     ]
     return _extend_team(sched, roles)
 
@@ -237,8 +252,33 @@ def team_summary(
         step.get("persona") for step in sched.team.task_routes[primary_route]["steps"]
     }
     required.update(spec.goal.get("required_confirmers", []))
+    missing = {}
+    if needs_organization_research(sched):
+        mandatory = {
+            "research_scientist": ("HANDOFF", None), "blind_reviewer": ("BLIND_REVIEW", None),
+            "architect": ("VERDICT", "research_scientist"), "engineer": ("EVIDENCE_REBUTTAL", "architect"),
+            "qa_scout": ("HANDOFF", "engineer"),
+        }
+        required.update(mandatory)
+        # Compare execution batches. Parallel siblings cannot consume each other's output.
+        batches = _group_route_steps(sched.team.task_routes[primary_route]["steps"])
+        positions = {}
+        for role, (protocol, predecessor) in mandatory.items():
+            earliest = positions.get(predecessor, -1) + 1
+            for index in range(earliest, len(batches)):
+                if any(step.get("persona") == role and step.get("protocol") == protocol
+                       and not step.get("optional_if_present") for step in batches[index]):
+                    positions[role] = index
+                    break
+            else:
+                missing[role] = f"Missing required {protocol} step in {primary_route}"
+                if predecessor in positions:
+                    missing[role] += f" after {predecessor}"
+        for role, slot in (("architect", "decisions"), ("qa_scout", "test_report")):
+            if role in positions and slot not in sched.personas[role].context_contract["reads_public"]:
+                missing[role] = f"Missing required input {slot} for {role}"
     pool = sched.people.list_all(include_inactive=False) if needs else []
-    for role in dict.fromkeys([*sched.team.roster, *needs, *spec.assignments]):
+    for role in dict.fromkeys([*sched.team.roster, *needs, *spec.assignments, *missing]):
         person_id = spec.assignments.get(role)
         person = sched.people.get(person_id) if person_id else None
         task = (
@@ -246,6 +286,10 @@ def team_summary(
             if role in sched.personas
             else _REVIEWS.get(role, (role, ""))[0]
         )
+        if role in missing:
+            gaps.append({"role": role, "responsibility": task, "person_id": person_id,
+                         "advisory": False, "reason": missing[role]})
+            continue
         if (
             role not in sched.team.roster
             or not person

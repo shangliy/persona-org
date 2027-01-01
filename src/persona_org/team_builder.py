@@ -18,7 +18,7 @@ import yaml
 
 from .org_dsl import compile_org_source
 from .people import PeopleRegistry, default_global_people_dir
-from .project import delivery_template, infer_template_for_goal
+from .project import delivery_template, infer_template_for_goal, organization_research
 from .skills_engine import default_org_skills_dir, discover_skills
 from .spec import canonical_sha256, check_answer_guard
 
@@ -236,7 +236,7 @@ def _infer_domain_roles(
     low = (goal or "").lower()
     if domain:
         resolved_domain = "auto-research" if domain == "autoresearch" else domain
-    elif tmpl in {"auto-research", "paper-iteration", "gtm-brand"} or delivery_template(low) or "readme" in low:
+    elif tmpl in {"auto-research", "paper-iteration", "gtm-brand"} or delivery_template(low) or "readme" in low or organization_research(goal):
         resolved_domain = inferred_domain
     elif any(k in low for k in ("rsi", "self-improv", "harness", "swe-bench", "benchmark", "loop", "evolution")):
         resolved_domain = "rsi-benchmark"
@@ -469,6 +469,12 @@ def _infer_domain_roles(
                 ),
             ]
         )
+
+    if resolved_domain in {"coding-software", "software-dev", "software", "coding"} and organization_research(goal):
+        roles.insert(0, RoleRequirement("research_scientist", "research_scientist", "Organization research",
+                                        "research_scientist", required_skills=("literature-review",)))
+        roles.append(RoleRequirement("qa_scout", "pa_dogfooder", "Independent reproduction",
+                                     "qa_scout", required_skills=("verified-engineering-loop",)))
 
     if parallel_builders:
         primary_builder = next((r for r in roles if r.write and not r.blind), None)
@@ -1005,11 +1011,14 @@ def _render_blueprint_org_py(
         "",
     ]
 
+    org_research = domain in {"coding-software", "software-dev", "software", "coding"} and organization_research(goal)
     var_by_role: dict[str, str] = {}
     for r in roles:
         var = f"p_{_slugify(r.role_id).replace('-', '_')}"
         var_by_role[r.role_id] = var
         kw: list[str] = []
+        if org_research and r.role_id == "research_scientist":
+            kw.append("role_type='scout'")
         if r.write:
             kw.append("write=True")
         if r.blind:
@@ -1034,8 +1043,8 @@ def _render_blueprint_org_py(
     builders = [r for r in roles if r.write and not r.blind and r.role_id != "storyteller"]
     reviewers = [r for r in roles if r.blind]
     storytellers = [r for r in roles if r.role_id == "storyteller"]
-    advisors = [r for r in roles if not r.write and not r.blind and r.role_id != "scout"]
-    scouts = [r for r in roles if r.role_id == "scout"]
+    scouts = [r for r in roles if r.role_id == "scout" or (org_research and r.role_id == "research_scientist")]
+    advisors = [r for r in roles if not r.write and not r.blind and r not in scouts and r.role_id != "qa_scout"]
 
     all_vars = [var_by_role[r.role_id] for r in roles]
     non_blind_vars = [var_by_role[r.role_id] for r in roles if not r.blind]
@@ -1070,6 +1079,9 @@ def _render_blueprint_org_py(
     elif len(builders) == 1:
         bv = var_by_role[builders[0].role_id]
         steps.append(f"        {bv}.evidence_rebuttal(reads=[spec_slot, {artifact_slots[0]}, notes_slot, 'decisions'], must_modify=[{artifact_slots[0]}]),")
+    if "qa_scout" in var_by_role:
+        qa_reads = ", ".join(["spec_slot", *artifact_slots])
+        steps.append(f"        {var_by_role['qa_scout']}.handoff(reads=[{qa_reads}]),")
     for rev in reviewers:
         rv = var_by_role[rev.role_id]
         r_reads = ["spec_slot"] + artifact_slots
