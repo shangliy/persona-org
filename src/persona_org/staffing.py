@@ -15,20 +15,32 @@ from .templates import TEMPLATES_ROOT
 # Only deterministic, supported capabilities. Each match has a review contract.
 _REVIEWS = {
     **readme_studio.REVIEWS,
+    "art_director": (
+        "Design original illustration and check silhouette and contrast at actual size.",
+        "game-art-bible-and-playtest",
+    ),
+    "creative_director": (
+        "Direct depth, lighting and camera movement with a legible still frame.",
+        "linear-3d-motion-and-reactive-sound",
+    ),
+    "video_producer": (
+        "Edit a traceable product demonstration with captions and a truthful poster.",
+        "adal-launch-video-craft",
+    ),
     "fe_art_director": (
-        "Direct typography, color and visual hierarchy.",
+        "Compare distinct compositions with real copy and one shared visual identity.",
         "frontend-taste-and-shaders",
     ),
     "fe_ui_engineer": (
-        "Review responsive implementation and accessibility.",
+        "Test optical alignment, accessible controls and real states on phone and desktop.",
         "frontend-taste-and-shaders",
     ),
     "fe_taste_critic": (
-        "Independently audit rendered desktop and mobile screenshots.",
+        "Blindly compare rendered alternatives, identify a concrete loss and reject all if needed.",
         "frontend-taste-and-shaders",
     ),
     "fe_motion_engineer": (
-        "Review interaction timing and reduced motion.",
+        "Show the initiating action and visible result, including touch and reduced motion.",
         "frontend-motion-and-microinteractions",
     ),
     "brand_strategist": (
@@ -50,11 +62,42 @@ def review_skills(role: str) -> tuple[str, ...]:
     return (_REVIEWS[role][1],) if role in _REVIEWS and _REVIEWS[role][1] else ()
 
 
+def _linked_design_review(text: str) -> bool:
+    return "://" in text and bool(re.search(
+        r"审美|美感|好看|漂亮|太丑|好丑|颜值|视觉|aesthetics?|visual review|design critique|look good",
+        text,
+    ))
+
+
+def visual_surface(text: str) -> bool:
+    if _linked_design_review(text.casefold()):
+        return True
+    return bool(re.search(
+        r"(?<![a-z0-9])(?:ui|ux|frontend|front-end|web design|home ?page|landing page|website|dashboard|interactive demo|interactive replay|replay studio)(?![a-z0-9])"
+        r"|前端|界面设计|落地页|视觉设计|网页|官网|首页|仪表盘|介绍页|交互式?演示",
+        text.casefold(),
+    ))
+
+
+def review_candidates(role: str, people: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    # The audio specialist also instantiates art_director. Only filter illustration reviews.
+    if role == "art_director":
+        return [p for p in people if "pub-figures" in p["skills"] or "illustration" in p["skills"]]
+    return people
+
+
 def review_needs(goal: str) -> dict[str, str]:
     text = goal.casefold()
+    if re.search(r"只改错别字|仅修错别字|仅修复链接|只修复链接|\b(?:typos?|broken links?) only\b", text):
+        return {}
     needs = {}
     readme = re.search(r"(?<![a-z0-9])readme(?![a-z0-9])|项目主页", text)
-    if readme or re.search(r"landing page|developer positioning|落地页|产品定位", text):
+    surface = visual_surface(text)
+    if _linked_design_review(text):
+        needs["brand_strategist"] = "Check product identity, navigation and continuity across entry points"
+        needs["reader_critic"] = "Identify the next action from each page without a tour"
+        needs["dx_product_critic"] = "Try the primary path and locate the result at phone width"
+    elif readme or re.search(r"landing page|developer positioning|home ?page|website|落地页|产品定位|官网|首页|介绍页", text):
         needs["brand_strategist"] = "Developer-facing introduction"
         needs["reader_critic"] = "First-screen readability"
     elif re.search(r"visual hierarchy|diagram design|视觉层级|图示设计", text):
@@ -64,14 +107,21 @@ def review_needs(goal: str) -> dict[str, str]:
         text,
     ):
         needs["dx_product_critic"] = "Developer onboarding or team setup"
-    if readme or re.search(
-        r"\b(?:ui|frontend|front-end)\b|landing page|前端|界面设计|落地页|视觉设计",
-        text,
-    ):
+    if readme or surface:
         needs["fe_art_director"] = "Art direction"
         needs["fe_ui_engineer"] = "Responsive design"
         needs["fe_taste_critic"] = "Independent visual review"
-    if re.search(r"motion design|micro.?interaction|animation|动效|微交互", text):
+        if re.search(r"pixel art|mascot|illustration|吉祥物|像素画|像素风|插画", text):
+            needs["art_director"] = "Illustration and art assets"
+        if re.search(r"(?<![a-z0-9])3d(?![a-z0-9])|webgl|camera move|三维|运镜", text):
+            needs["creative_director"] = "Spatial composition and camera"
+        if re.search(r"demo video|video demo|launch video|screencast|演示视频|视频演示|录屏|宣传片", text):
+            needs["video_producer"] = "Product footage and edit"
+        if re.search(r"interactive demo|interactive replay|replay studio|交互演示|交互式演示|回放|播放控件", text):
+            needs["storyteller"] = "Connect the action to a real outcome"
+            needs["dx_product_critic"] = "Try the demo and find the changed result without guidance"
+            needs["fe_motion_engineer"] = "Interaction and feedback visibility"
+    if re.search(r"motion design|micro.?interaction|animation|动效|微交互|动画", text):
         needs["fe_motion_engineer"] = "Motion design"
     if readme_studio.is_redesign(goal):
         needs.update({role: task for role, (task, _) in readme_studio.REVIEWS.items()})
@@ -169,7 +219,7 @@ def prepare_reviews(sched: TaskScheduler, needs: dict[str, str]) -> TaskSchedule
     roles = [
         role
         for role in needs
-        if role not in sched.team.roster and any(p["persona"] == role for p in pool)
+        if role not in sched.team.roster and any(p["persona"] == role for p in review_candidates(role, pool))
     ]
     return _extend_team(sched, roles)
 
@@ -186,11 +236,7 @@ def team_summary(
         step.get("persona") for step in sched.team.task_routes[primary_route]["steps"]
     }
     required.update(spec.goal.get("required_confirmers", []))
-    active_roles = (
-        {p["persona"] for p in sched.people.list_all(include_inactive=False)}
-        if needs
-        else set()
-    )
+    pool = sched.people.list_all(include_inactive=False) if needs else []
     for role in dict.fromkeys([*sched.team.roster, *needs, *spec.assignments]):
         person_id = spec.assignments.get(role)
         person = sched.people.get(person_id) if person_id else None
@@ -218,7 +264,8 @@ def team_summary(
                     "person_id": person_id,
                     "reason": (
                         "No compatible route"
-                        if role not in sched.team.roster and role in active_roles
+                        if role not in sched.team.roster
+                        and any(p["persona"] == role for p in review_candidates(role, pool))
                         else "No active assignment"
                     ),
                 }

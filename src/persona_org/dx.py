@@ -15,7 +15,10 @@ from .project import ProjectRuntime, infer_template_for_goal
 from .providers import ProviderError, ProviderRegistry
 from .scheduler import TaskScheduler
 from .spec import discover_teams, validate_organization
-from .staffing import prepare_reviews, refresh_proposal, review_needs, review_skills, team_summary
+from .staffing import (
+    prepare_reviews, refresh_proposal, review_candidates, review_needs,
+    review_skills, team_summary, visual_surface,
+)
 from .templates import scaffold_project
 
 
@@ -515,7 +518,7 @@ def _auto_staff_project(sched: TaskScheduler) -> dict[str, str]:
             task_text=task_text,
             domain=sp.domain,
             preferred_skills=pref_skills,
-            people_cache=all_people,
+            people_cache=review_candidates(role, all_people) if role + "_review" in sched.team.task_routes else all_people,
         )
         if best_cand is None:
             continue
@@ -731,7 +734,10 @@ def start_project(
     inferred_tmpl, inferred_dom = infer_template_for_goal(idea, domain_hint=domain)
     if sync_pool_from is not None and not auto_staff:
         raise ValueError("--sync-pool requires --auto-staff")
-    if auto_staff and template is None and domain is None and readme_studio.is_redesign(idea):
+    if auto_staff and template is None and domain is None and (
+        readme_studio.is_redesign(idea)
+        or (inferred_tmpl in {"gtm-brand", "content-creator"} and visual_surface(idea))
+    ):
         inferred_tmpl, inferred_dom = "software-dev", "coding-software"
     pid_guess = slugify(idea)
     cand_dir = (dest or (Path.cwd() / pid_guess)).resolve()

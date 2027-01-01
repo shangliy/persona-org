@@ -18,6 +18,14 @@ description: Use `porg` (`persona-org`) to stop AI reviewers from rubber-stampin
 3. Show the goal, acceptance checks and budget caps together with one visible team table in chat. Include each person's ID, role, relevant skills, task and selection reason. Identify separate review routes and remaining gaps. For design work, check for the Frontend Craft Studio roles and dispatch a blind visual review with actual rendered desktop and mobile screenshots before claiming visual approval. Do not hide the roster inside a confirmation option. Ask once for the complete scope and actual spend unless already approved. Never assume --yes or bulk approval.
 4. Follow `porg --workspace <dir> status --next --json` and the repository verification instructions. Run real checks and independent review. Report unverified work, missing reviewers, budget stops and pending decisions honestly. Use `porg board --web` for the live board.
 
+## Creative Design Studio
+
+Use the existing team plan for UI and web work. Keep a narrow fix narrow. For a redesign, assign composition, responsive UI and blind review to separate people. Add an interaction engineer for motion. Add illustration, camera direction or video editing only for the requested medium. Confirm the actual names and routes in the plan.
+
+- Compare two distinct layouts using identical real content and an external benchmark. Remove a competing element in one pass. Name the user benefit and what became harder. For related pages, check a shared identity, a stable way back and one continuous task.
+- Try the main action on a phone and desktop. Verify the actual result, interruption or error, recovery, keyboard operation and reduced motion where relevant. For inline text feedback use `frontend_craft_gate.py --html demo.html --feedback '#next' '#result'` on a trusted fixture. Supply actual selectors. Never automate consequential actions.
+- Give the independent reviewer anonymous renders. Report the weakest region and its effect, evidence from the interaction and remaining gaps. A generated route or passing script alone grants no visual approval. Carry a repeatable failure into the existing tests or skill. Reuse README Studio evidence when applicable.
+
 ## README Studio
 
 For `@porg 优化这个repo的readme`, `$porg improve this repo's README` and equivalent broad requests, own the full product, research, design and evaluation process. Respect narrower edits such as translation, typo fixes or link repair. A quoted example or a request to improve the workflow itself is not an instruction to redesign a repository now.
