@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "src/persona_org/replay.py"
+      - "docs/intro.html"
+      - "docs/figures/*"
       - ".github/workflows/pages-replay.yml"
   workflow_dispatch:
 
@@ -34,6 +36,11 @@ jobs:
           pip install PyYAML
           mkdir -p _site
           porg up --replay --export _site/index.html --json
+      - name: Include the illustrated introduction
+        run: |
+          mkdir -p _site/intro/figures
+          cp docs/intro.html _site/intro/index.html
+          cp docs/figures/{team-workshop.png,handoff.svg,team-progress.svg,benchmark.svg} _site/intro/figures/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

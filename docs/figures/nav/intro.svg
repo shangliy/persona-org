@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="32" viewBox="0 0 128 32" role="img" aria-label="Intro · HTML">
+  <path fill="#211947" stroke="#6d609f" d="M4.5 1.5h119v3h3v22h-3v3H4.5v-3h-3v-22h3z"/>
+  <path fill="#f6eedc" fill-rule="evenodd" transform="translate(9 8)" d="M1 2h14v12H1zm2 2v8h10V4zm3 1 5 3-5 3z"/>
+  <text x="73" y="21" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-weight="600" font-size="12.5" fill="#f6eedc">Intro · HTML</text>
+</svg>
