@@ -815,6 +815,8 @@ def start_project(
         out["next_step"] = "Goal mismatch. Review the saved goal or use a fresh project directory."
         return out
     changed = refresh_proposal(sched, out["team_plan"])
+    if studio and (changed or (not auto_approve_criteria and goal["status"] == "proposed")):
+        out["first_response"] = readme_studio.first_response(saved_goal, out["team_plan"])
     if studio and not marker.exists():
         marker.touch(exist_ok=False)
     if changed:
@@ -1001,21 +1003,24 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
                 for draft in report["drafts"]:
                     names = ", ".join(draft["studios"] + draft["people"])
                     lines.append(f"    Draft only ({draft['branch']}): {names}")
-            if studio := plan.get("readme_studio"):
-                lines.append("  README Studio (host-led): " + " → ".join(stage["name"] for stage in studio["stages"]))
-                lines.append(f"  Three independent concepts, blind comparison, minimum {studio['minimum_score']}/100.")
-            lines.append("  Proposed team:")
-            for m in plan["members"]:
-                lines.append(f"    {m['role']} = {m['person_id']} ({m['name']}) — {m['reason']}")
-                lines.append(f"      {m['responsibility']}")
-                lines.append(f"      Skills: {', '.join(m['skills']) or 'none equipped'}")
-                if m["review_route"]:
-                    lines.append(f"      Separate review route: {m['review_route']}")
-            for gap in plan["gaps"]:
-                lines.append(f"    Gap: {gap['role']} ({gap['reason']}) — {gap['responsibility']}")
-            budget = plan["budget"]
-            total, single = budget["max_total_usd"], budget["max_per_run_usd"]
-            lines.append(f"  Budget caps (USD): total {total}, per run {single}")
+            if proposal := payload.get("first_response"):
+                lines.append(proposal)
+            else:
+                if studio := plan.get("readme_studio"):
+                    lines.append("  README Studio (host-led): " + " → ".join(stage["name"] for stage in studio["stages"]))
+                    lines.append(f"  Three independent concepts, blind comparison, minimum {studio['minimum_score']}/100.")
+                lines.append("  Proposed team:")
+                for m in plan["members"]:
+                    lines.append(f"    {m['role']} = {m['person_id']} ({m['name']}) — {m['reason']}")
+                    lines.append(f"      {m['responsibility']}")
+                    lines.append(f"      Skills: {', '.join(m['skills']) or 'none equipped'}")
+                    if m["review_route"]:
+                        lines.append(f"      Separate review route: {m['review_route']}")
+                for gap in plan["gaps"]:
+                    lines.append(f"    Gap: {gap['role']} ({gap['reason']}) — {gap['responsibility']}")
+                budget = plan["budget"]
+                total, single = budget["max_total_usd"], budget["max_per_run_usd"]
+                lines.append(f"  Budget caps (USD): total {total}, per run {single}")
         elif payload.get("assignments"):
             pairs = ", ".join(f"{r}={p}" for r, p in sorted(payload["assignments"].items()))
             lines.append(f"  Staffed People: {pairs}")

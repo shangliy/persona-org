@@ -103,6 +103,78 @@ STAGES = (
 )
 
 
+# Responsibilities in the proposal, separate from evidence used to resume a run.
+STAGE_ROLES = {
+    "DISCOVERY": ["principal_architect", "founder_twin", "architect"],
+    "RESEARCH": ["research_scientist", "gtm_operator"],
+    "POSITIONING": ["brand_strategist", "storyteller", "geo_semantic_eng"],
+    "CONCEPTS": ["fe_art_director", "fe_ui_engineer", "fe_motion_engineer"],
+    "BLIND_COMPARISON": ["fe_taste_critic", "reader_critic"],
+    "IMPLEMENT": ["engineer", "qa_scout"],
+    "REVIEW": [
+        "fe_taste_critic",
+        "dx_product_critic",
+        "skeptical_buyer",
+        "blind_reviewer",
+    ],
+}
+
+
+def first_response(goal: str, team: dict[str, Any]) -> str:
+    """Render the same proposal for the chat host and the human-facing CLI."""
+    studio = team["readme_studio"]
+    people = {m["role"]: m["person_id"] for m in team["members"]}
+    lines = [
+        f"## README Studio — {goal}",
+        "Proposed team and plan. Confirm scope, staffing and spend before dispatch. Publication requires separate approval.",
+        "",
+        "| Role | Person | Skills | Responsibility | Selection reason | Review route |",
+        "|---|---|---|---|---|---|",
+    ]
+    for m in team["members"]:
+        cells = (
+            m["role"],
+            m["person_id"],
+            ", ".join(m["skills"]) or "none equipped",
+            m["responsibility"],
+            m["reason"],
+            m["review_route"] or "—",
+        )
+        lines.append(
+            "| "
+            + " | ".join(c.replace("|", r"\|").replace("\n", " ") for c in cells)
+            + " |"
+        )
+    if team["gaps"]:
+        lines.append("")
+    for gap in team["gaps"]:
+        lines.append(
+            f"- Gap: {gap['role']} ({gap['reason']}) — {gap['responsibility']}"
+        )
+
+    for index, stage in enumerate(studio["stages"], 1):
+        owners = ", ".join(people.get(r, f"unfilled ({r})") for r in stage["roles"])
+        lines.extend(
+            [
+                f"\n### {index}. {stage['name']} — {owners}",
+                stage["task"],
+                " ".join(f"`{path}`" for path in stage["files"]),
+            ]
+        )
+
+    weights = ", ".join(f"{key} {value}" for key, value in studio["weights"].items())
+    budget = team["budget"]
+    lines.extend(
+        [
+            f"\n**Minimum {studio['minimum_score']}/100** ({weights}).",
+            "Require recall of purpose and differentiation, label human or simulated evidence, "
+            "and resolve all blockers. Revise and repeat review if any check fails.",
+            f"Budget caps (USD): total {budget['max_total_usd']}, per run {budget['max_per_run_usd']}.",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def is_redesign(goal: str) -> bool:
     text = goal.casefold()
     if not re.search(r"(?<![a-z0-9])readme(?![a-z0-9])|项目主页", text):
@@ -120,15 +192,19 @@ def is_redesign(goal: str) -> bool:
     )
 
 
-def plan() -> dict[str, Any]:
+def plan(*, with_roles: bool = True) -> dict[str, Any]:
+    stages = [
+        {"name": key, "task": task, "files": files} for key, task, files in STAGES
+    ]
+    if with_roles:
+        for stage in stages:
+            stage["roles"] = STAGE_ROLES[stage["name"]].copy()
     return {
         "workflow": "readme_studio",
         "execution": "host",
         "weights": WEIGHTS,
         "minimum_score": MIN_SCORE,
-        "stages": [
-            {"name": key, "task": task, "files": files} for key, task, files in STAGES
-        ],
+        "stages": stages,
     }
 
 
@@ -199,7 +275,7 @@ def next_stage(project) -> dict[str, Any]:
             stamp,
             project.spec.goal["statement"],
             project.spec.goal["acceptance_criteria"],
-            plan(),
+            plan(with_roles=False),  # Presentation changes do not invalidate saved evidence.
         ]
     )
     root = project.project_dir / "readme-studio" / version[:16]
