@@ -118,6 +118,9 @@ def inventory(sched, plan, report):
             duty["impact"] = "referenced" if duty["referenced_by"] else "unverified"
     report["next"] = pending or progress
     report["host_action"] = report["next"]["action"]
+    if not pending:
+        from .project_runtime import outcome_action
+        report["next"] = outcome_action(sched, report, report["next"])
     report["next"]["recorded"] = sum(d["status"] == "host_recorded" for d in duties)
     report["next"]["total"] = len(duties)
 

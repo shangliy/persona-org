@@ -297,7 +297,7 @@ class TaskScheduler:
         if state["status"] == "AWAITING_HUMAN_DECISION":
             raise RuntimeError(
                 f"Workdir is paused at AWAITING_HUMAN_DECISION ({state['pending_decision_id']}). "
-                "Resolve via `persona-org decide` before continuing."
+                "Resolve via `porg decide` before continuing."
             )
         if set(state.get("decision_evidence", {})).intersection(state.get("pending_run_ids", [])):
             raise RuntimeError("REQUEST_DECISION_EVIDENCE: correct the pending review before new dispatch")

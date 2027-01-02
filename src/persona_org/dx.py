@@ -594,6 +594,10 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
     from .organization import read, validate
     delegation = read(sched)
     if delegation:
+        from .project_runtime import handover_action
+        handover = handover_action(sched, delegation)
+        if handover:
+            return handover
         try:
             validate(sched, delegation)
         except ValueError as exc:
@@ -775,7 +779,8 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
             if duty["status"] == "executed":
                 continue
             if duty["status"] == "planned":
-                return dispatch_limit() or _build_single_step_action(steps[duty["stage"]])
+                step = {"persona": duty["role"], "protocol": duty["protocol"]}
+                return dispatch_limit() or {**_build_single_step_action(step), "duty": duty["id"]}
             return {"action": "REPAIR_REQUIRED" if duty["status"] in ("rejected", "stale", "missing_evidence")
                     else "RECONCILE_REQUIRED", "reason": duty["status"], "duty": duty["id"],
                     "missing": duty.get("missing", [])}

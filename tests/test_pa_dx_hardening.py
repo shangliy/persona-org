@@ -16,7 +16,7 @@ def test_cli_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
         cli_main(["--version"])
     assert exc.value.code == 0
     out = capsys.readouterr().out
-    assert f"persona-org {__version__}" in out
+    assert f"porg {__version__}" in out
 
 
 def test_non_git_workspace_gate_returns_actionable_hint(tmp_path: Path) -> None:

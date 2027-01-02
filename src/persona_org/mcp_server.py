@@ -1,4 +1,4 @@
-"""Zero-dependency JSON-RPC 2.0 MCP stdio server (`persona-org mcp`) for Claude Code, Cursor, Codex, and Antigravity."""
+"""Zero-dependency JSON-RPC 2.0 MCP stdio server (`porg mcp`) for Claude Code, Cursor, Codex, and Antigravity."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from typing import Any, TextIO
 
+from . import __version__
 from .dx import compute_next_action
 from .providers import ProviderRegistry
 from .scheduler import TaskScheduler
@@ -14,7 +15,7 @@ from .spec import validate_organization
 
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "persona-org", "version": "0.3.0"}
+SERVER_INFO = {"name": "persona-org", "version": __version__}
 
 
 MCP_TOOLS: list[dict[str, Any]] = [

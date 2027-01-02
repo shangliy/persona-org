@@ -2,7 +2,7 @@
 import json
 
 from .durable import _plan, _receipts
-from .scheduler import DEFAULT_NEGATIVE_VERDICTS
+from .scheduler import DEFAULT_NEGATIVE_VERDICTS, DEFAULT_POSITIVE_VERDICTS
 from .spec import canonical_sha256, safe_resolve_under
 from .sync_graph import Transition
 from .workflow_contract import check_bundle
@@ -201,6 +201,13 @@ def reconcile(sched):
                      plan["stages"][d["stage"]].get("parallel_group") == group)
                      for d in duties[:duties.index(duty)]):
                 duty["status"] = "out_of_order"
+            elif plan["stages"][duty["stage"]].get("final_review") and row["verdict"] not in DEFAULT_POSITIVE_VERDICTS:
+                duty["status"] = "rejected"
+            elif (position < last_write and duty["protocol"] == "BLIND_REVIEW"
+                  and any(stage.get("final_review") for stage in plan["stages"])
+                  and row["verdict"] not in {"KILL", "REJECT_DESIGN", "KILL_ANGLE"}):
+                duty["status"] = "executed"
+                duty["review_scope"] = "intake"
             elif row["verdict"] in negative or row["verdict"] in {"REVISE", "INSUFFICIENT_LOGS"}:
                 duty["status"] = "rejected"
             else:
@@ -255,7 +262,7 @@ def _assess(sched, report, plan, rows, writers, state):
             duty["protocol"] != "BLIND_REVIEW" or duty["family"] not in family)
         if (not disjoint or row.get("heterogeneity_waived") or row.get("advisory")
                 or sched.personas[duty["role"]].tools["mode"] != "read_only"
-                or duty["verdict"] not in ("APPROVE", "PASS")
+                or duty["verdict"] not in DEFAULT_POSITIVE_VERDICTS | {"PASS"}
                 or not payload.get("counterexample") or payload.get("criteria_sha256") != criteria
                 or any(inputs.get(k) != latest["artifacts"].get(k) for k in duty.get("required_inputs", []))
                 or "decisions" in inputs or not any(inputs.get(k) == v for k, v in latest["artifacts"].items())):

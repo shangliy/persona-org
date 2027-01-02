@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from pathlib import Path
 from typing import Any, Callable
 
@@ -37,12 +38,11 @@ class SubagentBridgeProvider:
             "anonymized": bundle["anonymized"],
             "prompt_path": str(prompt_path),
             "expected_response_path": str(response_target),
-            "ingest_command": (
-                f"persona-org ingest --workspace {bundle['workspace_root']} "
-                f"--work-dir {bundle['work_dir']} --team {bundle['team']} "
-                f"--run-id {bundle['run_id']} --response {response_target} "
-                f"--model-family {default_fam}"
-            ),
+            "ingest_command": shlex.join([
+                "porg", "--workspace", str(bundle["workspace_root"]), "--team", bundle["team"],
+                "ingest", "--work-dir", str(bundle["work_dir"]), "--run-id", bundle["run_id"],
+                "--response", str(response_target), "--model-family", default_fam,
+            ]),
         }
         dispatch_path.write_text(
             json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"

@@ -230,8 +230,9 @@ def test_organization_changes_have_executable_research_and_qa(goal, pool, tmp_pa
     report = reconcile(TaskScheduler(root, workspace_root=root))
     assert not [gap for gap in plan["gaps"] if not gap["advisory"]]
     assert [d["role"] for d in report["duties"]] == [
-        "research_scientist", "blind_reviewer", "architect", "engineer", "qa_scout",
+        "research_scientist", "blind_reviewer", "architect", "engineer", "qa_scout", "blind_reviewer",
     ]
+    assert plan["workflow"]["stages"][-1]["final_review"]
     assert all(d["status"] == "planned" for d in report["duties"])
     assert report["acceptance"] == "unverified"
     roles = [role.role_id for role in _infer_domain_roles(goal)[1]]

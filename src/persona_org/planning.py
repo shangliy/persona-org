@@ -144,6 +144,14 @@ def propose(sched: TaskScheduler, team: dict, route: str, rounds: int) -> dict:
                    "task": sched.personas[step["persona"]].description if "persona" in step else step["gate"],
                    "parallel_group": step.get("parallel_group")} for step in steps]
         reviews = [step["persona"] for step in steps if step["protocol"] == "BLIND_REVIEW"]
+        # Intake reviews address the old draft. Bind the delivered version separately.
+        writers = [i for i, step in enumerate(steps) if step.get("persona") and
+                   sched.personas[step["persona"]].tools["mode"] == "workspace_write"]
+        if route in {"dev_cycle", "paper_iteration", "gtm_cycle"} and writers and reviews and not any(
+            step["protocol"] == "BLIND_REVIEW" for step in steps[writers[-1] + 1:]
+        ):
+            stages.append(dict(name="BLIND_REVIEW", roles=[reviews[0]], final_review=True,
+                               task="Independently review the final version against the acceptance criteria."))
         from .staffing import needs_trace
         if route == "dev_cycle" and needs_trace(sched):
             reviews.extend(["dx_product_critic", "scout"])

@@ -1,5 +1,7 @@
 """persona-org: Declarative multi-agent persona organization with isolated blackboards, HITL gates, and multi-provider adapters."""
 
+__version__ = "0.4.0rc1"
+
 from .ablation import (
     audit_prose_bloat,
     blind_ablation_candidates,
@@ -208,7 +210,7 @@ from .team_chat import (
 )
 from .templates import describe_templates, list_templates, scaffold_project, scaffold_workspace
 
-__version__ = "0.3.0"
+
 
 __all__ = [
     "AnthropicProvider",

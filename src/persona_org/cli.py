@@ -192,11 +192,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="porg",
         description=(
-            f"persona-org v{__version__} — Build reusable AI teams. Match people to roles, "
+            f"porg v{__version__} — Build reusable AI teams. Match people to roles, "
             "share skills and run workflows with independent review."
         ),
     )
-    ap.add_argument("-V", "--version", action="version", version=f"persona-org {__version__}")
+    ap.add_argument("-V", "--version", action="version", version=f"porg {__version__}")
     ap.add_argument("--workspace", type=Path, default=None, help="Workspace root containing org.py / PROJECT.yaml / teams/ (auto-detected upward)")
     ap.add_argument("--team", default=None, help="Team name under teams/<team>/TEAM.yaml (auto-detected if omitted)")
     ap.add_argument("--providers-config", type=Path, default=None, help="Optional providers.yaml path")
@@ -276,7 +276,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--verify-findings", dest="verify_findings", type=Path, default=None, help="Re-execute repro_cmd on critic JSON findings and keep only proven failures")
     p_run.add_argument("--verify-cwd", default=".", help="Relative workspace subdir for `--verify-findings`")
     p_run.add_argument("--verify-timeout", type=int, default=30, help="Per-finding repro timeout in seconds (1..300)")
-    p_run.add_argument("--resume", action="store_true", help="Resume a Sequence or return the next README Studio handoffs")
+    p_run.add_argument("--resume", action="store_true", help="Resume a project plan, README Studio or an explicit Sequence")
     p_run.add_argument("--loop", dest="run_loop_mode", action="store_true", help="Run cyclic multi-round loop")
     p_run.add_argument("--rounds", type=int, default=3, help="Max rounds for --loop")
     p_run.add_argument("--task", default=None, help="Task route (auto-detected if omitted)")
@@ -941,6 +941,12 @@ def build_parser() -> argparse.ArgumentParser:
     lineage.add_argument("--apply", metavar="VERSION")
     lineage.add_argument("--keep", action="append", default=[])
     lineage.add_argument("--take", action="append", default=[])
+    finish = proj_sub.add_parser("finish", help="Bind an operator outcome to a delivery and return feedback to the Organizer")
+    finish.add_argument("--project", type=Path)
+    finish.add_argument("--delivery", required=True)
+    finish.add_argument("--result", choices=("pass", "partial", "fail"), required=True)
+    finish.add_argument("--summary", required=True)
+    finish.add_argument("--operator", action="store_true")
     receipt = proj_sub.add_parser("receipt", help="Record host contributions to the current README stage")
     receipt.add_argument("--project", type=Path)
     receipt.add_argument("--request", type=Path, required=True)
@@ -2025,6 +2031,10 @@ def main(argv: list[str] | None = None) -> int:
                 if args.apply:
                     return _emit(inherit_team(child, parent, args.apply, keep=args.keep, take=args.take))
                 return _emit(compare_team(child, parent))
+            if args.proj_action == "finish":
+                from .project_runtime import finish
+                return _emit(finish(TaskScheduler(p_path.parent, workspace_root=p_path.parent), args.delivery,
+                                    args.result, args.summary, operator=args.operator))
             if args.proj_action == "receipt":
                 from .host_receipts import record
                 request = json.loads(args.request.read_text(encoding="utf-8"))
@@ -2330,8 +2340,13 @@ def main(argv: list[str] | None = None) -> int:
                 if (sched.project and (sched.project.team_dir / "readme-studio.enabled").is_file()
                         and args.task in (None, "readme_studio")):
                     return _emit(compute_next_action(sched))
+                route = args.task or pick_primary_route(sched)
+                if ("sequence" not in sched.team.task_routes.get(route, {}) and sched.project
+                        and (sched.project.team_dir / "workflow-proposal.json").is_file()):
+                    from .project_runtime import resume_project
+                    return _emit(resume_project(sched, route))
                 from .durable import run_sequence
-                return _emit(run_sequence(sched, args.task or pick_primary_route(sched)))
+                return _emit(run_sequence(sched, route))
             if getattr(args, "gate", None):
                 rep = sched.run_gate(args.gate, prior_diff_sha256=args.prior_sha)
                 return _emit(rep, code=0 if rep["ok"] else 1)
