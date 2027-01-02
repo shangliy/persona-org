@@ -1,0 +1,58 @@
+from pathlib import Path
+import json
+
+import pytest
+
+from persona_org import PeopleRegistry
+from test_delivery_coverage import deliver
+from test_organization import call, handover, plan, project, scheduler
+
+
+def create(project):
+    plan(project)
+    sched = scheduler(project)
+    sched.project.set_goal_status("active")
+    handover(sched)
+    return sched
+
+
+def propose(sched):
+    packet = deliver(sched, "principal_architect")
+    state = call(sched, "propose", "p_engineer", component="Team", target="software-dev",
+                 rule="Compare held-out tasks against the starting version.",
+                 expected="Fewer missing controls", counterexample="typo-only work",
+                 source_run=packet["run_id"], review_after=3)
+    return next(iter(state["lessons"]))
+
+
+def test_real_context_has_only_authorized_local_lessons(project):
+    from persona_org.lessons import relevant
+    sched = create(project)
+    key = propose(sched)
+    assert not relevant(sched, call(sched, "status"), "architect")
+    with pytest.raises(ValueError):
+        call(sched, "trial", "p_engineer", proposal=key, reason="author")
+    trial = call(sched, "trial", proposal=key, reason="project experiment")
+    assert relevant(sched, trial, "architect")
+    assert not relevant(sched, trial, "blind_reviewer")
+    deliver(sched, "research_scientist")
+    packet = deliver(sched, "architect")
+    assert "Compare held-out tasks" in Path(packet["prompt_path"]).read_text()
+    other = create(project.parent / "other")
+    assert not relevant(other, call(other, "status"), "architect")
+    state = call(sched, "withdraw", proposal=key, reason="conflicting observation")
+    assert not relevant(sched, state, "architect")
+    assert state["lessons"][key]["source_run"]
+    with pytest.raises(ValueError):
+        call(sched, "promote", "user", proposal=key, reason="no independent data")
+
+
+def test_pinned_identity_and_isolation(project):
+    sched = create(project)
+    local = sched.people.require("p_engineer")
+    assert local.spec.scope == "local"
+    PeopleRegistry().require("p_engineer").equip_skill("different")
+    assert "different" not in sched.resolve_person_for_role("engineer").spec.skills
+    assert sched.people.require("p_engineer").spec.root_dir.is_relative_to(project)
+    other = create(project.parent / "another")
+    assert "different" in other.resolve_person_for_role("engineer").spec.skills

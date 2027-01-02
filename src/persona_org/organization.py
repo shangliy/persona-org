@@ -180,7 +180,7 @@ def govern(sched, req, *, operator=False):
             pin_people(sched)
             require(not any(j.get("reserved") for j in state.get("jobs", {}).values()),
                     "Outstanding reservations require reconciliation")
-            state = dict(jobs=state.get("jobs", {}), status="offered", revision=req["revision"], route=plan["route"],
+            state = dict(jobs=state.get("jobs", {}), lessons=state.get("lessons", {}), status="offered", revision=req["revision"], route=plan["route"],
                          organizer=actor, leader=req["leader"], versions=manifest(sched),
                          preferences=state.get("preferences", []), unknowns=req["unknowns"])
         elif op in ("accept", "return"):
@@ -216,7 +216,10 @@ def govern(sched, req, *, operator=False):
             state.setdefault("suggestions", []).append(req["reason"])
         else:
             validate(sched, state)
-            if op == "switch":
+            if op in ("propose", "trial", "evaluate", "withdraw", "promote", "pin", "retire"):
+                from .lessons import change
+                change(sched, state, req, operator)
+            elif op == "switch":
                 require(actor == state["leader"] and req.get("reason"), "Leader and reason required")
                 require(req["method"] in state["methods"], "Method outside mandate")
                 state["method"] = req["method"]
@@ -225,3 +228,11 @@ def govern(sched, req, *, operator=False):
                 update(sched, state, req)
         save(sched, state, req)
         return state
+
+
+def record_use(sched, bundle):
+    state = read(sched)
+    for key in bundle["lesson_versions"]:
+        state["lessons"][key]["uses"] += 1
+    save(sched, state, {"action": "apply", "run_id": bundle["run_id"],
+                        "actor": bundle["person_id"], "versions": bundle["lesson_versions"]})

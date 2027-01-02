@@ -72,6 +72,14 @@ def _events(root):
     yield "plan", dict(goal=project.goal["statement"], assignments=project.assignments,
                        status=project.goal["status"], criteria=project.goal.get("acceptance_criteria", []),
                        team=project.team, project_id=project.project_id)
+    if (root / ".team/organization.json").exists():
+        history = _check_regular_inside(root, root / ".team/organization.json")
+        for row in json.loads(history.read_text(encoding="utf-8")):
+            state = row["state"]
+            yield "organization", {"at": row["at"], "hash": row["hash"],
+                "action": row["request"]["action"], "revision": state["revision"],
+                "status": state["status"], "outcome": state.get("outcome"),
+                "methods": {key: entry["status"] for key, entry in state.get("lessons", {}).items()}}
     for name in ("decisions.jsonl", "outcomes.jsonl", "budget_ledger.jsonl",
                  "goal_confirmations.jsonl", "workflow-proposal.json", "sequence.json"):
         path = root / ".team" / name
@@ -239,6 +247,12 @@ def consolidate(roots=(), *, every=0):
         if total - last < every:
             return dict(status="collecting", total=total, new=total-last, threshold=every)
         report = _analyze(db)
+        versions = {}
+        for project, data in db.execute("SELECT project,payload FROM events WHERE source='organization' ORDER BY rowid"):
+            record = json.loads(data)
+            versions.setdefault(project, {})[record["revision"]] = record
+        if versions:
+            report["organization_versions"] = versions
         report_id = canonical_sha256(report)
         db.execute("INSERT OR IGNORE INTO reports VALUES (?,?,?,?)",
                    (report_id, total, _encode(report), _now_iso()))

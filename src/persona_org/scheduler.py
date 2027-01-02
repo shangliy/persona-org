@@ -324,7 +324,12 @@ class TaskScheduler:
 
         from .organization import authorize
         delegation = authorize(self, task_route, spec.name, chosen_protocol)
+        methods = {}
         if delegation and not spec.context_contract["anonymize_sources"]:
+            from .lessons import relevant
+            methods = relevant(self, delegation, spec.name)
+            if methods:
+                task_prompt += "\nProject methods (advisory only): " + json.dumps(list(methods.values()))
             task_prompt += "\nApproved method: " + delegation["method"]
             if delegation.get("profile"):
                 task_prompt += "\nPreferences only: " + json.dumps(delegation["profile"]["resolved"])
@@ -367,6 +372,7 @@ class TaskScheduler:
         if binding:
             if delegation:
                 bundle["delegation"] = delegation["grant"]
+                bundle["lesson_versions"] = sorted(methods)
             bundle["plan_revision"] = binding
             bundle["bundle_sha256"] = canonical_sha256(
                 {k: v for k, v in bundle.items() if k not in ("created_at", "bundle_sha256")}
@@ -386,6 +392,9 @@ class TaskScheduler:
         state["pending_run_id"] = pending_runs[0]
         state["status"] = "RUNNING"
         self._save_state(state)
+        if methods:
+            from .organization import record_use
+            record_use(self, bundle)
         self._sync_board_markdown()
         return bundle_with_proto
 
