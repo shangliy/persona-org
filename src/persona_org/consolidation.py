@@ -165,6 +165,9 @@ def _analyze(db):
         elif source == "review_returns.jsonl":
             returned[project][row["run_id"], row["bundle_sha256"]] += 1
         elif source == "decisions.jsonl":
+            if row.get("record_type") == "HUMAN_RESOLUTION":
+                stats["human_resolutions"] = stats.get("human_resolutions", 0) + 1
+                continue
             if row.get("record_type") == "DECISION" and row.get("run_id") and row.get("bundle_sha256"):
                 received[project].add((row["run_id"], row["bundle_sha256"]))
             stats["decisions"] += 1

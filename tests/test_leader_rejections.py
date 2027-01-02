@@ -231,3 +231,15 @@ def test_damaged_return_never_enters_history(review):
     log.write_text(json.dumps(dict(row, reason="made up")))
     with pytest.raises(ValueError, match="Damaged review return"):
         consolidate([sched.workspace_root])
+
+
+def test_override_is_a_separate_human_action_never_a_second_vote(review):
+    from persona_org.consolidation import consolidate
+    sched, packet = review
+    row = sched.ingest_response(packet["run_id"], VALID, model_family="meta")["decision"]
+    sched.resolve_human_decision(row["decision_id"], action="override", reason="Check new evidence")
+    report = consolidate([sched.workspace_root])
+    stats = report["by_project"][sched.project.spec.project_id]
+    assert stats["decisions"] == stats["human_resolutions"] == 1
+    assert report["records"]["decisions.jsonl"] == 2
+    assert report["verdicts"] == {"REJECT_DESIGN": 1}
