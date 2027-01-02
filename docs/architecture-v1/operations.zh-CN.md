@@ -46,7 +46,7 @@ porg --workspace ./work project govern
 porg --workspace ./work status --next --json
 ```
 
-Leader 可以用 `return` 写明缺口。授权后，按下一步给出的 `bundle` 命令派工。匿名任务只向无历史、只读的独立执行者提供生成的 prompt.md。把原始 JSON 原样交给 `ingest`，记录真实模型家族。兼任或同家族豁免不能证明独立。一次否决会阻止后置任务，Leader 用 `repair` 从写入步骤重做，保留被替代的回执，达到计划轮次上限后停止。改变目标、人员、合同或预算需要重新核对授权。
+Leader 用 `return` 退回计划时，必须提供 `reason` 和非空的 `suggestions` 列表。授权后，按下一步给出的 `bundle` 命令派工。匿名任务只向无历史、只读的独立执行者提供生成的 prompt.md。把原始 JSON 原样交给 `ingest`，记录真实模型家族。兼任或同家族豁免不能证明独立。一次否决会阻止后置任务，Leader 用 `repair` 从写入步骤重做，保留被替代的回执，达到计划轮次上限后停止。改变目标、人员、合同或预算需要重新核对授权。
 
 ## 恢复与协作
 
@@ -83,3 +83,39 @@ python3.12 docs/architecture-v1/verify.py docs/architecture-v1 --public
 ```
 
 实验使用本地 Ollama。新运行必须选一个空输出目录，保留原始登记。复核时按具体提交检出对应版本的实验脚本。第一批与第二批规则不同，不可把两个批次合并成同一个指标。
+
+## Leader 否决与补证
+
+在项目中执行 `porg status --next` 查看下一步，执行 `porg status --inbox` 查看人工裁决。计划交接时，Leader 可用下面的请求退回未完成的提案。请替换身份和版本。
+
+```json
+{"action":"return","actor":"arch_dev","revision":"REV","reason":"工程负责人同时承担最终验收","suggestions":["给最终验收另派只读评审者，并核对实际派工中的身份。"]}
+```
+
+在模型回执中，Advisor 和已授权的 Leader 必须在否决时说明问题，并给出至少一步独立的修正建议。以生成的 prompt 为准。软件评审使用 `rationale` 和 `action_plan`，论文、GTM 和内容使用 `rationale` 和 `revision_plan`，AutoResearch 使用 `summary` 和 `suggestions`。已有裁决权限、允许的结论及预算约束继续生效。
+
+下面是[回归测试](../../tests/test_leader_rejections.py)中的虚构例子。该次派工的 `test_report` 包含原文 “late response was accepted”。系统核对引用所在的输入槽、派工时的摘要和逐字引文。其他项目不能直接使用该证据。
+
+```json
+{
+  "verdict": "REJECT_DESIGN",
+  "rationale": "A late response can change an already revoked decision.",
+  "verified_defects": [{
+    "requirement": "Revoked work stays unaccepted",
+    "counterexample": "Revoke, restart and return the old result.",
+    "slot": "test_report",
+    "quote": "late response was accepted"
+  }],
+  "dismissed_nitpicks": [],
+  "action_plan": ["Quarantine the response and rerun the revoked dispatch case."]
+}
+```
+
+| 看到的状态 | 怎么做 |
+|---|---|
+| `REQUEST_DECISION_EVIDENCE` | 把缺项和原任务包交回评审者。保留运行号，预算允许时用 `ingest` 交回修正结果。缺项不会产生决策或增加否决轮次，已发生的调用仍记账。不会自动发起模型重试 |
+| 输入摘要改变 | 先核实版本。旧任务不能引用新制品。需要重新审查时按原项目的撤权、对账与派工规则处理 |
+| `ASK_HUMAN_HITL` | 查看证据、反例和建议，逐项由有权的人决定。历史回执的 `MISSING` 表示缺项，`UNVERIFIED` 表示未经过这次校验 |
+| `CHECKED` | 表示本轮通过所需字段和引用检查。还须由评审者判断引文能否证明缺陷，建议能否解决问题 |
+
+`run --resume` 会保留等待补证的 Sequence 和当前批次。拒收的响应摘要与最近一次缺项暂存在任务状态中，补证成功后清除。若需要复盘全部失败尝试，需像本次开发一样单独归档原始回执和日志。
