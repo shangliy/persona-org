@@ -20,6 +20,7 @@ def canonical(value):
 def verify(root, *, expected=None, public=False, through=None):
     events = root / ("index.jsonl" if public else "events.jsonl")
     objects, previous, dispatches, receipts = set(), None, {}, {}
+    decisions, resolved = set(), set()
     count = 0
     for count, line in enumerate(events.read_text(encoding="utf-8").splitlines(), 1):
         row = json.loads(line)
@@ -37,6 +38,26 @@ def verify(root, *, expected=None, public=False, through=None):
                 if run in receipts or dispatches.get(run) != binding:
                     raise ValueError("Unmatched receipt")
                 receipts[run] = binding
+                decisions.add(row["decision"])
+        if row["kind"] == "resolution":
+            if public:
+                target, action = row["target"], row["action"]
+            else:
+                refs = [h for k, h in row["evidence"].items() if k.endswith("-override.json")]
+                if len(refs) != 1 or not re.fullmatch("[0-9a-f]{64}", refs[0]):
+                    raise ValueError("Expected one resolution receipt")
+                path = root / "objects" / refs[0]
+                if path.is_symlink() or digest(path.read_bytes()) != refs[0]:
+                    raise ValueError("Invalid resolution reference")
+                result = json.loads(path.read_bytes())["resolution"]
+                core = {k: v for k, v in result.items() if k not in ("resolution_sha256", "recorded_at")}
+                if (result["resolution_sha256"] != canonical(core) or result["actor"] != "human"
+                        or not result["reason"].strip()):
+                    raise ValueError("Invalid human resolution")
+                target, action = result["target_decision_sha256"], result["action"]
+            if target not in decisions or target in resolved or action != "override":
+                raise ValueError("Unmatched or duplicate human override")
+            resolved.add(target)
         for ref, sha in row["evidence"].items():
             if not re.fullmatch("[0-9a-f]{64}", sha):
                 raise ValueError("Malformed content reference")
@@ -70,13 +91,14 @@ def verify(root, *, expected=None, public=False, through=None):
                 if run in receipts or dispatches.get(run) != packet["bundle_sha256"]:
                     raise ValueError(f"Unmatched receipt {run}")
                 receipts[run] = packet["bundle_sha256"]
+                decisions.add(decision["decision_sha256"])
         if count == through:
             break
     if not count or (through and count != through) or (expected and previous != expected):
         raise ValueError("Archive does not match the supplied checkpoint")
     return dict(events=count, head=previous, objects=len(objects), dispatches=len(dispatches),
                 receipts=len(receipts), open_runs=sorted(dispatches.keys() - receipts.keys()),
-                mode="public summary only" if public else "local evidence")
+                human_overrides=len(resolved), mode="public summary only" if public else "local evidence")
 
 
 if __name__ == "__main__":

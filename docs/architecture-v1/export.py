@@ -34,7 +34,15 @@ def export(root, output):
                     row["decision"] = decision["decision_sha256"]
                     row["artifacts"] = decision["empirical_digests"]
                     ref = next(v for k, v in private["evidence"].items() if k.endswith(".response.json"))
-                    row["verdict"] = json.loads((root / "objects" / ref).read_bytes())["verdict"]
+                    payload = json.loads((root / "objects" / ref).read_bytes())
+                    row["verdict"] = payload["verdict"]
+                    if payload.get("assessment") in ("ACCEPT", "REVISE"):
+                        row["assessment"] = payload["assessment"]
+            if kind == "resolution":
+                ref = next(v for k, v in private["evidence"].items() if k.endswith("-override.json"))
+                resolution = json.loads((root / "objects" / ref).read_bytes())["resolution"]
+                row.update(target=resolution["target_decision_sha256"], action=resolution["action"],
+                           resolution=resolution["resolution_sha256"])
             if kind == "test":
                 match = re.search(r"exit (\d+)$", private["observation"])
                 if match:

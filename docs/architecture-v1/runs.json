@@ -119,5 +119,68 @@
   },
   "job_ledger_entries": 1,
   "verification_state": "closed",
-  "verification_result": "rejected"
+  "verification_result": "rejected",
+  "post_override": {
+    "original_budget_table_through": 166,
+    "recheck_through": 209,
+    "original_decision_event": 163,
+    "resolution_event": 193,
+    "review_candidate": "ac9b3b2e4fc546152101dce501202a2470a54a53",
+    "software_followups": [
+      "e39488c",
+      "fcffcad",
+      "1d2b978"
+    ],
+    "trace_cutoff": 192,
+    "criteria_sha256": "0bb3d909e9d7b21ef979c8a6fb50beb6db321fc2e70b10d0bfb0ab27dd5c5311",
+    "assessments": {
+      "product": {
+        "run_id": "20270102-025439-dx_product_critic-07f9f6",
+        "bundle_sha256": "dff3795d7b4070c0799fae1f8672311dd70164f4fc9af01b6d3f17609f6c7f7c",
+        "decision": "9b8352189fab7f646ce3e8058148b7a12e37f0acb8dd5d88d2d2fa6ebe279c4c",
+        "inputs": {
+          "spec": "8ca5f8fd0b00d66cdec82bb2b4f1fc8c1f0d4d45fa4fd2950bc5a71379142ba7",
+          "diff": "d8f251075656b00dd722de56e63d5cf34bafd04ba869205b3ff95beaf339d7ee"
+        },
+        "family": "openai",
+        "assessment": "REVISE",
+        "criteria_matched": true
+      },
+      "trace": {
+        "run_id": "20270102-025536-scout-4976d1",
+        "bundle_sha256": "0caa5b63bd82eeaa7e5c0d1dfce2374a36c565b525bb50fe0ba1486032b41dd7",
+        "decision": "ea96ff31230f69eb1da63799bf46384a1a89a409147272495bd87f1207b01ecd",
+        "inputs": {
+          "spec": "8ca5f8fd0b00d66cdec82bb2b4f1fc8c1f0d4d45fa4fd2950bc5a71379142ba7",
+          "development_trace": "2d16097f41128a1cd009a1665f89db9513d2d1b68645666cf0a5dc98de26e7f3"
+        },
+        "family": "openai",
+        "assessment": "ACCEPT",
+        "criteria_matched": true
+      },
+      "code": {
+        "run_id": "20270102-025429-blind_reviewer-9cb362",
+        "bundle_sha256": "68872acf7b5434de16bae052c9906d24bfd64f89d2f12711fc632e2e7f6ef33b",
+        "decision": "b68054881e9e287e741426499b16a7aaaa8d734c257207bc874675838c6157ba",
+        "inputs": {
+          "spec": "8ca5f8fd0b00d66cdec82bb2b4f1fc8c1f0d4d45fa4fd2950bc5a71379142ba7",
+          "diff": "d8f251075656b00dd722de56e63d5cf34bafd04ba869205b3ff95beaf339d7ee"
+        },
+        "family": "meta",
+        "assessment": "APPROVE",
+        "criteria_matched": false
+      }
+    },
+    "P": {
+      "iterations": 20,
+      "max_iterations": 20,
+      "spent_usd": 0.0,
+      "spent_tokens": 321570
+    },
+    "receipt_count": 35,
+    "human_override_count": 1,
+    "joint_budget_rows": 36,
+    "product_and_code_acceptance": false,
+    "human_acceptance": null
+  }
 }
