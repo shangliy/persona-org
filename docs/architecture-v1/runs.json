@@ -182,5 +182,109 @@
     "joint_budget_rows": 36,
     "product_and_code_acceptance": false,
     "human_acceptance": null
+  },
+  "reacceptance": {
+    "candidate": "3740496ef13f2da470e393d33697615b76c42420",
+    "tree": "c510bb070e561ac66a23806c6c09ccbdd4e0fbee",
+    "criteria": "0bb3d909e9d7b21ef979c8a6fb50beb6db321fc2e70b10d0bfb0ab27dd5c5311",
+    "reviews": {
+      "code": {
+        "run": "20270102-031438-blind_reviewer-a8c017",
+        "bundle": "9d2a4026be3b31e8c3d73d35eed2435bc4f5913660f82b6889ba825213f85135",
+        "inputs": {
+          "spec": "8ca5f8fd0b00d66cdec82bb2b4f1fc8c1f0d4d45fa4fd2950bc5a71379142ba7",
+          "diff": "1a8b1771e439d4a602328ed9a84909ab6d1bc51c00e05c5d7833faf38d2379f4"
+        },
+        "decision": "a0feb4a42c45ebb0032b6289d18266865fa67a9f4ac4997440e011880bf14b0e",
+        "verdict": "REJECT",
+        "assessment": "REJECT",
+        "criteria_matched": true,
+        "provider_family": "meta",
+        "independent_context": true,
+        "anonymized": true,
+        "work_id_substitutions": 151
+      },
+      "product": {
+        "run": "20270102-031502-dx_product_critic-7b1ead",
+        "bundle": "e38a513dea20ccffd103b291845d4237460541e6c6c67dbc0c9ca5b0c7d7d5ed",
+        "inputs": {
+          "spec": "8ca5f8fd0b00d66cdec82bb2b4f1fc8c1f0d4d45fa4fd2950bc5a71379142ba7",
+          "diff": "1a8b1771e439d4a602328ed9a84909ab6d1bc51c00e05c5d7833faf38d2379f4"
+        },
+        "decision": "5ec582df37f4c562956d44bcd082b0267023a131fef478c22903bbcafc94952a",
+        "verdict": "BRIEF_READY",
+        "assessment": "REVISE",
+        "criteria_matched": true,
+        "provider_family": "openai",
+        "independent_context": true,
+        "anonymized": true,
+        "work_id_substitutions": 172
+      },
+      "trace": {
+        "run": "20270102-031531-scout-459043",
+        "bundle": "1942fdbf45545b5b7b51a1442652dddfe41808745a0e3af008b38c6489a89c4a",
+        "inputs": {
+          "spec": "8ca5f8fd0b00d66cdec82bb2b4f1fc8c1f0d4d45fa4fd2950bc5a71379142ba7",
+          "development_trace": "ee53bc9d81d14faa40d1db9fb0e294e846cd88f91f37b2a5691b1241e8df7085"
+        },
+        "decision": "fb4239885732f37db4733dcfcf1095d9422d376e6a48406960572218d273b353",
+        "verdict": "BRIEF_READY",
+        "assessment": "ACCEPT",
+        "criteria_matched": true,
+        "provider_family": "openai",
+        "independent_context": true,
+        "anonymized": true,
+        "work_id_substitutions": 9
+      }
+    },
+    "labels": [
+      "code",
+      "product",
+      "trace"
+    ],
+    "iterations": 23,
+    "usd": 0.0,
+    "tokens_recorded": 418737,
+    "P_ledger_sha256": "badad1768fdf933f6f6d6ab1cbb453ca79a8e9aed08250249b08cd59e3109032",
+    "history_cutoff": 220,
+    "audit_report": "ee758bfb2faebb4c1f4a77bd77c33264d3ea1986dbe9d317a6ddbd70502a3562",
+    "records": {
+      "budget_ledger.jsonl": 39,
+      "decisions.jsonl": 39,
+      "organization": 17,
+      "outcomes.jsonl": 2,
+      "plan": 2,
+      "workflow-proposal.json": 2
+    },
+    "max_iterations": 23,
+    "human_override_count": 1,
+    "receipt_count": 38,
+    "product_and_code_acceptance": false,
+    "human_acceptance": null,
+    "trace_acceptance_scope": "Redacted process through event 220, without direct private archive access.",
+    "prior_digest_check": {
+      "event": 208,
+      "expected": "0bb3d909e9d7b21ef979c8a6fb50beb6db321fc2e70b10d0bfb0ab27dd5c5311",
+      "returned": "1234567890abcdef",
+      "source": "host receipt comparison"
+    },
+    "code_review_limit": "The returned labels include no concrete counterexample. Criteria options were constrained. Preserve the negative vote without treating its assertions as verified defects.",
+    "follow_up": {
+      "commit": "ec0839616270e61b8b62f08d96588355840e948e",
+      "source": "e7f46ded0a7f944ea5aae629ca0daacbeb96194d",
+      "independently_reviewed": false,
+      "simulation": {
+        "reviewed_event": 242,
+        "updated_event": 243,
+        "before": {
+          "passed": 1,
+          "failed": 4
+        },
+        "after": {
+          "passed": 5,
+          "failed": 0
+        }
+      }
+    }
   }
 }

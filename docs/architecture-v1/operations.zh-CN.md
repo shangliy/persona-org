@@ -64,6 +64,8 @@ porg --workspace ./work status --next --json
 
 Leader 用 `return` 退回计划时，必须提供 `reason` 和非空的 `suggestions` 列表。授权后，按下一步给出的 `bundle` 命令派工。匿名任务只向无历史、只读的独立执行者提供生成的 prompt.md。把原始 JSON 原样交给 `ingest`，记录真实模型家族。兼任或同家族豁免不能证明独立。一次否决会阻止后置任务，Leader 用 `repair` 从写入步骤重做，保留被替代的回执，达到计划轮次上限后停止。改变目标、人员、合同或预算需要重新核对授权。
 
+当两条同等优先级的偏好相互矛盾时，非匿名执行者只会看到有争议的字段名。对此项有依赖的工作应先澄清。冲突值和依据留在项目记录里。偏好不能扩大授权。
+
 ## 恢复与协作
 
 | 动作 | 可验证行为 |
@@ -77,6 +79,12 @@ Leader 用 `return` 退回计划时，必须提供 `reason` 和非空的 `sugges
 | `invalidate` | 暂停引用错误上游版本的工作，保留无依赖的其他交付物 |
 
 [工作示例](../../tests/test_checkpoints.py)展示完整的请求字段。长期唤醒由宿主负责。外部服务必须提供可查询的请求号。本地账本不能原子地控制外部系统，未知结果时应查证，避免再次付费。已声明的 Sequence 继续使用 [持久化执行入口](../durable-sequence.zh-CN.md)。普通项目按检查点推进，不自动编译任意工作流。
+
+### 已确认取消的外部作业
+
+先凭原始请求号向服务方核实。只有明确取消且实际费用为零的外部预约，才由操作员用 `reconcile` 和 `--operator` 提交 `outcome="cancelled"`、原 `key`、`external_receipt`、证据 SHA-256 `artifact`、`spent=0` 和 `reason`。仅仅超时或收到零金额账单都不能证明已取消。普通 `reconcile` 会把记录结清为 `reconciled`，不能事后改写结算。
+
+Leader 用新 `key` 执行 `reserve`，把 `replaces` 设为旧请求号，保留相同的 `deliverable` 和 `depends`。新请求仍须满足额度和期限。旧记录和证据会保留，系统自动关联新旧请求。替代作业完成前仍不能验收。取消和完成各记一次，重放相同回执不会重复扣除运行次数。见[重启与替代测试](../../tests/test_delivery_artifacts.py)。
 
 ## 继承与经验
 
@@ -130,6 +138,7 @@ python3.12 docs/architecture-v1/verify.py docs/architecture-v1 --public
 | 看到的状态 | 怎么做 |
 |---|---|
 | `REQUEST_DECISION_EVIDENCE` | 把缺项和原任务包交回评审者。保留运行号，预算允许时用 `ingest` 交回修正结果。缺项不会产生决策或增加否决轮次，已发生的调用仍记账。不会自动发起模型重试 |
+| `BUDGET_LIMIT` 且仍有待补证运行号 | 已退回的回答用完了额度。先保留运行号和缺项，取得明确的预算授权并核对委托，再提交补证。普通任务和 Sequence 都不会自动重试 |
 | 输入摘要改变 | 先核实版本。旧任务不能引用新制品。需要重新审查时按原项目的撤权、对账与派工规则处理 |
 | `ASK_HUMAN_HITL` | 查看证据、反例和建议，逐项由有权的人决定。历史回执的 `MISSING` 表示缺项，`UNVERIFIED` 表示未经过这次校验 |
 | `CHECKED` | 表示本轮通过所需字段和引用检查。还须由评审者判断引文能否证明缺陷，建议能否解决问题 |
