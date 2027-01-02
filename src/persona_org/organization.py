@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -67,8 +68,11 @@ def read(sched):
 
 def read_project(project):
     path = project.team_dir / "organization.json"
-    if not path.exists():
+    if not path.exists() and not path.is_symlink():
         return {}
+    require(not path.is_symlink() and path.parent.resolve() == path.parent
+            and path.parent.is_relative_to(project.project_dir.resolve()),
+            "Organization history must stay in the project")
     rows = json.loads(path.read_text(encoding="utf-8"))
     previous = None
     for row in rows:
@@ -195,6 +199,7 @@ def govern(sched, req, *, operator=False):
                     "Outstanding reservations require reconciliation")
             state = dict(jobs=state.get("jobs", {}), lessons=state.get("lessons", {}),
                          late=state.get("late", {}), retired=state.get("retired", []),
+                         settlements=state.get("settlements", {}),
                          attempt=state.get("attempt", 1), superseded=state.get("superseded", []),
                          intake=[d["decision_id"] for d in intake], status="offered",
                          revision=req["revision"], route=plan["route"],
@@ -224,6 +229,11 @@ def govern(sched, req, *, operator=False):
             current = sched.load_state()
             run = req["run_id"]
             pending = current.get("pending_run_ids", [])
+            prior = state.get("settlements", {}).get(run)
+            if prior:
+                require(prior == canonical_sha256(req), "Conflicting retirement")
+                if run not in pending:
+                    return state
             require(state.get("status") == "revoked" and run in pending and req.get("reason")
                     and (run in state.get("late", {}) or req.get("external_receipt")),
                     "Resolve the revoked run using observed evidence first")
@@ -238,8 +248,10 @@ def govern(sched, req, *, operator=False):
                                            cost_usd=charge, category="retired_run")
             else:
                 require(len(charges) == 1 and charges[0]["cost_usd"] == charge, "Conflicting retirement")
-            state.setdefault("retired", []).append(run)
-            save(sched, state, req)
+            if not prior:
+                state.setdefault("retired", []).append(run)
+                state.setdefault("settlements", {})[run] = canonical_sha256(req)
+                save(sched, state, req)
             pending.remove(run)
             current.update(pending_run_ids=pending, pending_run_id=pending[0] if pending else None,
                            status="RUNNING" if pending else "IDLE")
@@ -313,10 +325,21 @@ def quarantine_late(sched, packet, response):
         sha = canonical_sha256(response)
         folder = sched.project.team_dir / "late"
         folder.mkdir(mode=0o700, exist_ok=True)
-        path = folder / (sha + ".json")
-        if not path.exists():
-            with path.open("x", encoding="utf-8") as file:
-                json.dump(response, file, ensure_ascii=False, allow_nan=False)
+        require(not folder.is_symlink() and folder.resolve() == folder, "Invalid quarantine directory")
+        directory = os.open(folder, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            name = sha + ".json"
+            try:
+                fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                             mode=0o600, dir_fd=directory)
+            except FileExistsError:
+                with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory)) as file:
+                    require(canonical_sha256(json.load(file)) == sha, "Quarantine record changed")
+            else:
+                with os.fdopen(fd, "w", encoding="utf-8") as file:
+                    json.dump(response, file, ensure_ascii=False, allow_nan=False)
+        finally:
+            os.close(directory)
         state.setdefault("late", {})[run] = {"accepted": False, "digest": sha}
         save(sched, state, {"action": "quarantine", "run_id": run, "digest": sha})
         raise ValueError("Revoked dispatch, result quarantined for reconciliation")

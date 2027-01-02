@@ -102,3 +102,5 @@ def test_replaced_ticket_preserves_history_and_needs_own_verification(project):
                  counterexample="wrong seed")
     assert state["jobs"]["old"]["superseded_by"] == "new"
     assert state["jobs"]["old"]["status"] == "returned"
+    with pytest.raises(ValueError, match="replacement"):
+        step(sched, "delegate", key="third", replaces="old", **dict(base, version="f"*64))

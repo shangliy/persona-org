@@ -165,3 +165,43 @@ def test_no_second_organizer_dispatch_after_grant_and_retire_late_result(project
     assert reconcile(sched)["duties"][3]["status"] == "planned"
     with pytest.raises(ValueError):
         sched.ingest_response(run, {"verdict":"PATCH_READY"}, model_family="openai")
+
+
+def test_operator_settlement_with_no_response_retries_once(project):
+    plan(project)
+    raw = yaml.safe_load((project/"PROJECT.yaml").read_text())
+    raw["budget"]["max_total_usd"] = 1
+    (project/"PROJECT.yaml").write_text(yaml.safe_dump(raw, sort_keys=False))
+    plan(project)
+    sched = scheduler(project)
+    sched.project.set_goal_status("active")
+    handover(sched)
+    run = sched.prepare_step("dev_cycle", persona_name="engineer", protocol="EVIDENCE_REBUTTAL",
+                             task_prompt="interrupted")["run_id"]
+    call(sched, "revoke", "user", reason="cancel")
+    args = dict(run_id=run, reason="recorded incurred spend", spent=0.125)
+    with pytest.raises(ValueError):
+        call(scheduler(project), "retire_run", "user", **args)
+    args.update(external_receipt="provider-42")
+    call(scheduler(project), "retire_run", "user", **args)
+    call(scheduler(project), "retire_run", "user", **args)
+    ledger = [json.loads(l) for l in sched.project.budget_ledger_path.read_text().splitlines()]
+    assert [r["cost_usd"] for r in ledger if r["run_id"] == run] == [0.125]
+    with pytest.raises(ValueError):
+        call(scheduler(project), "retire_run", "user", **dict(args, spent=0.25))
+
+
+def test_quarantine_requires_private_project_directory(project):
+    plan(project)
+    sched = scheduler(project)
+    sched.project.set_goal_status("active")
+    handover(sched)
+    run = sched.prepare_step("dev_cycle", persona_name="engineer", protocol="EVIDENCE_REBUTTAL",
+                             task_prompt="interrupted")["run_id"]
+    call(sched, "revoke", "user", reason="cancel")
+    elsewhere = project.parent/"other-folder"
+    elsewhere.mkdir()
+    (project/".team/late").symlink_to(elsewhere, target_is_directory=True)
+    with pytest.raises(ValueError):
+        sched.ingest_response(run, {"verdict":"PATCH_READY"}, model_family="openai")
+    assert not list(elsewhere.iterdir())
