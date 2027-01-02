@@ -72,6 +72,8 @@ def update(sched, state, req):
         if job:
             require(job["intent"] == canonical_sha256(req), "Request ID conflict")
             return
+        require(not {"superseded_by", "settlement", "spent", "artifact", "overrun_usd"}.intersection(req),
+                "Settlement and replacement fields are managed by the scheduler")
         require(not state.get("hold"), "Resolve outstanding work before adding work")
         require(req.get("deliverable") and future(req["deadline"]) <= future(state["expires"]),
                 "Missing output or deadline exceeds delegation")
@@ -79,6 +81,8 @@ def update(sched, state, req):
         sched.project.check_budget(estimated_run_usd=amount)
         deps = req.get("depends", [])
         require(all(jobs.get(k, {}).get("status") == "verified" for k in deps), "Invalid dependency")
+        if "replaces" in req:
+            require(isinstance(req["replaces"], str), "Expected a previous job ID")
         if op == "delegate":
             mandate = state.get("autonomy", {})
             require(state["mode"] == "C" and req["target"] in mandate.get("targets", []) and
@@ -92,12 +96,19 @@ def update(sched, state, req):
             digest(req["version"])
             if "replaces" in req:
                 old = jobs.get(req["replaces"])
-                require(old and old["status"] in ("invalid", "returned", "disputed")
+                require(old and old["action"] == "delegate" and old["status"] in ("invalid", "returned", "disputed")
                         and not old.get("reserved") and not old.get("superseded_by")
                         and all(req[k] == old[k] for k in ("deliverable", "reviewer", "scope"))
                         and req["version"] != old["version"], "Invalid ticket replacement")
         else:
             require(not req.get("target"), "Use an explicit team mandate")
+            if "replaces" in req:
+                old = jobs.get(req["replaces"])
+                require(old and old["action"] == "reserve" and old["status"] == "cancelled"
+                        and not old.get("superseded_by") and old["deliverable"] == req["deliverable"]
+                        and old.get("depends", []) == deps, "Invalid reservation replacement")
+                # The new pending job still blocks acceptance until it completes.
+                old["superseded_by"] = key
             state["hold"] = "RECONCILE_REQUIRED"
         jobs[key] = {**req, "intent": canonical_sha256(req), "amount": amount,
                      "reserved": True, "status": "pending"}

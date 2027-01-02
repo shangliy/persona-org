@@ -210,3 +210,21 @@ def test_quarantine_requires_private_project_directory(project):
     with pytest.raises(ValueError):
         sched.ingest_response(run, {"verdict":"PATCH_READY"}, model_family="openai")
     assert not list(elsewhere.iterdir())
+
+
+def test_engineer_sees_disputed_preference_key_without_values(project):
+    from pathlib import Path
+
+    plan(project)
+    sched = scheduler(project)
+    sched.project.set_goal_status("active")
+    handover(sched)
+    for value in ("private-a", "private-b"):
+        call(sched, "preference", "user", entry=dict(key="art", scope="*", value=value,
+                                                    source="explicit", evidence="user input"))
+    step = next(row for row in sched.team.task_routes["dev_cycle"]["steps"] if row["persona"] == "engineer")
+    packet = sched.prepare_step("dev_cycle", persona_name="engineer",
+                                protocol=step["protocol"], task_prompt="Implement")
+    prompt = Path(packet["prompt_path"]).read_text()
+    assert "Unresolved preferences: art" in prompt
+    assert "private-a" not in prompt and "private-b" not in prompt

@@ -124,3 +124,60 @@ def test_trace_auditor_receives_runtime_index_even_if_chronology_omits_a_failed_
     assert "private reviewer statement" not in prompt and "REQUEST_CHANGES" not in prompt
     assert "p_engineer" not in prompt
     assert "cost_usd" in prompt and "artifacts" in prompt
+
+
+@pytest.fixture
+def cancellation(project):
+    from datetime import datetime, timedelta, timezone
+
+    s = exercise(project)
+    before = s.project.budget_summary()["iterations"]
+    work = dict(amount=0, deliverable="run summary", reason="verify",
+                deadline=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat())
+    cancel = dict(key="first", spent=0, outcome="cancelled", external_receipt="provider-42",
+                  artifact="e"*64, reason="did not start")
+    return s, before, work, cancel
+
+
+def test_cancelled_reservation_requires_same_work_after_restart(project, cancellation):
+    s, before, work, cancel = cancellation
+    call(s, "reserve", **work, key="first")
+    state = call(s, "reconcile", "user", **cancel)
+    s = scheduler(project)
+    assert call(s, "reconcile", "user", **cancel) == state
+    assert state["jobs"]["first"]["status"] == "cancelled"
+    assert reconcile(s)["acceptance"] == "unverified"
+    retry = dict(work, key="retry", replaces="first")
+    with pytest.raises(ValueError):
+        call(s, "reserve", **dict(retry, deliverable="different"))
+    call(s, "reserve", **retry)
+    assert reconcile(scheduler(project))["acceptance"] == "unverified"
+    done = dict(key="retry", remote_id="43", spent=0, artifact="a"*64, reason="received")
+    state = call(s, "complete", **done)
+    assert state["jobs"]["first"]["superseded_by"] == "retry"
+    assert state["jobs"]["first"]["artifact"] == cancel["artifact"]
+    s = scheduler(project)
+    assert call(s, "complete", **done) == state
+    with pytest.raises(ValueError):
+        call(s, "reserve", **dict(retry, key="extra"))
+    assert s.project.budget_summary()["iterations"] == before + 2
+    assert reconcile(s)["acceptance"] == "independent_artifact_review"
+
+
+def test_reservation_does_not_accept_unproven_cancellation(cancellation):
+    s, before, work, cancel = cancellation
+    with pytest.raises(ValueError):
+        call(s, "reserve", **work, key="bad", superseded_by="invented")
+    call(s, "reserve", **work, key="first")
+    with pytest.raises(ValueError):
+        call(s, "reconcile", **cancel)
+    for invalid in (dict(spent=1), dict(external_receipt=" "), dict(artifact=""), dict(outcome="done")):
+        with pytest.raises(ValueError):
+            call(s, "reconcile", "user", **{**cancel, **invalid})
+    assert s.project.budget_summary()["iterations"] == before
+    cancel.pop("outcome")
+    state = call(s, "reconcile", "user", **cancel)
+    assert state["jobs"]["first"]["status"] == "reconciled"
+    with pytest.raises(ValueError):
+        call(s, "reserve", **work, key="retry", replaces="first")
+    assert reconcile(s)["acceptance"] == "unverified"

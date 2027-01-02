@@ -350,6 +350,10 @@ class TaskScheduler:
             task_prompt += "\nApproved method: " + proposal[method] + "\n" + proposal["evidence"]
             if delegation.get("profile"):
                 task_prompt += "\nPreferences only: " + json.dumps(delegation["profile"]["resolved"])
+                conflicts = delegation["profile"].get("conflicts")
+                if conflicts:
+                    task_prompt += ("\nUnresolved preferences: " + ", ".join(sorted(conflicts))
+                                    + ". Ask for clarification if these affect the work.")
         merged_tags = dict(self.project.spec.tags) if self.project is not None else {}
         merged_tags.update(context_tags or {})
         eff_domain = domain if domain != "general" else (self.project.spec.domain if self.project is not None else domain)

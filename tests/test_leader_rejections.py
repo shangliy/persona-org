@@ -139,16 +139,19 @@ def test_delegated_leader_and_custom_negative_verdict(review):
     assert engine.validate_response(persona, "VERDICT", vote, bundle={"team_leader": True}) == vote
 
 
-def test_sequence_awaits_evidence_without_dispatching_new_work(tmp_path):
+@pytest.mark.parametrize("limit", [1, 6])
+def test_sequence_awaits_evidence_without_dispatching_new_work(tmp_path, limit):
     from test_durable_sequence import SOURCE, setup_project, submit, advance
     source = SOURCE.replace('"planner"', '"advisor"').replace("lead.handoff()", "lead.verdict()")
-    sched = setup_project(tmp_path, source)
+    sched = setup_project(tmp_path, source.replace("max_iterations=6", f"max_iterations={limit}"))
     original = advance(tmp_path)
     vote = dict(EMPTY, verdict="KILL")
     with pytest.raises(ValidatorViolationError):
         submit(tmp_path, vote)
     next_status = advance(tmp_path)
-    assert next_status["reason"] == "REQUEST_DECISION_EVIDENCE"
+    expected = "BUDGET_LIMIT" if limit == 1 else "REQUEST_DECISION_EVIDENCE"
+    assert next_status["reason"] == expected
+    assert compute_next_action(sched)["action"] == expected
     assert next_status["pending_run_ids"] == original["pending_run_ids"]
     assert not sched.bb.read_decisions()
 
@@ -243,3 +246,22 @@ def test_override_is_a_separate_human_action_never_a_second_vote(review):
     assert stats["decisions"] == stats["human_resolutions"] == 1
     assert report["records"]["decisions.jsonl"] == 2
     assert report["verdicts"] == {"REJECT_DESIGN": 1}
+
+
+def test_correction_at_limit_preserves_request_without_ingest_command(review):
+    from persona_org.project import BudgetExceededError
+
+    sched, packet = review
+    run = packet["run_id"]
+    for i in range(sched.project.spec.budget["max_iterations"] - 1):
+        sched.project.record_spend(run_id=f"attempt-{i}", persona="engineer", provider="fixture")
+    with pytest.raises(ValidatorViolationError):
+        sched.ingest_response(run, EMPTY, model_family="meta")
+    restored = scheduler(sched.workspace_root)
+    info = compute_next_action(restored)
+    assert info["action"] == "BUDGET_LIMIT" and info["run_id"] == run
+    assert "command" not in info and "approval" in info["reason"]
+    assert info["pending_run_ids"] == [run]
+    with pytest.raises(BudgetExceededError):
+        restored.ingest_response(run, VALID, model_family="meta")
+    assert not restored.bb.read_decisions()

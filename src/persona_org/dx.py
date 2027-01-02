@@ -603,6 +603,15 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
     inbox = collect_inbox(sched)
     st = str(state.get("status") or "IDLE")
     route = pick_primary_route(sched)
+
+    def dispatch_limit():
+        if sched.project:
+            try:
+                sched.project.check_budget()
+            except BudgetExceededError as exc:
+                return {"action": "BUDGET_LIMIT", "reason": str(exc)}
+        return None
+
     checkpoint = None
     if "sequence" in sched.team.task_routes[route]:
         from .durable import sequence_path
@@ -610,7 +619,8 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
         checkpoint = SyncGraph(sequence_path(sched)).state
         if checkpoint.get("intent"):
             return {"action": "RECONCILE_REQUIRED", "reason": "Interrupted dispatch"}
-        if checkpoint.get("reason") in {
+        correcting = checkpoint.get("reason") == "BUDGET_LIMIT" and state.get("decision_evidence")
+        if not correcting and checkpoint.get("reason") in {
             "KILL", "GATE_FAIL", "ROUND_LIMIT", "HUMAN_OVERRIDE", "REVIEW_REQUIRED",
             "RECONCILE_REQUIRED", "BUDGET_LIMIT", "PLAN_CHANGED", "PIVOT_REQUIRED",
         }:
@@ -637,6 +647,11 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
             "command": f"porg --workspace {sched.workspace_root} ingest --run-id {rid} --response <response.json> --model-family <family>",
         }
         if rid in feedback:
+            if limit := dispatch_limit():
+                return {**limit, "run_id": rid, "pending_run_ids": pending_runs,
+                        "reason": f"{limit['reason']}. Keep the pending run and obtain explicit budget "
+                                  "approval before submitting corrected decision evidence.",
+                        "missing_evidence": feedback[rid]["reason"]}
             res_pending.update(action="REQUEST_DECISION_EVIDENCE", reason=feedback[rid]["reason"])
         return res_pending
 
@@ -649,14 +664,6 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
             "queued_approvals": inbox["queued_approvals"],
             "command": f"porg --workspace {sched.workspace_root} status --inbox --json",
         }
-
-    def dispatch_limit():
-        if sched.project:
-            try:
-                sched.project.check_budget()
-            except BudgetExceededError as exc:
-                return {"action": "BUDGET_LIMIT", "reason": str(exc)}
-        return None
 
     if st == "CIRCUIT_BROKEN_PIVOT_REQUIRED":
         if limit := dispatch_limit():

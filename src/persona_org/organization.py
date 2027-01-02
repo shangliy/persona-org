@@ -264,7 +264,7 @@ def govern(sched, req, *, operator=False):
             sched._save_state(current)
             return state
         elif op == "reconcile":
-            from .checkpoints import _settle
+            from .checkpoints import _money, _settle
             job = state["jobs"][req["key"]]
             if job.get("settlement"):
                 require(job["settlement"] == canonical_sha256(req), "Conflicting settlement")
@@ -272,8 +272,13 @@ def govern(sched, req, *, operator=False):
             receipt = req.get("external_receipt")
             require(job.get("reserved") and req.get("reason") and isinstance(receipt, str) and receipt.strip(),
                     "Operator must reconcile the original external request")
+            outcome = req.get("outcome", "reconciled")
+            require(outcome in ("cancelled", "reconciled"), "Unknown settlement outcome")
+            if outcome == "cancelled":
+                require(job["action"] == "reserve" and _money(req.get("spent")) == 0,
+                        "Cancellation requires a zero-charge external reservation")
             _settle(sched.project, req["key"], job, req, reconcile=True)
-            job.update(reserved=False, status="reconciled")
+            job.update(reserved=False, status=outcome)
             if "overrun_usd" in job:
                 state["hold"] = "BUDGET_BREACH"
             elif job["action"] == "reserve" and state.get("hold") != "BUDGET_BREACH":
