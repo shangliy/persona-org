@@ -62,9 +62,14 @@ def journal(sched):
 
 
 def read(sched):
-    if not sched.project or not journal(sched).exists():
+    return read_project(sched.project) if sched.project else {}
+
+
+def read_project(project):
+    path = project.team_dir / "organization.json"
+    if not path.exists():
         return {}
-    rows = json.loads(journal(sched).read_text(encoding="utf-8"))
+    rows = json.loads(path.read_text(encoding="utf-8"))
     previous = None
     for row in rows:
         require(row["previous"] == previous and row["hash"] == canonical_sha256(
@@ -173,7 +178,9 @@ def govern(sched, req, *, operator=False):
             require(not report["issues"] and all(d["status"] in ("planned", "executed")
                                                 for d in report["duties"]), "Unresolved staffing or receipt gaps")
             pin_people(sched)
-            state = dict(status="offered", revision=req["revision"], route=plan["route"],
+            require(not any(j.get("reserved") for j in state.get("jobs", {}).values()),
+                    "Outstanding reservations require reconciliation")
+            state = dict(jobs=state.get("jobs", {}), status="offered", revision=req["revision"], route=plan["route"],
                          organizer=actor, leader=req["leader"], versions=manifest(sched),
                          preferences=state.get("preferences", []), unknowns=req["unknowns"])
         elif op in ("accept", "return"):
@@ -209,11 +216,12 @@ def govern(sched, req, *, operator=False):
             state.setdefault("suggestions", []).append(req["reason"])
         else:
             validate(sched, state)
-            require(actor == state["leader"] and req.get("reason"), "Leader and reason required")
             if op == "switch":
+                require(actor == state["leader"] and req.get("reason"), "Leader and reason required")
                 require(req["method"] in state["methods"], "Method outside mandate")
                 state["method"] = req["method"]
             else:
-                raise ValueError("Unknown action")
+                from .checkpoints import update
+                update(sched, state, req)
         save(sched, state, req)
         return state

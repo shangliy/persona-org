@@ -1,0 +1,81 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from persona_org.project import BudgetExceededError
+from test_organization import call, handover, plan, project, scheduler
+
+
+@pytest.fixture
+def active(project):
+    plan(project)
+    sched = scheduler(project)
+    sched.project.set_goal_status("active")
+    handover(sched)
+    return sched
+
+
+def step(sched, action, **fields):
+    return call(sched, action, reason="new observation", **fields)
+
+
+def test_wait_idempotency_revocation_and_restart(active):
+    job = dict(key="exp-17", amount=0, deliverable="run summary", deadline=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat())
+    state = step(active, "reserve", **job)
+    assert state["hold"] == "RECONCILE_REQUIRED"
+    after = scheduler(active.workspace_root)
+    assert step(after, "reserve", **job) == state
+    with pytest.raises(ValueError):
+        step(after, "reserve", **dict(job, deliverable="different"))
+    step(after, "observe", key="exp-17", remote_id="17", progress="epoch-1")
+    assert step(after, "observe", key="exp-17", remote_id="17", progress="epoch-2")["hold"] == "WAIT_EXTERNAL"
+    with pytest.raises(ValueError):
+        step(after, "observe", key="exp-17", remote_id="99", progress="epoch-3")
+    result = dict(key="exp-17", remote_id="17", artifact="a"*64, spent=0)
+    final = step(after, "complete", **result)
+    assert not final["hold"]
+    assert step(after, "complete", **result) == final
+    assert after.project.budget_summary()["iterations"] == 1
+    with pytest.raises(BudgetExceededError):
+        step(after, "reserve", **dict(job, key="exp-18", amount=0.10))
+    call(after, "revoke", "user", reason="stop")
+    with pytest.raises(ValueError):
+        step(after, "reserve", **dict(job, key="exp-19"))
+
+
+def test_challenge_is_bounded(active):
+    fields = dict(evidence="b"*64, next_check="Check another path", blocker="stalled")
+    for _ in range(3):
+        state = step(active, "checkpoint", **fields)
+    assert state["hold"] == "CHALLENGE"
+    with pytest.raises(ValueError):
+        call(active, "challenge", "p_engineer", evidence="c"*64, reason="new sample")
+    call(active, "challenge", "p_blind_reviewer", evidence="c"*64, reason="external negative control")
+    for _ in range(2):
+        state = step(active, "checkpoint", **fields)
+    assert state["hold"] == "ESCALATE"
+
+
+def test_team_ticket_and_dependency_scope(project):
+    plan(project)
+    sched = scheduler(project)
+    sched.project.set_goal_status("active")
+    handover(sched, autonomy={"targets":["lab"], "actions":["delegate"], "report_to":"user"})
+    base = dict(target="lab", amount=0, deadline=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(), scope=["diff"], reviewer="p_scout",
+                deliverable="observations", version="a"*64)
+    def open_ticket(key, **kw):
+        step(sched, "delegate", key=key, **base, **kw)
+        call(sched, "delivered", "lab", key=key, receipt="d"*64)
+        call(sched, "take", "lab", key=key)
+        call(sched, "submit", "lab", key=key, artifact="e"*64, spent=0)
+        with pytest.raises(ValueError):
+            call(sched, "verify", "lab", key=key, reason="self", artifact="e"*64)
+        call(sched, "verify", "p_scout", key=key, reason="cross-check seed",
+             artifact="e"*64, counterexample="invalid seed")
+    open_ticket("research")
+    open_ticket("paper", depends=["research"])
+    open_ticket("gtm", depends=["paper"])
+    open_ticket("install")
+    state = step(sched, "invalidate", key="research")
+    assert {k for k,v in state["jobs"].items() if v["status"]=="invalid"} == {"research","paper","gtm"}
+    assert state["jobs"]["install"]["status"] == "verified"

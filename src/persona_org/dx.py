@@ -576,6 +576,15 @@ def _auto_staff_project(sched: TaskScheduler) -> dict[str, str]:
 def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
     """Deterministic state-machine guide (`porg next`) so any coding agent knows the exact next step."""
     state = sched.load_state()
+    from .organization import read, validate
+    delegation = read(sched)
+    if delegation:
+        try:
+            validate(sched, delegation)
+        except ValueError as exc:
+            return {"action": "CHECK_DELEGATION", "status": delegation["status"], "reason": str(exc)}
+        if delegation.get("hold"):
+            return {"action": delegation["hold"], "reason": "See project govern for observation and request IDs"}
     inbox = collect_inbox(sched)
     st = str(state.get("status") or "IDLE")
     route = pick_primary_route(sched)

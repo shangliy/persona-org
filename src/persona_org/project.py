@@ -326,7 +326,16 @@ class ProjectRuntime:
         if not s["enforce_hard_stop"]:
             return s
         b = self.spec.budget
-        if b["max_total_usd"] is not None and (s["spent_usd"] + est) > b["max_total_usd"]:
+        held = 0
+        if (self.team_dir / "organization.json").is_file():
+            from .checkpoints import reserved
+            from .organization import read_project
+            organization = read_project(self)
+            held = reserved(organization)
+            pending = sum(bool(j.get("reserved")) for j in organization.get("jobs", {}).values())
+            if s["iterations"] + pending >= b["max_iterations"]:
+                raise BudgetExceededError("Iteration limit including active reservations")
+        if b["max_total_usd"] is not None and (s["spent_usd"] + held + est) > b["max_total_usd"]:
             raise BudgetExceededError(
                 f"Project {self.spec.project_id!r} exceeded money cap: "
                 f"${s['spent_usd']:.4f} + ${est:.4f} > ${b['max_total_usd']:.4f}"
