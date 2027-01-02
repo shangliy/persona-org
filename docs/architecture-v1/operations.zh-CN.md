@@ -108,7 +108,15 @@ python3.12 docs/architecture-v1/verify.py docs/architecture-v1 --public
 
 实验使用本地 Ollama。新运行必须选一个空输出目录，保留原始登记。复核时按具体提交检出对应版本的实验脚本。第一批与第二批规则不同，不可把两个批次合并成同一个指标。
 
-## Leader 否决与补证
+## 项目额度怎么读
+
+在项目目录执行 `porg status --next --json`，对照 `PROJECT.yaml` 的 `budget` 和 `.team/budget_ledger.jsonl`。三个上限分别约束执行次数、计入账本的令牌和外部费用。它们仅用于本地项目调度，不能用来推断个人账户余额。
+
+- `max_iterations` 限制记入项目账本的执行次数。一次团队迭代可包含多次角色执行。退回补证的原回答和更正回答各记一次，合格决策只记一票。外部作业结算也可占一次，未结算的预约会预留名额。
+- `max_total_tokens` 与 `max_total_usd` 分别限制项目令牌与费用。令牌可能包含估算。零费用执行也会使用次数。
+- 达到硬上限后，保留旧账本和运行号。新派工、需计费的补证须先核对授权。只读查看和在独立临时目录运行离线单元测试不会追加该项目的记录。
+
+## 所有否决者的证据要求
 
 在项目中执行 `porg status --next` 查看下一步，执行 `porg status --inbox` 查看人工裁决。计划交接时，Leader 可用下面的请求退回未完成的提案。请替换身份和版本。
 
@@ -116,7 +124,13 @@ python3.12 docs/architecture-v1/verify.py docs/architecture-v1 --public
 {"action":"return","actor":"arch_dev","revision":"REV","reason":"工程负责人同时承担最终验收","suggestions":["给最终验收另派只读评审者，并核对实际派工中的身份。"]}
 ```
 
-在模型回执中，Advisor 和已授权的 Leader 必须在否决时说明问题，并给出至少一步独立的修正建议。以生成的 prompt 为准。软件评审使用 `rationale` 和 `action_plan`，论文、GTM 和内容使用 `rationale` 和 `revision_plan`，AutoResearch 使用 `summary` 和 `suggestions`。已有裁决权限、允许的结论及预算约束继续生效。
+所有声明 `decision_contract.veto_power: true` 的角色、Advisor 和已授权的 Team Leader 都遵循同一条规则。只有角色允许的否决结论才会触发检查。自定义否决词应在团队的 `circuit_breakers.negative_verdicts` 中声明。这个规则不会授予新权限，也不会追溯改写历史票。
+
+1. 写明哪项要求未满足及影响。通常用 `rationale`，部分角色使用 `summary`。
+2. 用非空的 `verified_defects` 列出 `requirement`、`counterexample`、`slot` 和 `quote`。引文必须来自本次派工可见的制品版本。盲审按匿名文本核对。决策日志和项目组合信息不能充当证据。
+3. 至少提出一项具体修正和验证方法。字段以派工提示为准。软件架构师使用 `action_plan`，代码盲审使用 `required_fixes`，论文评审使用 `required_fixes_for_accept`，买家使用 `concrete_fixes`，没有对应字段时用 `suggestions`。已有的复现、引用和其他校验继续生效。
+
+有些提案只存在于任务正文。显式指定 `requested_slots=[]` 且提示允许时，可以用 `$task` 引用派工时封存的提案正文。角色说明、私人记忆和输出协议不属于正文。普通派工缺失制品时不能借用这个入口。见[跨角色与并行补证测试](../../tests/test_veto_evidence.py)。
 
 下面是[回归测试](../../tests/test_leader_rejections.py)中的虚构例子。该次派工的 `test_report` 包含原文 “late response was accepted”。系统核对引用所在的输入槽、派工时的摘要和逐字引文。其他项目不能直接使用该证据。
 

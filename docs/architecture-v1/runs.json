@@ -286,5 +286,23 @@
         }
       }
     }
+  },
+  "veto_policy_replay": {
+    "source_commit": "e8f4b09719c8b95f7d242e55a79edad5bb283dd4",
+    "source_tree": "fe2293243302ba2e04c8f6f6e5f9ea14de3e26e4",
+    "event": 255,
+    "original_event": 232,
+    "decision": "a0feb4a42c45ebb0032b6289d18266865fa67a9f4ac4997440e011880bf14b0e",
+    "original_verdict": "REJECT",
+    "mode": "offline validation only",
+    "missing": [
+      "rationale",
+      "required_fixes",
+      "verified_defects"
+    ],
+    "new_reviews": 0,
+    "ledger_changed": false,
+    "historical_vote_changed": false,
+    "independently_reviewed": false
   }
 }
