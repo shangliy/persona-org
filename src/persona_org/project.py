@@ -665,6 +665,16 @@ def organization_research(goal: str) -> bool:
 
     if learned_research(text) or development_trace(text):
         return True
+    # An explicit redesign of porg's organization also needs research, even
+    # when the user never calls it self-improvement.
+    if not re.search(r"文档|页面|已知错误|\b(?:docs?|documentation|typos?)\b", text) and re.search(
+        rf"(?:改进|优化|重构|重新设计)\s*(?:我们的\s*)?{product}\s*的?\s*"
+        rf"(?:组织(?:与分工|形式|架构|方案|方式)|组队(?:策略|方式|流程)|团队(?:分工|协作|交接))|"
+        rf"\b(?:improve|redesign|optimi[sz]e)\s+{product}(?:'s)?\s+"
+        rf"(?:team (?:designs?|handoffs?|structure|coordination)|staffing (?:strateg(?:y|ies)|process))\b",
+        text,
+    ):
+        return True
     return bool(re.search(
         rf"{product}\s*(?:的|进行|实现|:)?\s*(?:持续|长期|不断|自动)?\s*(?:自己优化自己|自我?优化|自我改进|自我进化|self[ -]improv\w*)|"
         rf"\bself[ -]improv\w*\s+(?:of\s+)?{product}|"

@@ -214,3 +214,36 @@ def test_missing_delivery_channel_blocks_start(tmp_path, pool, role, slot):
     assert any(g["role"] == role and slot in g["reason"] and not g["advisory"]
                for g in preview["team_plan"]["gaps"])
     assert start_project(EN, **opts, auto_approve_criteria=True, dry_run_fixtures={})["run_result"] is None
+
+
+@pytest.mark.parametrize("goal", [
+    "改进 porg 组织与分工，消除重复交接，并验证旧流程不会回退。",
+    "我想优化我们的 porg 的组织形式",
+    "Improve porg team handoffs and replay old failures to check for regressions.",
+    "Redesign persona-org's staffing strategy.",
+])
+def test_organization_changes_have_executable_research_and_qa(goal, pool, tmp_path):
+    from persona_org.coverage import reconcile
+    pool.create("scout", persona="research_scientist")
+    root = tmp_path / "work"
+    plan = start_project(goal, dest=root, auto_staff=True, budget_usd=0)["team_plan"]
+    report = reconcile(TaskScheduler(root, workspace_root=root))
+    assert not [gap for gap in plan["gaps"] if not gap["advisory"]]
+    assert [d["role"] for d in report["duties"]] == [
+        "research_scientist", "blind_reviewer", "architect", "engineer", "qa_scout",
+    ]
+    assert all(d["status"] == "planned" for d in report["duties"])
+    assert report["acceptance"] == "unverified"
+    roles = [role.role_id for role in _infer_domain_roles(goal)[1]]
+    assert "research_scientist" in roles and "qa_scout" in roles
+
+
+@pytest.mark.parametrize("goal", [
+    "只修复 porg 组织分工页面的链接",
+    "优化 porg 的 README，介绍组织形式",
+    "Improve porg team handoffs documentation only",
+    "Use porg to improve team handoffs at another company",
+])
+def test_unrelated_changes_keep_the_short_route(goal, pool):
+    from persona_org.project import organization_research
+    assert not organization_research(goal)
