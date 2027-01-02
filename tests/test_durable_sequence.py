@@ -16,7 +16,10 @@ SOURCE = (Path(__file__).parents[1] / "examples/readme_sequence.org.py").read_te
 HANDOFF = {"verdict": "TASK_DONE", "summary": "README brief"}
 PATCH = {"verdict": "PATCH_READY", "changes_made": ["intro"], "verification_summary": "checked"}
 APPROVE = {"verdict": "APPROVE", "severity": "none", "findings": [], "required_fixes": []}
-REVISE = {**APPROVE, "verdict": "REQUEST_CHANGES", "required_fixes": ["add one example"]}
+REVISE = {**APPROVE, "verdict": "REQUEST_CHANGES", "required_fixes": ["add one example"],
+          "rationale": "An example is missing from the revision.",
+          "verified_defects": [dict(requirement="Show installation", slot="page", quote="Example",
+                                    counterexample="A new reader cannot find a command to run.")]}
 
 
 def load(path):

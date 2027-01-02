@@ -110,7 +110,10 @@ def test_trace_auditor_receives_runtime_index_even_if_chronology_omits_a_failed_
     failed = s.prepare_step("dev_cycle", persona_name="blind_reviewer",
                             protocol="BLIND_REVIEW", task_prompt="Review")
     s.ingest_response(failed["run_id"], dict(verdict="REQUEST_CHANGES", severity="high",
-                      findings=["private reviewer statement"], required_fixes=["repair"]),
+                      findings=["private reviewer statement"], required_fixes=["Add a duplicate submission check."],
+                          rationale="The patch does not test duplicate work.",
+                          verified_defects=[dict(requirement="Settle only once", slot="diff",
+                                                 quote="+reconcile requests", counterexample="Submit the same job twice.")]),
                       model_family="qwen", provider_name="fixture")
     call(s, "repair", reason="missing control")
     for role in ROLES[3:-1]:

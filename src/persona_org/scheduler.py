@@ -15,8 +15,8 @@ from .context import ContextAssembler
 from .memory import MemoryManager, T3CommitHook
 from .people import PeopleRegistry, PersonRuntime
 from .project import BudgetExceededError, ProjectRuntime
-from .leader_review import DEFAULT_NEGATIVE_VERDICTS
-from .protocols import LeaderEvidenceRequired, ProseOnlyRebuttalError, ProtocolEngine, ValidatorViolationError
+from .leader_review import DEFAULT_NEGATIVE_VERDICTS, can_veto
+from .protocols import VetoEvidenceRequired, ProseOnlyRebuttalError, ProtocolEngine, ValidatorViolationError
 from .spec import (
     PersonaSpec,
     TeamSpec,
@@ -467,10 +467,10 @@ class TaskScheduler:
             if protocol and protocol != raw["protocol"]:
                 raise ValueError("Sequence protocol mismatch")
         persona = self.personas[raw["persona"]]
-        if persona.role_type == "advisor" or raw.get("team_leader"):
+        if can_veto(persona, raw.get("team_leader")):
             if any(row.get("record_type") == "DECISION" and row.get("run_id") == run_id
                    for row in self.bb.read_decisions()):
-                raise ValueError("Leader review already resolved")
+                raise ValueError("Review already resolved")
             if self.project and run_id in self.load_state().get("decision_evidence", {}):
                 self.project.reload()
                 self.project.check_budget()
@@ -570,11 +570,10 @@ class TaskScheduler:
                 )
             raise
         except ValidatorViolationError as exc:
-            if isinstance(exc, LeaderEvidenceRequired):
+            if isinstance(exc, VetoEvidenceRequired):
                 state = self.load_state()
-                state.setdefault("decision_evidence", {})[run_id] = {
-                    "reason": str(exc), "response_sha256": canonical_sha256(response),
-                }
+                state.setdefault("decision_evidence", {}).setdefault(run_id, {}).update(
+                    reason=str(exc), response_sha256=canonical_sha256(response))
                 self._save_state(state)
                 if charge:
                     from .leader_review import record_return
@@ -590,7 +589,13 @@ class TaskScheduler:
             raise
 
         state = self.load_state()
-        state.get("decision_evidence", {}).pop(run_id, None)
+        returned = state.get("decision_evidence", {}).pop(run_id, {})
+        batch = returned.get("parallel_reviews")
+        if batch:
+            # The last corrected review resolves the original parallel round once.
+            defer_batch_state = any(r in state["decision_evidence"] for r in batch)
+            siblings = [r for r in self.bb.read_decisions()
+                        if r.get("record_type") == "DECISION" and r.get("run_id") in batch]
         state.setdefault("last_model_by_persona", {})[persona.name] = norm_fam
         pending_runs = [str(r) for r in (state.get("pending_run_ids") or []) if r]
         if not pending_runs and state.get("pending_run_id"):
@@ -1189,6 +1194,7 @@ class TaskScheduler:
         pending_status = "COMPLETED"
         actual_families_by_role: dict[str, str] = {}
         completed_persona_verdicts: list[str] = []
+        incomplete: list[VetoEvidenceRequired] = []
 
         for item, res, _ in raw_results:
             if item["kind"] == "gate":
@@ -1229,24 +1235,29 @@ class TaskScheduler:
                                 f"{item['persona']!r} ({norm_actual}) matched sibling {dep!r} ({actual_families_by_role[dep]})"
                             )
                     actual_families_by_role[item["persona"]] = norm_actual
-                    ingested = self.ingest_response(
-                        bundle["run_id"],
-                        res["response"],
-                        model_family=res["model_family"],
-                        protocol=bundle["protocol"],
-                        provider_name=res.get("provider"),
-                        model_id=res.get("model_id"),
-                        isolation_mode=res.get("isolation_mode"),
-                        usage=res.get("usage"),
-                        cost_usd=res.get("cost_usd"),
-                        defer_batch_state=True,
-                        rebuttal_baseline_digests=(
-                            pre_batch_digests if bundle["protocol"] == "EVIDENCE_REBUTTAL" else None
-                        ),
-                        rebuttal_prior_decision_id=(
-                            pre_batch_prior_id if bundle["protocol"] == "EVIDENCE_REBUTTAL" else None
-                        ),
-                    )
+                    try:
+                        ingested = self.ingest_response(
+                            bundle["run_id"],
+                            res["response"],
+                            model_family=res["model_family"],
+                            protocol=bundle["protocol"],
+                            provider_name=res.get("provider"),
+                            model_id=res.get("model_id"),
+                            isolation_mode=res.get("isolation_mode"),
+                            usage=res.get("usage"),
+                            cost_usd=res.get("cost_usd"),
+                            defer_batch_state=True,
+                            rebuttal_baseline_digests=(
+                                pre_batch_digests if bundle["protocol"] == "EVIDENCE_REBUTTAL" else None
+                            ),
+                            rebuttal_prior_decision_id=(
+                                pre_batch_prior_id if bundle["protocol"] == "EVIDENCE_REBUTTAL" else None
+                            ),
+                        )
+                    except VetoEvidenceRequired as exc:
+                        # Siblings already ran. Preserve their decisions and cost before returning the error.
+                        incomplete.append(exc)
+                        continue
                     v_str = (ingested.get("decision") or {}).get("verdict")
                     if v_str:
                         completed_persona_verdicts.append(str(v_str))
@@ -1280,6 +1291,16 @@ class TaskScheduler:
                             "run_id": bundle["run_id"],
                         }
                     )
+
+        if incomplete:
+            state = self.load_state()
+            runs = [item["bundle"]["run_id"] for item, res, _ in raw_results
+                    if item["kind"] == "persona" and res.get("status") == "COMPLETED"]
+            for run in runs:
+                if run in state["decision_evidence"]:
+                    state["decision_evidence"][run]["parallel_reviews"] = runs
+            self._save_state(state)
+            raise incomplete[0]
 
         # Batch-level circuit-breaker & rejected_rounds update (once per parallel batch, never per branch!)
         if completed_persona_verdicts:

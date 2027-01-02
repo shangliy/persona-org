@@ -52,6 +52,9 @@ workflow = Loop(name="main", steps=[
         "verdict": "REQUEST_CHANGES",
         "severity": "P1",
         "findings": valid_fixes,
+        "rationale": "The new draft drops the success rate.",
+        "verified_defects": [dict(requirement="Keep the prior success rate", slot="draft",
+                                  quote="delta_pass_rate=-0.111", counterexample="Rerun the development probe.")],
         "required_fixes": valid_fixes,
     }
     engine.validate_response(rev_spec, "BLIND_REVIEW", resp_ok)

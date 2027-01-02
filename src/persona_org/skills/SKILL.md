@@ -154,7 +154,8 @@ porg status --next --json                        # deterministic next action
 porg status --doctor                             # environment health check
 porg status --inbox                              # pending HITL decisions & memory proposals
 # REQUEST_DECISION_EVIDENCE keeps the original run open. Return the validation errors
-# to its Leader and request a reason, cited defect and actionable corrections.
+# to the original veto holder. Require a reason, concrete fixes and verified_defects
+# with requirement, counterexample, slot and literal quote. Respect BUDGET_LIMIT.
 # Review each historical MISSING rejection individually. Never infer human consent.
 
 # 5. `porg people`: Talent pool, FTS5 memory, Skills & portable bundles

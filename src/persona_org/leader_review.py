@@ -20,32 +20,42 @@ DEFAULT_NEGATIVE_VERDICTS = frozenset(
 
 def negative_verdicts(team):
     return DEFAULT_NEGATIVE_VERDICTS.union(
-        team.circuit_breakers.get("negative_verdicts") or (), {"GOAL_REJECTED", "ROLLBACK_AND_PIVOT"}
+        team.circuit_breakers.get("negative_verdicts") or (),
+        {"GOAL_REJECTED", "ROLLBACK_AND_PIVOT", "REVISE", "NOISE_OR_TAX_REGRESSION", "REWARD_HACK_DETECTED"},
     )
+
+
+def can_veto(persona, team_leader=False):
+    return persona.role_type == "advisor" or team_leader or persona.decision_contract.get("veto_power", False)
+
+
+def veto_verdicts(team, persona, team_leader=False):
+    if not can_veto(persona, team_leader):
+        return set()
+    return negative_verdicts(team).intersection(persona.decision_contract["verdicts"])
 
 
 def fields(persona):
     required = persona.decision_contract["required_fields"]
     reason = "summary" if "summary" in required and "rationale" not in required else "rationale"
-    actions = next((k for k in ("action_plan", "revision_plan", "next_actions", "killer_control_required")
-                    if k in required), "suggestions")
-    return reason, actions, "verified_defects" in required
+    choices = ("action_plan", "revision_plan", "next_actions", "killer_control_required",
+               "required_fixes", "required_fixes_for_accept", "concrete_fixes")
+    # execution_proven reserves required_fixes for structured reproduction records.
+    if "execution_proven" in (persona.decision_contract.get("validators") or ()):
+        choices = tuple(k for k in choices if k != "required_fixes")
+    return reason, next((k for k in choices if k in required), "suggestions")
 
 
 def instructions(team, persona, team_leader):
-    if persona.role_type != "advisor" and not team_leader:
-        return []
-    negative = sorted(set(persona.decision_contract["verdicts"]) & negative_verdicts(team))
+    negative = sorted(veto_verdicts(team, persona, team_leader))
     if not negative:
         return []
-    reason, actions, defects = fields(persona)
-    rules = [f"For {', '.join(negative)}, explain the unmet requirement and impact in {reason}. "
-             f"Supply {actions} as a nonempty list of concrete corrective steps including how to verify the fix."]
-    if defects:
-        rules.append("Each verified_defects entry must give requirement, counterexample, slot and quote "
-                     "as strings. Cite a literal excerpt from a supplied artifact, excluding decisions and "
-                     "portfolio. At least one such defect is required for rejection.")
-    return rules
+    reason, actions = fields(persona)
+    return [f"For {', '.join(negative)}, explain the unmet requirement and impact in {reason}. "
+            f"Supply {actions} as a nonempty list of concrete corrective steps including how to verify the fix.",
+            "Include a nonempty verified_defects list. Each entry must give requirement, counterexample, "
+            "slot and quote as strings. Cite a literal excerpt from a supplied artifact, excluding decisions "
+            "and portfolio. Use the visible anonymized text. If evidence is missing, request it before voting."]
 
 
 def substantive(value):
@@ -63,38 +73,61 @@ def suggestions(payload, name):
     return steps if isinstance(steps, list) else []
 
 
+def explanation(value):
+    """A single machine label is not an explanation. Allow languages without spaces."""
+    return substantive(value) and not (value.strip().isascii() and value.strip().isidentifier())
+
+
 def feedback_errors(payload, reason, actions):
     why = payload.get(reason)
-    errors = [] if substantive(why) else [f"{reason}: explain which requirement fails and why"]
+    errors = [] if explanation(why) else [f"{reason}: explain which requirement fails and why"]
     steps = suggestions(payload, actions)
-    if not steps or any(not substantive(step) or step.strip().casefold() == str(why).strip().casefold()
+    if not steps or any(not explanation(step) or step.strip().casefold() == str(why).strip().casefold()
                         for step in steps):
         errors.append(f"{actions}: supply at least one distinct corrective step")
     return errors
 
 
 def rejection_errors(persona, payload, bundle, bb):
-    reason, actions, defects = fields(persona)
+    reason, actions = fields(persona)
     errors = feedback_errors(payload, reason, actions)
-    if not defects:
-        return errors
     findings = payload.get("verified_defects")
     if not isinstance(findings, list) or not findings:
         return errors + ["verified_defects: cite at least one defect"]
     inputs = (bundle or {}).get("input_digests", {})
     for item in findings:
-        if not isinstance(item, dict) or not all(substantive(item.get(k)) for k in
-                                                ("requirement", "counterexample", "slot", "quote")):
+        if (not isinstance(item, dict)
+                or not all(explanation(item.get(k)) for k in ("requirement", "counterexample"))
+                or not all(substantive(item.get(k)) for k in ("slot", "quote"))):
             errors.append("verified_defects: provide requirement, counterexample, slot and quote")
             continue
         slot = item["slot"]
-        if slot in ("decisions", "portfolio") or slot not in inputs:
+        if slot in ("decisions", "portfolio"):
+            errors.append("verified_defects: cite a public work artifact")
+            continue
+        if bundle is None:
+            # Schema validation only. Recording a decision always supplies a packet.
+            continue
+        if slot == "$task" and not inputs and bundle.get("inline_task_span"):
+            from .spec import canonical_sha256
+            prompt = bb.bundles_dir / bundle["run_id"] / "prompt.md"
+            text = prompt.read_text(encoding="utf-8") if prompt.is_file() else ""
+            start, end = bundle["inline_task_span"]
+            if canonical_sha256(text) != bundle["prompt_sha256"] or item["quote"] not in text[start:end]:
+                errors.append("verified_defects: cite the original inline proposal")
+            continue
+        if slot not in inputs:
             errors.append("verified_defects: cite an artifact supplied to this run")
             continue
         current = bb.read_verified_slot(slot)
         if not current or current["sha256"] != inputs[slot]:
             errors.append(f"verified_defects: {slot} changed since dispatch, request fresh review")
-        elif item["quote"] not in current["text"]:
+            continue
+        visible = current["text"]
+        if bundle.get("anonymized"):
+            from .context import _anonymize_text
+            visible, _ = _anonymize_text(visible, work_dir=bb.work_dir, workspace_root=bb.workspace_root)
+        if item["quote"] not in visible:
             errors.append(f"verified_defects: quote missing from {slot}")
     return errors
 

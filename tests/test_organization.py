@@ -106,7 +106,10 @@ def test_repair_preserves_veto_and_rechecks_dependents(project):
     packet = sched.prepare_step("dev_cycle", persona_name="blind_reviewer",
                                 protocol="BLIND_REVIEW", task_prompt="Test changes")
     sched.ingest_response(packet["run_id"], dict(verdict="REQUEST_CHANGES", severity="high",
-                          findings=["negative control missing"], required_fixes=["add one"]),
+                          findings=["negative control missing"], required_fixes=["Add a duplicate submission check."],
+                          rationale="The patch does not test duplicate work.",
+                          verified_defects=[dict(requirement="Settle only once", slot="diff",
+                                                 quote="implemented with regression test", counterexample="Submit the same job twice.")]),
                           model_family="qwen", provider_name="fixture")
     assert reconcile(sched)["acceptance"] == "rejected"
     assert compute_next_action(sched)["action"] == "REPAIR_REQUIRED"

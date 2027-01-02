@@ -48,6 +48,12 @@ def trial(tmp_path, pool):
 def respond(ws, proposal, verdict="APPROVE"):
     bundle = decide(ws, "review", proposal)
     response = dict(verdict=verdict, severity="none", findings=[], required_fixes=[])
+    if verdict == "REQUEST_CHANGES":
+        response.update(rationale="Matching a literal topic can select unrelated tasks.",
+                        required_fixes=["Test the rule against unrelated projects."],
+                        verified_defects=[dict(requirement="Scope research to organization changes",
+                                               slot="$task", quote="schedule research before implementation",
+                                               counterexample="A spelling fix also mentions this topic.")])
     return TaskScheduler(ws, workspace_root=ws).ingest_response(
         bundle["run_id"], response, model_family="openai")
 

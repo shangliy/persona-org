@@ -21,7 +21,10 @@ from persona_org.workflow_contract import director, validate_workflow
 SOURCE = (Path(__file__).parents[1] / "examples/loop_retrospect.org.py").read_text()
 PATCH = {"verdict": "PATCH_READY", "changes_made": ["intro"], "verification_summary": "checked"}
 PASS = {"verdict": "APPROVE", "severity": "none", "findings": [], "required_fixes": []}
-REVISE = {**PASS, "verdict": "REQUEST_CHANGES", "required_fixes": ["add example"]}
+REVISE = {**PASS, "verdict": "REQUEST_CHANGES", "required_fixes": ["add example"],
+          "rationale": "An example is missing from the revision.",
+          "verified_defects": [dict(requirement="Show installation", slot="page", quote="Revision",
+                                    counterexample="A new reader cannot find a command to run.")]}
 
 
 @pytest.fixture(autouse=True)

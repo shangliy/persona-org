@@ -87,6 +87,8 @@ def test_non_software_leader_and_custom_negative_verdict(review):
     with pytest.raises(ValidatorViolationError, match="revision_plan"):
         sched.protocols.validate_response(advisor, "VERDICT", vote)
     vote["revision_plan"] = ["Remove the claim and verify the remaining copy against the source."]
+    vote["verified_defects"] = [dict(requirement="Only advertise supported claims", slot="page",
+                                     quote="100% effective", counterexample="Try a case where the tool failed.")]
     assert sched.protocols.validate_response(advisor, "VERDICT", vote) == vote
     regular = dict(verdict="READY", rationale="", revision_plan=[])
     assert sched.protocols.validate_response(advisor, "VERDICT", regular) == regular
@@ -135,8 +137,8 @@ def test_delegated_leader_and_custom_negative_verdict(review):
     assert engine.validate_response(persona, "VERDICT", vote) == vote
     with pytest.raises(ValidatorViolationError, match="suggestions"):
         engine.validate_response(persona, "VERDICT", vote, bundle={"team_leader": True})
-    vote["suggestions"] = ["Deduplicate subjects and rerun the overlap test."]
-    assert engine.validate_response(persona, "VERDICT", vote, bundle={"team_leader": True}) == vote
+    vote.update(summary=REASON, suggestions=[STEP], verified_defects=[DEFECT])
+    assert engine.validate_response(persona, "VERDICT", vote, bundle=dict(packet, team_leader=True)) == vote
 
 
 @pytest.mark.parametrize("limit", [1, 6])
@@ -170,7 +172,14 @@ def test_shipped_advisors_require_feedback(tmp_path, team, role, verdict, reason
     from pathlib import Path
     from persona_org import TaskScheduler, scaffold_workspace
     scaffold_workspace(team, tmp_path)
-    (tmp_path / "test_report.txt").write_text("FAIL: late response was accepted")
+    slot, filename = {
+        "auto-research": ("protocol", "PROTOCOL.md"), "paper-iteration": ("manuscript", "paper/main.tex"),
+        "gtm-brand": ("draft", "draft.md"), "research-team": ("pitch", "pitch.md"),
+        "content-creator": ("script", "script.md"), "rsi-library-dev": ("harness_diff", "harness.diff"),
+    }.get(team, ("test_report", "test_report.txt"))
+    artifact = tmp_path / filename
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    artifact.write_text("FAIL: late response was accepted")
     sched = TaskScheduler(tmp_path, workspace_root=tmp_path)
     route = next(name for name, route in sched.team.task_routes.items()
                  if any(step.get("persona") == role for step in route["steps"]))
@@ -182,9 +191,7 @@ def test_shipped_advisors_require_feedback(tmp_path, team, role, verdict, reason
     vote.update(verdict=verdict)
     with pytest.raises(ValidatorViolationError, match=actions):
         sched.protocols.validate_response(persona, packet["protocol"], vote, bundle=packet)
-    vote.update({reason: REASON, actions: [STEP]})
-    if "verified_defects" in vote:
-        vote["verified_defects"] = [DEFECT]
+    vote.update({reason: REASON, actions: [STEP], "verified_defects": [dict(DEFECT, slot=slot)]})
     assert sched.protocols.validate_response(persona, packet["protocol"], vote, bundle=packet) == vote
 
 

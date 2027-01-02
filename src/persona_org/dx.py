@@ -10,7 +10,7 @@ import shlex
 from typing import Any
 
 from . import planning, readme_studio
-from .leader_review import fields, negative_verdicts, suggestions, feedback_errors
+from .leader_review import fields, veto_verdicts, suggestions, feedback_errors
 from .project import BudgetExceededError, DEFAULT_CRITERIA, ProjectRuntime, infer_template_for_goal
 from .providers import ProviderError, ProviderRegistry
 from .scheduler import TaskScheduler
@@ -105,18 +105,18 @@ def collect_inbox(sched: TaskScheduler) -> dict[str, Any]:
                     "rationale": payload.get("rationale", ""),
                     "recorded_at": row.get("recorded_at"),
                 }
-                if row.get("leader_feedback_checked") or (
-                        row.get("role_type") == "advisor" and row.get("verdict") in negative_verdicts(sched.team)):
-                    persona = sched.personas.get(row["persona"])
-                    reason, actions, defects = fields(persona) if persona else ("rationale", "suggestions", False)
+                persona = sched.personas.get(row["persona"])
+                checked = row.get("veto_feedback_checked") or row.get("leader_feedback_checked")
+                if checked or (persona and row.get("verdict") in veto_verdicts(sched.team, persona)):
+                    reason, actions = fields(persona) if persona else ("rationale", "suggestions")
                     findings = payload.get("verified_defects")
                     missing = feedback_errors(payload, reason, actions) or (
-                        defects and (not isinstance(findings, list) or not findings))
+                        not isinstance(findings, list) or not findings)
                     entry.update(
                         rationale=payload.get(reason, ""),
                         suggestions=suggestions(payload, actions),
                         verified_defects=findings if isinstance(findings, list) else [],
-                        evidence_status="CHECKED" if row.get("leader_feedback_checked") else
+                        evidence_status="CHECKED" if checked else
                                         "MISSING" if missing else "UNVERIFIED",
                     )
                 pending_decisions.append(entry)

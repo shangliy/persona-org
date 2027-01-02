@@ -285,12 +285,17 @@ class ContextAssembler:
                 sections.extend(mount_lines)
 
         from .leader_review import instructions
+        rules = instructions(self.team, persona, team_leader)
+        # An explicit empty allowlist denotes an inline proposal, not a missing artifact.
+        inline = bool(rules and requested_slots == [] and task_prompt.strip())
+        if inline:
+            rules.append("For this inline proposal cite the task text with slot $task.")
         sections.extend(
             [
                 "",
                 "## Decision & Output Contract (MUST RETURN VALID JSON ONLY)",
                 json.dumps(persona.decision_contract, indent=2, ensure_ascii=False),
-                *instructions(self.team, persona, team_leader),
+                *rules,
                 "",
                 f"## Task Route: `{task_route}`",
                 task_prompt.strip(),
@@ -401,6 +406,16 @@ class ContextAssembler:
             "prompt_path": str(prompt_path),
             "prompt_sha256": canonical_sha256(prompt_text),
         }
+        if inline:
+            task = task_prompt.strip()
+            if anonymize:
+                task, _ = _anonymize_text(task, work_dir=self.bb.work_dir, workspace_root=self.bb.workspace_root)
+            # Seal only the task's range. Other prompt sections may contain private memory.
+            marker = f"## Task Route: `{task_route}`\n\n"
+            if anonymize:
+                marker, _ = _anonymize_text(marker, work_dir=self.bb.work_dir, workspace_root=self.bb.workspace_root)
+            start = prompt_text.index(marker + task) + len(marker)
+            core["inline_task_span"] = [start, start + len(task)]
         bundle = {
             **core,
             "bundle_sha256": canonical_sha256(core),

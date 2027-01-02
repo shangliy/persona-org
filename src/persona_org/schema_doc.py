@@ -94,6 +94,7 @@ def _schema_ingest() -> dict[str, Any]:
     envelope = {
         "verdict": "Required string matching persona.decision_contract.verdicts",
         "required_fields": "Must satisfy every key in persona.decision_contract.required_fields",
+        "veto": "Negative votes by a veto holder, Advisor or delegated Leader require a reason, corrective steps and verified_defects with requirement, counterexample, slot and quote.",
         "HANDOFF": "Optional compressed_brief/summary capped at team.protocols.handoff_max_tokens",
         "EVIDENCE_REBUTTAL": "Requires >= 1 watched slot SHA-256 digest change since prior verdict (else ProseOnlyRebuttalError)",
         "TOURNAMENT_JUDGE": "Requires anonymize_sources=True and non-empty string 'winner' (unless verdict is REJECT/REJECT_BOTH)",
@@ -115,7 +116,7 @@ def _schema_ingest() -> dict[str, Any]:
             "",
             "## Validation Rules",
             "- Response must be a JSON object containing `verdict` + all `decision_contract.required_fields`.",
-            "- Advisor or delegated Leader rejection requires a reason and concrete corrective steps in the action field named by the prompt. For verified_defects, give a requirement, counterexample, input slot and exact quote.",
+            "- For veto_power roles, Advisors and delegated Leaders, a rejection requires a reason, corrective steps in the named action field and nonempty verified_defects. Cite a requirement, counterexample, supplied input slot and exact quote.",
             "- `evidence_anchor_required`: every finding/fix item must include a file/line/slot/backtick anchor.",
             "- `epistemic_tags`: claims must carry `[OBSERVED]`, `[EXTRACTED]`, `[INFERRED]`, or `[UNKNOWN]`.",
             "- `prose_anti_slop`: rejects banned AI-slop phrasing and >50% bold walls.",
