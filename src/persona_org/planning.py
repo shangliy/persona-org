@@ -136,9 +136,12 @@ def propose(sched: TaskScheduler, team: dict, route: str, rounds: int) -> dict:
         if (role in assigned and assigned[role] not in creators and persona
                 and persona.tools["mode"] == "read_only" and persona.context_contract["anonymize_sources"]):
             reviewers.append({"role": role, "person_id": assigned[role]})
+    from .coverage import requirements
+    from .durable import _plan
     primary, alternative, evidence = _strategy(sched.team.name, goal["statement"], studio, zh)
     return {
         "language": "zh" if zh else "en",
+        "binding": _plan(sched, route), "requirements": requirements(sched, route, stages),
         "execution": "host" if studio else "scheduler",
         "route": route, "stages": stages, "capabilities": capabilities,
         "independent_reviewers": reviewers,

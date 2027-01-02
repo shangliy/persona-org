@@ -326,6 +326,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_stat.add_argument("--work-dir", type=Path, default=None)
     p_stat.add_argument("--board", action="store_true", help="Render terminal Kanban board")
+    p_stat.add_argument("--coverage", action="store_true", help="Reconcile planned duties with task receipts")
     p_stat.add_argument("--watch", action="store_true", help="Continuously refresh terminal board")
     p_stat.add_argument("--interval", type=float, default=2.0)
     p_stat.add_argument("--web", action="store_true", help="Launch local Looseleaf Web Kanban UI (127.0.0.1)")
@@ -2217,6 +2218,9 @@ def main(argv: list[str] | None = None) -> int:
             return _emit({"phase": route, **out}, pretty_kind="go", as_json=args.as_json)
 
         if args.action == "status":
+            if args.coverage:
+                from .coverage import reconcile
+                return _emit(reconcile(sched))
             if getattr(args, "show_next", False):
                 return _emit(compute_next_action(sched), pretty_kind="next", as_json=args.as_json)
             if getattr(args, "show_inbox", False):

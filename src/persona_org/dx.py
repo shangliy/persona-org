@@ -861,6 +861,9 @@ def start_project(
     needs = review_needs(" ".join([saved_goal, *map(str, created["acceptance_criteria"])])) if planned else {}
     if planned and needs_organization_research(sched):
         needs["research_scientist"] = "Compare organization alternatives and replay historical failures"
+    from .staffing import TRACE_DELIVERY, needs_trace
+    if planned and needs_trace(sched):
+        needs.update({r: desc for r, (_, desc) in TRACE_DELIVERY.items()})
     if auto_staff and not mismatch:
         sched = prepare_reviews(sched, needs)
         final_assignments = _auto_staff_project(sched)

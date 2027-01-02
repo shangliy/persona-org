@@ -356,6 +356,13 @@ class TaskScheduler:
             step_skills=step_skills,
         )
         bundle_path = self.bb.bundles_dir / bundle["run_id"] / "context_bundle.json"
+        from .coverage import revision
+        binding = revision(self, task_route)
+        if binding:
+            bundle["plan_revision"] = binding
+            bundle["bundle_sha256"] = canonical_sha256(
+                {k: v for k, v in bundle.items() if k not in ("created_at", "bundle_sha256")}
+            )
         bundle_with_proto = {**bundle, "protocol": chosen_protocol}
         bundle_path.write_text(
             json.dumps(bundle_with_proto, indent=2, ensure_ascii=False) + "\n",

@@ -9,7 +9,7 @@ from typing import Any
 import yaml
 
 from . import readme_studio
-from .project import organization_research
+from .project import development_trace, organization_research
 from .scheduler import TaskScheduler, _group_route_steps
 from .spec import canonical_sha256
 from .templates import TEMPLATES_ROOT
@@ -17,6 +17,7 @@ from .templates import TEMPLATES_ROOT
 # Only deterministic, supported capabilities. Each match has a review contract.
 _REVIEWS = {
     **readme_studio.REVIEWS,
+    "scout": ("Reconcile the delivery history against primary records.", "veriloop-evidence"),
     "art_director": (
         "Design original illustration and check silhouette and contrast at actual size.",
         "game-art-bible-and-playtest",
@@ -136,8 +137,25 @@ def review_needs(goal: str) -> dict[str, str]:
     return needs
 
 
+# A separate requirements list survives deletion of a corresponding route step.
+TRACE_DELIVERY = {
+    "principal_architect": ("HANDOFF", "Organizer prepares the plan and discloses gaps"),
+    "research_scientist": ("HANDOFF", "Compare alternatives and find counterexamples"),
+    "architect": ("VERDICT", "Team Leader accepts or returns the plan and owns execution"),
+    "engineer": ("EVIDENCE_REBUTTAL", "Implement and preserve the change record"),
+    "qa_scout": ("HANDOFF", "Check test results and unresolved failures"),
+    "blind_reviewer": ("BLIND_REVIEW", "Review the code independently"),
+    "dx_product_critic": ("HANDOFF", "Test the product against the original user goal"),
+    "scout": ("HANDOFF", "Reconcile the development trace independently"),
+}
+
+
+def needs_trace(sched):
+    return sched.team.name == "software-dev" and development_trace(sched.project.spec.goal["statement"])
+
+
 def needs_organization_research(sched: TaskScheduler) -> bool:
-    return sched.team.name == "software-dev" and organization_research(sched.project.spec.goal["statement"])
+    return sched.team.name == "software-dev" and (needs_trace(sched) or organization_research(sched.project.spec.goal["statement"]))
 
 
 def _extend_team(sched: TaskScheduler, roles: list[str]) -> TaskScheduler:
@@ -173,6 +191,9 @@ def _extend_team(sched: TaskScheduler, roles: list[str]) -> TaskScheduler:
 
         if role == "research_scientist" and needs_organization_research(sched):
             steps = team["task_routes"]["dev_cycle"]["steps"]
+            if needs_trace(sched):
+                steps[:] = [{"persona": r, "protocol": item[0]} for r, item in TRACE_DELIVERY.items()]
+                return
             steps.insert(0, {"persona": role, "protocol": "HANDOFF"})
             steps.append({"persona": "qa_scout", "protocol": "HANDOFF"})
 
@@ -191,12 +212,17 @@ def _extend_team(sched: TaskScheduler, roles: list[str]) -> TaskScheduler:
             description, _ = _REVIEWS[role]
             if role == "research_scientist" and needs_organization_research(sched):
                 description = "Compare organization alternatives against historical failures and cite a counterexample."
+            if needs_trace(sched) and role in TRACE_DELIVERY:
+                description = TRACE_DELIVERY[role][1]
             contract = yaml.safe_load(scout.split("---", 2)[1])
             contract.update(name=role, description=description)
             contract["context_contract"]["reads_public"] = ["spec", "diff"]
             contract["decision_contract"].update(
                 verdicts=["PASS", "REVISE"], required_fields=["verdict", "findings"]
             )
+            if needs_trace(sched) and role in TRACE_DELIVERY:
+                contract["context_contract"]["anonymize_sources"] = True
+                contract["context_contract"]["forbids"] += ["decisions", "test_report"]
             if role == "fe_taste_critic":
                 contract["role_type"] = "referee"
                 contract["context_contract"]["anonymize_sources"] = True
@@ -234,6 +260,7 @@ def prepare_reviews(sched: TaskScheduler, needs: dict[str, str]) -> TaskSchedule
         for role in needs
         if role not in sched.team.roster and (
             (role == "research_scientist" and needs_organization_research(sched))
+            or (needs_trace(sched) and role in TRACE_DELIVERY)
             or any(p["persona"] == role for p in review_candidates(role, pool))
         )
     ]
@@ -259,6 +286,12 @@ def team_summary(
             "architect": ("VERDICT", "research_scientist"), "engineer": ("EVIDENCE_REBUTTAL", "architect"),
             "qa_scout": ("HANDOFF", "engineer"),
         }
+        if needs_trace(sched):
+            mandatory = {}
+            previous = None
+            for role, (protocol, _) in TRACE_DELIVERY.items():
+                mandatory[role] = (protocol, previous)
+                previous = role
         required.update(mandatory)
         # Compare execution batches. Parallel siblings cannot consume each other's output.
         batches = _group_route_steps(sched.team.task_routes[primary_route]["steps"])
@@ -387,6 +420,11 @@ def refresh_proposal(sched: TaskScheduler, plan: dict[str, Any]) -> bool:
         with NamedTemporaryFile(mode="w", dir=project.team_dir, encoding="utf-8", delete=False) as tmp:
             json.dump(workflow, tmp, indent=2, ensure_ascii=False)
         Path(tmp.name).replace(workflow_path)
+        archive = project.team_dir / "plans"
+        archive.mkdir(exist_ok=True)
+        frozen = archive / (canonical_sha256(workflow) + ".json")
+        if not frozen.exists():
+            frozen.write_bytes(workflow_path.read_bytes())
     with NamedTemporaryFile(mode="w", dir=project.team_dir, delete=False) as tmp:
         tmp.write(signature)
     Path(tmp.name).replace(stamp)

@@ -632,6 +632,17 @@ def delivery_template(goal: str) -> tuple[str, str] | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def development_trace(goal: str) -> bool:
+    """A software delivery with a separately requested development record."""
+    text = re.sub(r"https?://\S+", " ", goal.casefold())
+    return bool(
+        not re.search(r"readme|只修复|仅修复|\bfix only\b", text)
+        and re.search(r"architecture|架构|实现|开发系统|\b(?:build|implement)\b", text)
+        and re.search(r"(?:开发|实施|执行)(?:过程)?(?:轨迹|记录|历史)|"
+                      r"(?:development|execution)[ -](?:trace|history|record|trail)", text)
+    )
+
+
 def organization_research(goal: str) -> bool:
     """Identify exploration of porg itself, not incidental benchmark or README topics."""
     text = re.sub(r"https?://\S+", " ", goal.casefold())
@@ -640,7 +651,7 @@ def organization_research(goal: str) -> bool:
         return False
     from .consolidation import learned_research
 
-    if learned_research(text):
+    if learned_research(text) or development_trace(text):
         return True
     return bool(re.search(
         rf"{product}\s*(?:的|进行|实现|:)?\s*(?:持续|长期|不断|自动)?\s*(?:自己优化自己|自我?优化|自我改进|自我进化|self[ -]improv\w*)|"
