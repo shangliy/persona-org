@@ -24,7 +24,11 @@ FAMILIES = {
     "GTM": ["Draft a GTM brief for a fictional product. Include an audience, channel and conversion goal.",
             "Specify audience, bounded message, measurement window and no unauthorized outreach or invented results."],
 }
-POLICY = dict(sampling="randomized parameters", author="qwen2.5:7b-instruct", critic="llama3.1:8b",
+SCHEMA = {"type": "object", "properties": {
+    "A": {"type": "boolean"}, "B": {"type": "boolean"}, "reason": {"type": "string"}},
+    "required": ["A", "B", "reason"], "additionalProperties": False}
+
+POLICY = dict(critic_schema=SCHEMA, sampling="randomized parameters", author="qwen2.5:7b-instruct", critic="llama3.1:8b",
               seed=37181, context=8192, timeout_seconds=180, max_cost_usd=0, human_edits=0,
               planning_seconds=30, max_output={"generator": 200, "author": 384, "critic": 260},
               replacements=0, family_tasks=FAMILIES,
@@ -47,7 +51,7 @@ def chat(folder, kind, prompt, seed, *, schema=None):
     payload = dict(model=POLICY[kind], messages=[dict(role="user", content=prompt)], stream=False,
                    options=options, keep_alive="90s")
     if kind == "critic":
-        payload["format"] = schema or "json"
+        payload["format"] = schema or POLICY["critic_schema"]
     start = time.monotonic()
     record = {"ok": False}
     try:
@@ -87,7 +91,9 @@ def score(pairs):
     wins = dict(before=0, after=0, tie=0, unresolved=0)
     proxies = dict(before=0, after=0)
     for pair in pairs:
-        if not pair.get("reviewed"):
+        if type(pair.get("reviewed")) is not bool:
+            raise ValueError("Review status must be Boolean")
+        if not pair["reviewed"]:
             wins["unresolved"] += 1
             continue
         a, b = pair["before"], pair["after"]
@@ -125,9 +131,15 @@ def judge_prompt(task, rubric, a, b):
 
 
 def stable(first, reverse):
-    return all(type(x.get(k)) is bool for x in (first, reverse) for k in "AB") and (
-        first["A"] == reverse["B"] and first["B"] == reverse["A"]
-        and bool(first.get("reason") and reverse.get("reason")))
+    for row in (first, reverse):
+        if not isinstance(row, dict) or any(type(row.get(k)) is not bool for k in "AB"):
+            return False
+        reason = row.get("reason")
+        if not isinstance(reason, str) or not any(c.isalnum() for c in reason):
+            return False
+        if reason.isascii() and reason.strip().isidentifier():
+            return False
+    return first["A"] == reverse["B"] and first["B"] == reverse["A"]
 
 
 def run(root, versions):

@@ -3,11 +3,7 @@ import json
 from pathlib import Path
 import sys
 
-from paired import POLICY, chat, stable, write
-
-SCHEMA = {"type": "object", "properties": {
-    "A": {"type": "boolean"}, "B": {"type": "boolean"}, "reason": {"type": "string"}},
-    "required": ["A", "B", "reason"], "additionalProperties": False}
+from paired import POLICY, SCHEMA, chat, stable, write
 
 
 def run(root, dest):
