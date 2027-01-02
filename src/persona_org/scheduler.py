@@ -15,7 +15,8 @@ from .context import ContextAssembler
 from .memory import MemoryManager, T3CommitHook
 from .people import PeopleRegistry, PersonRuntime
 from .project import BudgetExceededError, ProjectRuntime
-from .protocols import ProseOnlyRebuttalError, ProtocolEngine, ValidatorViolationError
+from .leader_review import DEFAULT_NEGATIVE_VERDICTS
+from .protocols import LeaderEvidenceRequired, ProseOnlyRebuttalError, ProtocolEngine, ValidatorViolationError
 from .spec import (
     PersonaSpec,
     TeamSpec,
@@ -52,22 +53,6 @@ def _group_route_steps(steps: list[dict[str, Any]]) -> list[list[dict[str, Any]]
     return batches
 
 
-DEFAULT_NEGATIVE_VERDICTS = frozenset(
-    {
-        "KILL",
-        "Clear Reject",
-        "Borderline Reject",
-        "REJECT",
-        "REJECT_BOTH",
-        "REQUEST_CHANGES",
-        "REJECT_DESIGN",
-        "KILL_ANGLE",
-        "SCRAP_CONCEPT",
-        "PASS_NO_TRUST",
-        "DROP_OFF_HIGH",
-        "NEEDS_REWRITE",
-    }
-)
 DEFAULT_POSITIVE_VERDICTS = frozenset(
     {
         "GO",
@@ -314,6 +299,8 @@ class TaskScheduler:
                 f"Workdir is paused at AWAITING_HUMAN_DECISION ({state['pending_decision_id']}). "
                 "Resolve via `persona-org decide` before continuing."
             )
+        if set(state.get("decision_evidence", {})).intersection(state.get("pending_run_ids", [])):
+            raise RuntimeError("REQUEST_DECISION_EVIDENCE: correct the pending review before new dispatch")
         trip_persona = self.team.circuit_breakers["on_trip_persona"]
         if (
             state["status"] == "CIRCUIT_BROKEN_PIVOT_REQUIRED"
@@ -383,6 +370,7 @@ class TaskScheduler:
             person=person,
             project_id=(self.project.spec.project_id if self.project else None),
             step_skills=step_skills,
+            team_leader=bool(delegation and person and delegation["leader"] == person.spec.person_id),
         )
         bundle_path = self.bb.bundles_dir / bundle["run_id"] / "context_bundle.json"
         from .coverage import revision
@@ -463,6 +451,13 @@ class TaskScheduler:
             if protocol and protocol != raw["protocol"]:
                 raise ValueError("Sequence protocol mismatch")
         persona = self.personas[raw["persona"]]
+        if persona.role_type == "advisor" or raw.get("team_leader"):
+            if any(row.get("record_type") == "DECISION" and row.get("run_id") == run_id
+                   for row in self.bb.read_decisions()):
+                raise ValueError("Leader review already resolved")
+            if self.project and run_id in self.load_state().get("decision_evidence", {}):
+                self.project.reload()
+                self.project.check_budget()
         eligible = raw["model_policy"]["eligible_families"]
         disallowed = set(raw["model_policy"].get("disallowed_families") or ())
         norm_fam = normalize_family(model_family, model=model_id)
@@ -557,7 +552,13 @@ class TaskScheduler:
                     prose_only_rebuttal=True,
                 )
             raise
-        except ValidatorViolationError:
+        except ValidatorViolationError as exc:
+            if isinstance(exc, LeaderEvidenceRequired):
+                state = self.load_state()
+                state.setdefault("decision_evidence", {})[run_id] = {
+                    "reason": str(exc), "response_sha256": canonical_sha256(response),
+                }
+                self._save_state(state)
             if person is not None:
                 person.record_step_outcome(
                     project_id=proj_id,
@@ -569,6 +570,7 @@ class TaskScheduler:
             raise
 
         state = self.load_state()
+        state.get("decision_evidence", {}).pop(run_id, None)
         state.setdefault("last_model_by_persona", {})[persona.name] = norm_fam
         pending_runs = [str(r) for r in (state.get("pending_run_ids") or []) if r]
         if not pending_runs and state.get("pending_run_id"):

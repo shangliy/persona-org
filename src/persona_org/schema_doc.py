@@ -115,6 +115,7 @@ def _schema_ingest() -> dict[str, Any]:
             "",
             "## Validation Rules",
             "- Response must be a JSON object containing `verdict` + all `decision_contract.required_fields`.",
+            "- Advisor or delegated Leader rejection requires a reason and concrete corrective steps in the action field named by the prompt. For verified_defects, give a requirement, counterexample, input slot and exact quote.",
             "- `evidence_anchor_required`: every finding/fix item must include a file/line/slot/backtick anchor.",
             "- `epistemic_tags`: claims must carry `[OBSERVED]`, `[EXTRACTED]`, `[INFERRED]`, or `[UNKNOWN]`.",
             "- `prose_anti_slop`: rejects banned AI-slop phrasing and >50% bold walls.",

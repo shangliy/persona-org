@@ -10,6 +10,7 @@ import uuid
 
 from .blackboard import BlackboardStore
 from .context import estimate_tokens
+from .leader_review import negative_verdicts, rejection_errors
 from .spec import (
     PersonaSpec,
     TeamSpec,
@@ -25,6 +26,10 @@ class ProseOnlyRebuttalError(ValueError):
 
 class ValidatorViolationError(ValueError):
     """Raised when a persona response fails a declarative code-level validator in decision_contract.validators."""
+
+
+class LeaderEvidenceRequired(ValidatorViolationError):
+    """A rejection needs more evidence before it can become a vote."""
 
 
 _ANCHOR_RE = re.compile(
@@ -125,6 +130,7 @@ class ProtocolEngine:
         protocol: str,
         response: dict[str, Any],
         *,
+        bundle: dict[str, Any] | None = None,
         rebuttal_baseline_digests: dict[str, str] | None = None,
         rebuttal_prior_decision_id: str | None = None,
     ) -> dict[str, Any]:
@@ -134,12 +140,17 @@ class ProtocolEngine:
             raise ValueError("Persona response must be a JSON object")
 
         dc = persona.decision_contract
+        verdict = response.get("verdict")
+        if ((persona.role_type == "advisor" or (bundle or {}).get("team_leader"))
+                and verdict in dc["verdicts"] and verdict in negative_verdicts(self.team)):
+            errors = rejection_errors(persona, response, bundle, self.bb)
+            if errors:
+                raise LeaderEvidenceRequired("Rejection incomplete. " + ". ".join(errors))
         missing = [f for f in dc["required_fields"] if f not in response]
         if missing:
             raise ValueError(
                 f"Response from {persona.name!r} missing required fields: {missing}"
             )
-        verdict = response.get("verdict")
         if verdict not in dc["verdicts"]:
             raise ValueError(
                 f"Invalid verdict {verdict!r} from {persona.name!r} (allowed: {dc['verdicts']})"
@@ -363,6 +374,7 @@ class ProtocolEngine:
             persona,
             protocol,
             response,
+            bundle=bundle,
             rebuttal_baseline_digests=rebuttal_baseline_digests,
             rebuttal_prior_decision_id=rebuttal_prior_decision_id,
         )
@@ -406,6 +418,9 @@ class ProtocolEngine:
             "human_status": "pending" if needs_human else "auto",
             "payload": response,
         }
+        if ((persona.role_type == "advisor" or bundle.get("team_leader"))
+                and verdict in negative_verdicts(self.team)):
+            core["leader_feedback_checked"] = True
         record = {
             **core,
             "decision_sha256": canonical_sha256(core),

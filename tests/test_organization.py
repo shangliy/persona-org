@@ -49,7 +49,12 @@ def test_decline_revoke_and_drift(project):
          unknowns=[], reason="check")
     with pytest.raises(ValueError):
         call(sched, "accept", "p_engineer", revision=rev, reason="mine")
-    call(sched, "return", revision=rev, reason="No assurance")
+    with pytest.raises(ValueError, match="suggestions"):
+        call(sched, "return", revision=rev, reason="No assurance")
+    assert call(sched, "status")["status"] == "offered"
+    steps = ["Add an independent reviewer to the delivery plan."]
+    call(sched, "return", revision=rev, reason="No independent assurance", suggestions=steps)
+    assert call(sched, "status")["feedback"]["suggestions"] == steps
     with pytest.raises(ValueError):
         deliver(sched, ROLES[0])
     sched.project.set_goal_status("active")

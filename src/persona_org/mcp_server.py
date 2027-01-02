@@ -42,7 +42,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "persona_next",
-        "description": "Deterministic state-machine guide returning the exact next step (CONFIRM_CRITERIA, INGEST_PENDING_RUN, DISPATCH_BLIND_SUBAGENT, DISPATCH_BUILDER, DISPATCH_ADVISOR, ASK_HUMAN_HITL, or DONE).",
+        "description": "Deterministic state-machine guide returning the exact next step (CONFIRM_CRITERIA, REQUEST_DECISION_EVIDENCE, INGEST_PENDING_RUN, DISPATCH_BLIND_SUBAGENT, DISPATCH_BUILDER, DISPATCH_ADVISOR, ASK_HUMAN_HITL, or DONE).",
         "inputSchema": {
             "type": "object",
             "properties": {

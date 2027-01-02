@@ -10,6 +10,7 @@ import shlex
 from typing import Any
 
 from . import planning, readme_studio
+from .leader_review import fields, negative_verdicts, suggestions, feedback_errors
 from .project import DEFAULT_CRITERIA, ProjectRuntime, infer_template_for_goal
 from .providers import ProviderError, ProviderRegistry
 from .scheduler import TaskScheduler
@@ -95,16 +96,30 @@ def collect_inbox(sched: TaskScheduler) -> dict[str, Any]:
         for pid in pending_ids:
             row = dec_by_id.get(pid)
             if row is not None:
-                pending_decisions.append(
-                    {
-                        "id": pid,
-                        "kind": "decision",
-                        "persona": row.get("persona"),
-                        "verdict": row.get("verdict"),
-                        "rationale": (row.get("payload") or {}).get("rationale", ""),
-                        "recorded_at": row.get("recorded_at"),
-                    }
-                )
+                payload = row.get("payload") or {}
+                entry = {
+                    "id": pid,
+                    "kind": "decision",
+                    "persona": row.get("persona"),
+                    "verdict": row.get("verdict"),
+                    "rationale": payload.get("rationale", ""),
+                    "recorded_at": row.get("recorded_at"),
+                }
+                if row.get("leader_feedback_checked") or (
+                        row.get("role_type") == "advisor" and row.get("verdict") in negative_verdicts(sched.team)):
+                    persona = sched.personas.get(row["persona"])
+                    reason, actions, defects = fields(persona) if persona else ("rationale", "suggestions", False)
+                    findings = payload.get("verified_defects")
+                    missing = feedback_errors(payload, reason, actions) or (
+                        defects and (not isinstance(findings, list) or not findings))
+                    entry.update(
+                        rationale=payload.get(reason, ""),
+                        suggestions=suggestions(payload, actions),
+                        verified_defects=findings if isinstance(findings, list) else [],
+                        evidence_status="CHECKED" if row.get("leader_feedback_checked") else
+                                        "MISSING" if missing else "UNVERIFIED",
+                    )
+                pending_decisions.append(entry)
     pending_mem = [
         {
             "id": p["proposal_id"],
@@ -605,7 +620,8 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
     if not pending_runs and state.get("pending_run_id"):
         pending_runs = [str(state["pending_run_id"])]
     if st == "RUNNING" and pending_runs:
-        rid = pending_runs[0]
+        feedback = state.get("decision_evidence", {})
+        rid = next((run for run in pending_runs if run in feedback), pending_runs[0])
         ppath = sched.bb.bundles_dir / rid / "prompt.md"
         res_pending: dict[str, Any] = {
             "action": "INGEST_PENDING_RUN",
@@ -620,6 +636,8 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
             ),
             "command": f"porg --workspace {sched.workspace_root} ingest --run-id {rid} --response <response.json> --model-family <family>",
         }
+        if rid in feedback:
+            res_pending.update(action="REQUEST_DECISION_EVIDENCE", reason=feedback[rid]["reason"])
         return res_pending
 
     if st == "AWAITING_HUMAN_DECISION" or inbox["total_actionable"] > 0:
@@ -629,7 +647,7 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
             "pending_decisions": inbox["pending_decisions"],
             "pending_memory_proposals": inbox["pending_memory_proposals"],
             "queued_approvals": inbox["queued_approvals"],
-            "command": f"porg --workspace {sched.workspace_root} approve --all",
+            "command": f"porg --workspace {sched.workspace_root} status --inbox --json",
         }
 
     if st == "CIRCUIT_BROKEN_PIVOT_REQUIRED":
@@ -1011,6 +1029,20 @@ def start_project(
     return out
 
 
+def _decision_lines(d):
+    lines = [f"[DECISION] {d['id']} | {d['persona']} -> {d['verdict']}"]
+    if d.get("rationale"):
+        lines.append(f"  Reason: {d['rationale']}")
+    if d.get("evidence_status") in ("MISSING", "UNVERIFIED"):
+        lines.append(f"  Evidence {d['evidence_status']}. Historical rejection requires individual review.")
+    for item in d.get("verified_defects", []):
+        if isinstance(item, dict):
+            lines.append(f"  Requirement: {item.get('requirement')} | Counterexample: {item.get('counterexample')}")
+            lines.append(f"  Evidence [{item.get('slot')}]: {item.get('quote')}")
+    lines.extend(f"  Suggestion: {step}" for step in d.get("suggestions", []))
+    return lines
+
+
 def format_pretty(kind: str, payload: dict[str, Any]) -> str:
     """Clean, concise human-readable terminal formatting for everyday porcelain commands."""
     if kind == "new":
@@ -1071,15 +1103,13 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
         if not payload["pending_decisions"] and not payload["pending_memory_proposals"] and not payload.get("queued_approvals"):
             lines.append("No pending HITL approvals.")
         for d in payload["pending_decisions"]:
-            lines.append(f"[DECISION] {d['id']} | {d['persona']} -> {d['verdict']}")
-            if d.get("rationale"):
-                lines.append(f"           {d['rationale'][:140]}")
+            lines.extend(_decision_lines(d))
         for m in payload["pending_memory_proposals"]:
             lines.append(f"[{m['kind'].upper()}] {m['id']} | {m['persona']} -> {m['summary'][:120]}")
         for q in payload.get("queued_approvals") or []:
             lines.append(f"[QUEUED:{q.get('type', 'hitl')}] {q.get('decision_id') or q.get('summary') or q.get('id', 'item')}")
         if payload["total_actionable"] > 0:
-            lines.append("Approve with: `porg approve <id>` or `porg approve --all`")
+            lines.append("Review each pending item before deciding.")
         return "\n".join(lines)
 
     if kind == "approve":
@@ -1368,6 +1398,8 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
 
     if kind == "next":
         lines = [f"Next Action -> {payload['action']}"]
+        for d in payload.get("pending_decisions", []):
+            lines.extend(_decision_lines(d))
         if payload.get("evidence_dir"):
             lines.append(f"  Evidence: {payload['evidence_dir']}")
             lines.extend(f"    Missing: {name}" for name in payload.get("missing", []))
@@ -1394,7 +1426,7 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
                 f"  R{step['round']} {step['persona']} ({step['protocol']}) -> {step.get('verdict') or step['status']}"
             )
         if payload.get("status") == "AWAITING_HUMAN_DECISION":
-            lines.append("Paused for human approval. Run `porg inbox` then `porg approve --all`.")
+            lines.append("Paused for human review. Run `porg status --inbox`.")
         elif payload.get("status") == "AWAITING_SUBAGENT_DISPATCH":
             lines.append("Dispatched to interactive subagent bridge (see dispatch.json / prompt.md).")
         return "\n".join(lines)

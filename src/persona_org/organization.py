@@ -209,6 +209,11 @@ def govern(sched, req, *, operator=False):
             require(state.get("status") == "offered" and actor == state["leader"] and req.get("reason")
                     and req["revision"] == state["revision"] == revision(sched, state["route"]),
                     "Leader must answer this offer with a reason")
+            if op == "return":
+                from .leader_review import feedback_errors
+                errors = feedback_errors(req, "reason", "suggestions")
+                require(not errors, ". ".join(errors))
+                state["feedback"] = {"reason": req["reason"], "suggestions": req["suggestions"]}
             state["status"] = "accepted" if op == "accept" else "returned"
         elif op == "grant":
             require(state.get("status") == "accepted" and req["revision"] == state["revision"],
@@ -253,6 +258,7 @@ def govern(sched, req, *, operator=False):
                 state.setdefault("settlements", {})[run] = canonical_sha256(req)
                 save(sched, state, req)
             pending.remove(run)
+            current.get("decision_evidence", {}).pop(run, None)
             current.update(pending_run_ids=pending, pending_run_id=pending[0] if pending else None,
                            status="RUNNING" if pending else "IDLE")
             sched._save_state(current)

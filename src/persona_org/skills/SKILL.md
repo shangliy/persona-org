@@ -153,7 +153,9 @@ porg status --watch                              # terminal dashboard
 porg status --next --json                        # deterministic next action
 porg status --doctor                             # environment health check
 porg status --inbox                              # pending HITL decisions & memory proposals
-porg status --approve --all                      # approve pending HITL items
+# REQUEST_DECISION_EVIDENCE keeps the original run open. Return the validation errors
+# to its Leader and request a reason, cited defect and actionable corrections.
+# Review each historical MISSING rejection individually. Never infer human consent.
 
 # 5. `porg people`: Talent pool, FTS5 memory, Skills & portable bundles
 porg people init-starters                        # seed 3 starter People + 2 Markdown Skills

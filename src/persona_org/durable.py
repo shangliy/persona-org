@@ -178,6 +178,8 @@ def run_sequence(sched: TaskScheduler, route: str) -> dict:
         if pending:
             if not pending <= {r.get("run_id") for r in refs}:
                 return Transition("waiting", "RECONCILE_REQUIRED")
+            if pending.intersection(state.get("decision_evidence", {})):
+                return Transition("waiting", "REQUEST_DECISION_EVIDENCE")
             return Transition("waiting", "INGEST_PENDING_RUN")
         if refs:
             result = _receipts(sched, refs)

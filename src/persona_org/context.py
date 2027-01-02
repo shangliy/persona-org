@@ -130,6 +130,7 @@ class ContextAssembler:
         person: PersonRuntime | None = None,
         project_id: str | None = None,
         step_skills: list[str] | None = None,
+        team_leader: bool = False,
     ) -> dict[str, Any]:
         if persona.name not in self.team.roster:
             raise ValueError(f"Persona {persona.name!r} is not in team {self.team.name!r}")
@@ -283,11 +284,13 @@ class ContextAssembler:
                 sections.append("## Read-Only Knowledge Mounts")
                 sections.extend(mount_lines)
 
+        from .leader_review import instructions
         sections.extend(
             [
                 "",
                 "## Decision & Output Contract (MUST RETURN VALID JSON ONLY)",
                 json.dumps(persona.decision_contract, indent=2, ensure_ascii=False),
+                *instructions(self.team, persona, team_leader),
                 "",
                 f"## Task Route: `{task_route}`",
                 task_prompt.strip(),
@@ -383,6 +386,7 @@ class ContextAssembler:
                 "eligible_families": eligible_fams,
             },
             "budget_policy": dict(persona.budget_policy or {}),
+            "team_leader": team_leader,
             "included_slots": sorted(public_items.keys()),
             "input_digests": input_digests,
             "included_memory_ids": [e["id"] for e in mem_entries],
