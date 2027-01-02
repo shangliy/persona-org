@@ -72,6 +72,7 @@ def deliver(sched, role):
                                 persona_name=role, protocol=step["protocol"])
     assert next(d for d in reconcile(sched)["duties"] if d["role"] == role)["status"] == "dispatched"
     if role == "engineer":
+        (sched.workspace_root / "development-trace.md").write_text("Reproduced, fixed, reran tests.")
         (sched.workspace_root / "changes.diff").write_text("implemented with regression test\n")
         (sched.workspace_root / "test_report.txt").write_text("test passed\n")
     responses = {

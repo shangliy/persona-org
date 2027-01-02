@@ -319,6 +319,14 @@ class TaskScheduler:
         from .organization import authorize
         delegation = authorize(self, task_route, spec.name, chosen_protocol)
         methods = {}
+        if task_route == "dev_cycle" and "development_trace" in self.bb.slot_defs:
+            if spec.name == "engineer":
+                task_prompt += ("\nDeliver changes.diff, test_report.txt and a redacted development-trace.md. "
+                                "Record assignments, versions, attempts, corrections and unresolved questions. "
+                                "Exclude private prompts, credentials and identifying details.")
+            if spec.name == "scout":
+                task_prompt += ("\nCheck the development_trace against the goal. Identify a missing event, "
+                                "unverified assumption or counterexample. Request revision if unsupported.")
         if self.project and spec.name == "principal_architect" and task_route == "dev_cycle":
             goal = self.project.spec.goal
             task_prompt += "\nRequested outcome and acceptance criteria:\n" + json.dumps(

@@ -758,8 +758,9 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
                 continue
             if duty["status"] == "planned":
                 return _build_single_step_action(steps[duty["stage"]])
-            return {"action": "REPAIR_REQUIRED" if duty["status"] in ("rejected", "stale")
-                    else "RECONCILE_REQUIRED", "reason": duty["status"], "duty": duty["id"]}
+            return {"action": "REPAIR_REQUIRED" if duty["status"] in ("rejected", "stale", "missing_evidence")
+                    else "RECONCILE_REQUIRED", "reason": duty["status"], "duty": duty["id"],
+                    "missing": duty.get("missing", [])}
         return {"action": "REVIEW_OUTCOME", "acceptance": report["acceptance"]}
 
     # Group consecutive parallel_group steps just like TaskScheduler.run_loop()

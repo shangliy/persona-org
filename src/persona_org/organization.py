@@ -292,7 +292,7 @@ def govern(sched, req, *, operator=False):
                 require(actor == state["leader"] and req.get("reason"), "Leader and reason required")
                 report = reconcile(sched)
                 require(not report["issues"] and not sched.load_state().get("pending_run_ids")
-                        and any(d["status"] in ("rejected", "stale") for d in report["duties"]),
+                        and any(d["status"] in ("rejected", "stale", "missing_evidence") for d in report["duties"]),
                         "Repair needs a specific failure and no outstanding requests")
                 plan = json.loads((sched.project.team_dir / "workflow-proposal.json").read_text())
                 require(state.get("attempt", 1) < plan["round_limit"], "Repair limit reached")

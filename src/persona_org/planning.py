@@ -144,6 +144,9 @@ def propose(sched: TaskScheduler, team: dict, route: str, rounds: int) -> dict:
                    "task": sched.personas[step["persona"]].description if "persona" in step else step["gate"],
                    "parallel_group": step.get("parallel_group")} for step in steps]
         reviews = [step["persona"] for step in steps if step["protocol"] == "BLIND_REVIEW"]
+        from .staffing import needs_trace
+        if route == "dev_cycle" and needs_trace(sched):
+            reviews.extend(["dx_product_critic", "scout"])
     stages = [{**s, "owners": {r: assigned.get(r) for r in s["roles"]}} for s in stages]
     creators = {assigned[r] for s in stages for r in s["roles"] if r in assigned and
                 sched.personas[r].tools["mode"] == "workspace_write"}

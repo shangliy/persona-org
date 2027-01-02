@@ -150,6 +150,11 @@ TRACE_DELIVERY = {
 }
 
 
+# The final three reviewers inspect different deliverables. A shared spec is insufficient.
+TRACE_INPUTS = {"qa_scout": "test_report", "blind_reviewer": "diff",
+                "dx_product_critic": "diff", "scout": "development_trace"}
+
+
 def needs_trace(sched):
     goal = sched.project.spec.goal
     return sched.team.name == "software-dev" and development_trace(
@@ -195,6 +200,9 @@ def _extend_team(sched: TaskScheduler, roles: list[str]) -> TaskScheduler:
         if role == "research_scientist" and needs_organization_research(sched):
             steps = team["task_routes"]["dev_cycle"]["steps"]
             if needs_trace(sched):
+                team["blackboard"]["public_slots"]["development_trace"] = {
+                    "path": "development-trace.md", "format": "markdown"}
+                team["protocols"]["rebuttal_requires_changed_slots"].append("development_trace")
                 steps[:] = [{"persona": r, "protocol": item[0]} for r, item in TRACE_DELIVERY.items()]
                 return
             steps.insert(0, {"persona": role, "protocol": "HANDOFF"})
@@ -224,6 +232,8 @@ def _extend_team(sched: TaskScheduler, roles: list[str]) -> TaskScheduler:
                 verdicts=["PASS", "REVISE"], required_fields=["verdict", "findings"]
             )
             if needs_trace(sched) and role in TRACE_DELIVERY:
+                if role == "scout":
+                    contract["context_contract"]["reads_public"] = ["spec", "development_trace"]
                 contract["context_contract"]["anonymize_sources"] = True
                 contract["context_contract"]["forbids"] += ["decisions", "test_report"]
             if role == "fe_taste_critic":
@@ -310,7 +320,8 @@ def team_summary(
                 missing[role] = f"Missing required {protocol} step in {primary_route}"
                 if predecessor in positions:
                     missing[role] += f" after {predecessor}"
-        for role, slot in (("architect", "decisions"), ("qa_scout", "test_report")):
+        inputs = TRACE_INPUTS if needs_trace(sched) else {"qa_scout": "test_report"}
+        for role, slot in {"architect": "decisions", **inputs}.items():
             if role in positions and slot not in sched.personas[role].context_contract["reads_public"]:
                 missing[role] = f"Missing required input {slot} for {role}"
     pool = sched.people.list_all(include_inactive=False) if needs else []

@@ -9,11 +9,18 @@ from .workflow_contract import check_bundle
 
 
 def requirements(sched, route, stages):
-    from .staffing import needs_trace, TRACE_DELIVERY
+    from .staffing import needs_trace, TRACE_DELIVERY, TRACE_INPUTS
 
     if route == "dev_cycle" and needs_trace(sched):
-        return [{"role": role, "protocol": protocol, "task": task}
-                for role, (protocol, task) in TRACE_DELIVERY.items()]
+        duties = []
+        for role, (protocol, task) in TRACE_DELIVERY.items():
+            duty = {"role": role, "protocol": protocol, "task": task}
+            if role in TRACE_INPUTS:
+                duty["required_inputs"] = [TRACE_INPUTS[role]]
+            if role == "engineer":
+                duty["required_outputs"] = sorted(set(TRACE_INPUTS.values()))
+            duties.append(duty)
+        return duties
     if route == "readme_studio":
         from .readme_studio import plan
         stages = plan()["stages"]
@@ -56,6 +63,23 @@ def _duties(sched, plan):
         duties.append({**req, "id": f"{plan['route']}/{index + 1}/{role}",
                        "stage": stage, "person_id": owner, "status": status})
     return duties
+
+
+def _missing_evidence(sched, duty, live):
+    missing = []
+    for field, source in (("required_inputs", "inputs"), ("required_outputs", "artifacts")):
+        for slot in duty.get(field, []):
+            digest = duty[source].get(slot)
+            if not digest:
+                missing.append(slot)
+            elif live.get(slot) == digest:
+                item = sched.bb.read_verified_slot(slot)
+                if not item or not item["text"].strip():
+                    missing.append(slot)
+                elif slot == "development_trace" and digest in {
+                        live.get("diff"), live.get("test_report"), live.get("spec")}:
+                    missing.append(slot)
+    return missing
 
 
 def reconcile(sched):
@@ -158,6 +182,8 @@ def reconcile(sched):
                 duty["status"] = "unresolved"
             elif any(live.get(k) != v for k, v in relevant.items()):
                 duty["status"] = "stale"
+            elif missing := _missing_evidence(sched, duty, live):
+                duty.update(status="missing_evidence", missing=missing)
             elif any(d["status"] != "executed" and not (group and d["stage"] is not None and
                      plan["stages"][d["stage"]].get("parallel_group") == group)
                      for d in duties[:duties.index(duty)]):
@@ -187,9 +213,16 @@ def _assess(sched, report, plan, rows, writers, state):
         report["issues"].append(str(exc))
         return
     latest = duties[writers[-1]]
+    from .staffing import needs_trace
+    if plan["route"] == "dev_cycle" and needs_trace(sched):
+        if plan["requirements"] != requirements(sched, plan["route"], plan["stages"]):
+            report["issues"].append("unbound_delivery_evidence")
+            return
     producers = {duties[i]["person_id"] for i in writers}
     family = {duties[i]["family"] for i in writers}
     reviews = [d for d in duties[writers[-1] + 1:] if d.get("anonymized")]
+    if any(d.get("required_inputs") and d["role"] != "qa_scout" and d not in reviews for d in duties):
+        return
     criteria = canonical_sha256(plan["acceptance_criteria"])
     report["criteria_sha256"] = criteria
     total = sched.project.budget_summary()
@@ -211,6 +244,7 @@ def _assess(sched, report, plan, rows, writers, state):
                 or sched.personas[duty["role"]].tools["mode"] != "read_only"
                 or duty["verdict"] not in ("APPROVE", "PASS")
                 or not payload.get("counterexample") or payload.get("criteria_sha256") != criteria
+                or any(inputs.get(k) != latest["artifacts"].get(k) for k in duty.get("required_inputs", []))
                 or "decisions" in inputs or not any(inputs.get(k) == v for k, v in latest["artifacts"].items())):
             return
     if (not state.get("hold") and all(j["status"] in ("verified", "complete")
