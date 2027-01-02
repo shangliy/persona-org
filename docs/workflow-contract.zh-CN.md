@@ -17,7 +17,7 @@ delivery = Sequence(name="delivery", human_gate=["APPROVE"], steps=[
 在已安装项目依赖的本分支根目录中运行以下命令。测试会创建临时项目，使用固定的角色回执和模拟人工决定。调度、编译、审批校验与复盘都使用真实代码。
 
 ```sh
-PYTHONPATH=src python -m pytest -q tests/test_workflow_contract.py
+PYTHONPATH=src python -m pytest -q tests/test_workflow_contract.py tests/test_workflow_cli.py
 ```
 
 对已经编译好的项目，先检查计划，宿主完成任务与审批后再检查执行。检查成功返回 0，缺少声明、尚未完成或证据不匹配返回非零。两个命令都不派单。
@@ -33,6 +33,12 @@ porg --workspace "$PROJECT" validate --workflow run --json
 | 每次恢复 | 宿主使用 run --resume。未完成的批次等待回执。需要审批时暂停。审核未通过只重做循环内步骤 |
 | 收尾 | 最后一批满足退出条件，所有前置审批已完成。核对制品任务包、决策、实际角色、协议、执行顺序与唯一任务号后调用 GrowthDirector.reflect |
 | 验收 | 检查点已经完成且复盘状态为 REFLECTED。复盘输入摘要与当前工作区的记录匹配。缺失、重复、乱序、改写或过期都无法通过 |
+
+### 盲审看过哪一版
+
+对带有显式 Retrospect 的 Sequence，收尾和重新验收时按文件核对最近一轮盲审输入。显式声明读取的制品必须出现在任务包里。同轮多位评审看到的同一制品必须一致。文件缺失、空白或已换版时不能通过。换回原版后可以复核，保留新版则需要新的评审。历史回执保留。
+
+[跨进程测试](../tests/test_workflow_cli.py)用固定回执执行五轮。首轮要求修改，次轮作者能看到建议。每次 CLI 调用重新启动进程，检查重复回执、审批、恢复、账本、复盘和换版。该流程不测评审判断质量。
 
 ### 异常与恢复
 

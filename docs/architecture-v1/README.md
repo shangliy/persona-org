@@ -2,7 +2,7 @@
 
 [设计原文](../ARCHITECTURE_V1.zh-CN.md) · [操作手册](operations.zh-CN.md) · [逐事件索引](index.jsonl) · [五轮记录与授权账本](runs.json) · [配对实验](cohorts.json) · [校验器](verify.py)
 
-**本地候选版本**　`fcc4279`。新增了[所有否决者的证据要求](operations.zh-CN.md#所有否决者的证据要求)。评审校准工具见 `6693d1e`，完整回归 520 项通过，1 项因缺少 VeriLoop 单仓环境跳过。独立评审已接受截至事件 220 的脱敏轨迹。后续代码和事件仍未获得独立验收。未推送或合并。
+**本地候选版本**　`1ddf5a7`。见[逐章核对表](checklist.zh-CN.md)和[本轮核查](#五轮运行与设计核对)。完整回归 536 项通过，1 项因缺少 VeriLoop 单仓环境跳过。独立评审已接受截至事件 220 的脱敏轨迹。后续代码和事件仍未获得独立验收。未推送或合并。
 
 [评审校准](#交换答案顺序后评审会改判吗) · [项目额度](#所有否决者都要说明依据) · [上次独立评审](#新增三份独立回执)
 
@@ -318,4 +318,19 @@ python3.12 docs/architecture-v1/verify.py docs/architecture-v1 --public --throug
   --head 042841873873d92f7e4a98b403d015148ccac5386c41efefc10f9703d7825160
 python3.12 docs/architecture-v1/verify.py ../trajectory --through 277 \
   --head 2494669dcf7c141d70782b57de9bfd4e00ebb489a0e549bd795b0b389f8e1a57
+```
+
+## 五轮运行与设计核对
+
+事件 278–284 验证流程。评审看过 README 后，宿主换掉文件，旧版仍报告完成。事件 279 保存了修复前失败的六项反例。事件 280–282 验证修复与同轮不同稿件。事件 281 用独立 CLI 进程运行五轮，首轮退回，次轮拿到修复要求，后四轮按测试输入批准。十个不同任务号、十条零费用账目，重复提交被拒绝，收尾复盘后重新启动仍能核对同一份回执。事件 283 保存了 `8eb3e03` 的补丁，284 为完整回归。固定的角色判断和批准只存在于临时工作区。
+
+事件 285–290 核查组队。使用同一份人才池副本预览五类目标。“改进 porg 组织与分工”首次漏排调研和 QA。事件 286 记录四项失败，其中一项测试误将建议性岗位也当成了必需岗位。修正断言并调整组队规则后，中英文请求均排入五项职责。事件 291 在 `1ddf5a7` 上收集 60 个模块，536 项通过、1 项跳过。事件 292 保存了修复后的五份预览及[设计核对表](checklist.zh-CN.md)。本轮没有调用模型、追加主项目额度或产生真实评审结论。
+
+保留了前 277 条公开记录。累计 292 个事件、715 个私有证据对象、38 对真实派工和回执、1 次人工撤销，无悬空运行。
+
+```bash
+python3.12 docs/architecture-v1/verify.py docs/architecture-v1 --public --through 292 \
+  --head c45d64b756e10bce22ead7df8e8594a4be801fe9ac4fd4babb4ef68cb0e1c394
+python3.12 docs/architecture-v1/verify.py ../trajectory --through 292 \
+  --head d41040987e172ac00cc65e390edb5f1420c13beed67404e3b8054f9707bd1bef
 ```

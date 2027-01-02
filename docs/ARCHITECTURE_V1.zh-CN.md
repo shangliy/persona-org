@@ -2,7 +2,7 @@
 
 **一个 AI 组织操作系统，让多支团队在项目中持续进化。**
 
-[本地实现与操作手册](architecture-v1/operations.zh-CN.md) · [真实开发轨迹与验收边界](architecture-v1/README.md)
+[逐章核对表](architecture-v1/checklist.zh-CN.md) · [本地实现与操作手册](architecture-v1/operations.zh-CN.md) · [真实开发轨迹与验收边界](architecture-v1/README.md)
 
 下文的实现范围对应设计时基线。后续增量、反例与未验证项见上述记录。
 
