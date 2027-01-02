@@ -10,7 +10,8 @@ import shlex
 from typing import Any
 
 from . import planning, readme_studio
-from .project import DEFAULT_CRITERIA, ProjectRuntime, infer_template_for_goal
+from .leader_review import fields, veto_verdicts, suggestions, feedback_errors
+from .project import BudgetExceededError, DEFAULT_CRITERIA, ProjectRuntime, infer_template_for_goal
 from .providers import ProviderError, ProviderRegistry
 from .scheduler import TaskScheduler
 from .spec import discover_teams, validate_organization
@@ -95,16 +96,30 @@ def collect_inbox(sched: TaskScheduler) -> dict[str, Any]:
         for pid in pending_ids:
             row = dec_by_id.get(pid)
             if row is not None:
-                pending_decisions.append(
-                    {
-                        "id": pid,
-                        "kind": "decision",
-                        "persona": row.get("persona"),
-                        "verdict": row.get("verdict"),
-                        "rationale": (row.get("payload") or {}).get("rationale", ""),
-                        "recorded_at": row.get("recorded_at"),
-                    }
-                )
+                payload = row.get("payload") or {}
+                entry = {
+                    "id": pid,
+                    "kind": "decision",
+                    "persona": row.get("persona"),
+                    "verdict": row.get("verdict"),
+                    "rationale": payload.get("rationale", ""),
+                    "recorded_at": row.get("recorded_at"),
+                }
+                persona = sched.personas.get(row["persona"])
+                checked = row.get("veto_feedback_checked") or row.get("leader_feedback_checked")
+                if checked or (persona and row.get("verdict") in veto_verdicts(sched.team, persona)):
+                    reason, actions = fields(persona) if persona else ("rationale", "suggestions")
+                    findings = payload.get("verified_defects")
+                    missing = feedback_errors(payload, reason, actions) or (
+                        not isinstance(findings, list) or not findings)
+                    entry.update(
+                        rationale=payload.get(reason, ""),
+                        suggestions=suggestions(payload, actions),
+                        verified_defects=findings if isinstance(findings, list) else [],
+                        evidence_status="CHECKED" if checked else
+                                        "MISSING" if missing else "UNVERIFIED",
+                    )
+                pending_decisions.append(entry)
     pending_mem = [
         {
             "id": p["proposal_id"],
@@ -554,12 +569,16 @@ def _auto_staff_project(sched: TaskScheduler) -> dict[str, str]:
         pspec = sched.personas.get(role)
         pref_skills = tuple(pspec.skills) if pspec is not None else ()
         pref_skills += planning.SKILLS.get(sched.team.name, {}).get(role) or review_skills(role)
+        candidates = review_candidates(role, all_people) if role + "_review" in sched.team.task_routes else all_people
+        if role + "_review" in sched.team.task_routes and pref_skills:
+            specialists = [p for p in candidates if p["persona"] == role and set(pref_skills).intersection(p["skills"])]
+            candidates = specialists or candidates
         best_cand = sched.people.select_best(
             role,
             task_text=task_text,
             domain=sp.domain,
             preferred_skills=pref_skills,
-            people_cache=review_candidates(role, all_people) if role + "_review" in sched.team.task_routes else all_people,
+            people_cache=candidates,
         )
         if best_cand is None:
             continue
@@ -572,9 +591,31 @@ def _auto_staff_project(sched: TaskScheduler) -> dict[str, str]:
 def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
     """Deterministic state-machine guide (`porg next`) so any coding agent knows the exact next step."""
     state = sched.load_state()
+    from .organization import read, validate
+    delegation = read(sched)
+    if delegation:
+        from .project_runtime import handover_action
+        handover = handover_action(sched, delegation)
+        if handover:
+            return handover
+        try:
+            validate(sched, delegation)
+        except ValueError as exc:
+            return {"action": "CHECK_DELEGATION", "status": delegation["status"], "reason": str(exc)}
+        if delegation.get("hold"):
+            return {"action": delegation["hold"], "reason": "See project govern for observation and request IDs"}
     inbox = collect_inbox(sched)
     st = str(state.get("status") or "IDLE")
     route = pick_primary_route(sched)
+
+    def dispatch_limit():
+        if sched.project:
+            try:
+                sched.project.check_budget()
+            except BudgetExceededError as exc:
+                return {"action": "BUDGET_LIMIT", "reason": str(exc)}
+        return None
+
     checkpoint = None
     if "sequence" in sched.team.task_routes[route]:
         from .durable import sequence_path
@@ -582,7 +623,8 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
         checkpoint = SyncGraph(sequence_path(sched)).state
         if checkpoint.get("intent"):
             return {"action": "RECONCILE_REQUIRED", "reason": "Interrupted dispatch"}
-        if checkpoint.get("reason") in {
+        correcting = checkpoint.get("reason") == "BUDGET_LIMIT" and state.get("decision_evidence")
+        if not correcting and checkpoint.get("reason") in {
             "KILL", "GATE_FAIL", "ROUND_LIMIT", "HUMAN_OVERRIDE", "REVIEW_REQUIRED",
             "RECONCILE_REQUIRED", "BUDGET_LIMIT", "PLAN_CHANGED", "PIVOT_REQUIRED",
         }:
@@ -592,7 +634,8 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
     if not pending_runs and state.get("pending_run_id"):
         pending_runs = [str(state["pending_run_id"])]
     if st == "RUNNING" and pending_runs:
-        rid = pending_runs[0]
+        feedback = state.get("decision_evidence", {})
+        rid = next((run for run in pending_runs if run in feedback), pending_runs[0])
         ppath = sched.bb.bundles_dir / rid / "prompt.md"
         res_pending: dict[str, Any] = {
             "action": "INGEST_PENDING_RUN",
@@ -607,6 +650,13 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
             ),
             "command": f"porg --workspace {sched.workspace_root} ingest --run-id {rid} --response <response.json> --model-family <family>",
         }
+        if rid in feedback:
+            if limit := dispatch_limit():
+                return {**limit, "run_id": rid, "pending_run_ids": pending_runs,
+                        "reason": f"{limit['reason']}. Keep the pending run and obtain explicit budget "
+                                  "approval before submitting corrected decision evidence.",
+                        "missing_evidence": feedback[rid]["reason"]}
+            res_pending.update(action="REQUEST_DECISION_EVIDENCE", reason=feedback[rid]["reason"])
         return res_pending
 
     if st == "AWAITING_HUMAN_DECISION" or inbox["total_actionable"] > 0:
@@ -616,10 +666,12 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
             "pending_decisions": inbox["pending_decisions"],
             "pending_memory_proposals": inbox["pending_memory_proposals"],
             "queued_approvals": inbox["queued_approvals"],
-            "command": f"porg --workspace {sched.workspace_root} approve --all",
+            "command": f"porg --workspace {sched.workspace_root} status --inbox --json",
         }
 
     if st == "CIRCUIT_BROKEN_PIVOT_REQUIRED":
+        if limit := dispatch_limit():
+            return limit
         trip_p = sched.team.circuit_breakers["on_trip_persona"]
         return {
             "action": "CIRCUIT_BROKEN_PIVOT",
@@ -654,7 +706,8 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
             return {"action": "DONE", "reason": f"Project goal status is `{gstatus}`."}
 
         if (sched.project.team_dir / "readme-studio.enabled").is_file() and readme_studio.is_redesign(sched.project.spec.goal["statement"]):
-            return readme_studio.next_stage(sched.project)
+            from .host_receipts import next_action
+            return next_action(sched)
 
     if checkpoint is not None:
         if checkpoint.get("status") == "done":
@@ -717,6 +770,22 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
             ),
         }
 
+    if delegation:
+        from .coverage import reconcile
+        report = reconcile(sched)
+        if report["issues"]:
+            return {"action": "RECONCILE_REQUIRED", "reason": str(report["issues"])}
+        for duty in report["duties"]:
+            if duty["status"] == "executed":
+                continue
+            if duty["status"] == "planned":
+                step = {"persona": duty["role"], "protocol": duty["protocol"]}
+                return dispatch_limit() or {**_build_single_step_action(step), "duty": duty["id"]}
+            return {"action": "REPAIR_REQUIRED" if duty["status"] in ("rejected", "stale", "missing_evidence")
+                    else "RECONCILE_REQUIRED", "reason": duty["status"], "duty": duty["id"],
+                    "missing": duty.get("missing", [])}
+        return {"action": "REVIEW_OUTCOME", "acceptance": report["acceptance"]}
+
     # Group consecutive parallel_group steps just like TaskScheduler.run_loop()
     batches: list[list[dict[str, Any]]] = []
     idx = 0
@@ -768,6 +837,9 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
     target_batch = batches[b_idx]
     pending_in_batch = [st for pos, st in enumerate(target_batch) if pos not in done_in_batch]
 
+    if any(not step.get("gate") for step in pending_in_batch):
+        if limit := dispatch_limit():
+            return limit
     if len(pending_in_batch) >= 2 and target_batch[0].get("parallel_group"):
         pg_name = str(target_batch[0]["parallel_group"])
         return {
@@ -861,6 +933,9 @@ def start_project(
     needs = review_needs(" ".join([saved_goal, *map(str, created["acceptance_criteria"])])) if planned else {}
     if planned and needs_organization_research(sched):
         needs["research_scientist"] = "Compare organization alternatives and replay historical failures"
+    from .staffing import TRACE_DELIVERY, needs_trace
+    if planned and needs_trace(sched):
+        needs.update({r: desc for r, (_, desc) in TRACE_DELIVERY.items()})
     if auto_staff and not mismatch:
         sched = prepare_reviews(sched, needs)
         final_assignments = _auto_staff_project(sched)
@@ -981,6 +1056,20 @@ def start_project(
     return out
 
 
+def _decision_lines(d):
+    lines = [f"[DECISION] {d['id']} | {d['persona']} -> {d['verdict']}"]
+    if d.get("rationale"):
+        lines.append(f"  Reason: {d['rationale']}")
+    if d.get("evidence_status") in ("MISSING", "UNVERIFIED"):
+        lines.append(f"  Evidence {d['evidence_status']}. Historical rejection requires individual review.")
+    for item in d.get("verified_defects", []):
+        if isinstance(item, dict):
+            lines.append(f"  Requirement: {item.get('requirement')} | Counterexample: {item.get('counterexample')}")
+            lines.append(f"  Evidence [{item.get('slot')}]: {item.get('quote')}")
+    lines.extend(f"  Suggestion: {step}" for step in d.get("suggestions", []))
+    return lines
+
+
 def format_pretty(kind: str, payload: dict[str, Any]) -> str:
     """Clean, concise human-readable terminal formatting for everyday porcelain commands."""
     if kind == "new":
@@ -1041,15 +1130,13 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
         if not payload["pending_decisions"] and not payload["pending_memory_proposals"] and not payload.get("queued_approvals"):
             lines.append("No pending HITL approvals.")
         for d in payload["pending_decisions"]:
-            lines.append(f"[DECISION] {d['id']} | {d['persona']} -> {d['verdict']}")
-            if d.get("rationale"):
-                lines.append(f"           {d['rationale'][:140]}")
+            lines.extend(_decision_lines(d))
         for m in payload["pending_memory_proposals"]:
             lines.append(f"[{m['kind'].upper()}] {m['id']} | {m['persona']} -> {m['summary'][:120]}")
         for q in payload.get("queued_approvals") or []:
             lines.append(f"[QUEUED:{q.get('type', 'hitl')}] {q.get('decision_id') or q.get('summary') or q.get('id', 'item')}")
         if payload["total_actionable"] > 0:
-            lines.append("Approve with: `porg approve <id>` or `porg approve --all`")
+            lines.append("Review each pending item before deciding.")
         return "\n".join(lines)
 
     if kind == "approve":
@@ -1338,6 +1425,14 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
 
     if kind == "next":
         lines = [f"Next Action -> {payload['action']}"]
+        for d in payload.get("pending_decisions", []):
+            lines.extend(_decision_lines(d))
+        if "recorded" in payload and "total" in payload:
+            lines.append(f"  Host receipts {payload['recorded']}/{payload['total']}")
+            for role, person in payload.get("assignees", {}).items():
+                lines.append(f"    {person or 'unfilled'} — {role}")
+            if payload.get("requests"):
+                lines.append("  Fill requests from status --next --json and use project receipt --request <file.json>")
         if payload.get("evidence_dir"):
             lines.append(f"  Evidence: {payload['evidence_dir']}")
             lines.extend(f"    Missing: {name}" for name in payload.get("missing", []))
@@ -1364,7 +1459,7 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
                 f"  R{step['round']} {step['persona']} ({step['protocol']}) -> {step.get('verdict') or step['status']}"
             )
         if payload.get("status") == "AWAITING_HUMAN_DECISION":
-            lines.append("Paused for human approval. Run `porg inbox` then `porg approve --all`.")
+            lines.append("Paused for human review. Run `porg status --inbox`.")
         elif payload.get("status") == "AWAITING_SUBAGENT_DISPATCH":
             lines.append("Dispatched to interactive subagent bridge (see dispatch.json / prompt.md).")
         return "\n".join(lines)

@@ -15,7 +15,8 @@ from .context import ContextAssembler
 from .memory import MemoryManager, T3CommitHook
 from .people import PeopleRegistry, PersonRuntime
 from .project import BudgetExceededError, ProjectRuntime
-from .protocols import ProseOnlyRebuttalError, ProtocolEngine, ValidatorViolationError
+from .leader_review import DEFAULT_NEGATIVE_VERDICTS, can_veto
+from .protocols import VetoEvidenceRequired, ProseOnlyRebuttalError, ProtocolEngine, ValidatorViolationError
 from .spec import (
     PersonaSpec,
     TeamSpec,
@@ -52,22 +53,6 @@ def _group_route_steps(steps: list[dict[str, Any]]) -> list[list[dict[str, Any]]
     return batches
 
 
-DEFAULT_NEGATIVE_VERDICTS = frozenset(
-    {
-        "KILL",
-        "Clear Reject",
-        "Borderline Reject",
-        "REJECT",
-        "REJECT_BOTH",
-        "REQUEST_CHANGES",
-        "REJECT_DESIGN",
-        "KILL_ANGLE",
-        "SCRAP_CONCEPT",
-        "PASS_NO_TRUST",
-        "DROP_OFF_HIGH",
-        "NEEDS_REWRITE",
-    }
-)
 DEFAULT_POSITIVE_VERDICTS = frozenset(
     {
         "GO",
@@ -88,7 +73,13 @@ DEFAULT_POSITIVE_VERDICTS = frozenset(
 def _serialize_sequence_event(method):
     @wraps(method)
     def wrapped(self, *args, **kwargs):
-        if any("sequence" in spec for spec in self.team.task_routes.values()):
+        # Sequence dispatch is already inside durable.writer. Governed
+        # non-sequence dispatch and ingestion must serialize with revocation.
+        governed = self.project and (self.project.team_dir / "organization.json").exists()
+        preparing = method.__name__ == "prepare_step"
+        if (governed and not (preparing and kwargs.get("sequence_dispatch"))) or (
+            not preparing and any("sequence" in spec for spec in self.team.task_routes.values())
+        ):
             from .durable import writer
             with writer(self):
                 return method(self, *args, **kwargs)
@@ -274,6 +265,7 @@ class TaskScheduler:
                     excluded.append(nf)
         return excluded
 
+    @_serialize_sequence_event
     def prepare_step(
         self,
         task_route: str,
@@ -305,8 +297,10 @@ class TaskScheduler:
         if state["status"] == "AWAITING_HUMAN_DECISION":
             raise RuntimeError(
                 f"Workdir is paused at AWAITING_HUMAN_DECISION ({state['pending_decision_id']}). "
-                "Resolve via `persona-org decide` before continuing."
+                "Resolve via `porg decide` before continuing."
             )
+        if set(state.get("decision_evidence", {})).intersection(state.get("pending_run_ids", [])):
+            raise RuntimeError("REQUEST_DECISION_EVIDENCE: correct the pending review before new dispatch")
         trip_persona = self.team.circuit_breakers["on_trip_persona"]
         if (
             state["status"] == "CIRCUIT_BROKEN_PIVOT_REQUIRED"
@@ -322,6 +316,44 @@ class TaskScheduler:
         # builder/student agents (e.g. CLIAgentProvider or SubagentBridge) can actually
         # modify workspace artifacts during their turn before rebuttal ingestion is gated.
 
+        from .organization import authorize
+        delegation = authorize(self, task_route, spec.name, chosen_protocol)
+        methods = {}
+        if task_route == "dev_cycle" and "development_trace" in self.bb.slot_defs:
+            if spec.name == "engineer":
+                task_prompt += ("\nDeliver changes.diff, test_report.txt and a redacted development-trace.md. "
+                                "Record assignments, versions, attempts, corrections and unresolved questions. "
+                                "Exclude private prompts, credentials and identifying details.")
+            if spec.name == "scout" and self.project:
+                from .coverage import trace_index
+                task_prompt += ("\nRuntime evidence index (anonymous run hashes, no vote text)\n"
+                                + json.dumps(trace_index(self, delegation))
+                                + "\nCompare the chronology against the indexed receipts and charges. "
+                                "Flag omitted attempts, including superseded ones. Identify a missing event, "
+                                "unverified assumption or counterexample. Request revision if unsupported.")
+        if self.project and spec.name == "principal_architect" and task_route == "dev_cycle":
+            goal = self.project.spec.goal
+            task_prompt += "\nRequested outcome and acceptance criteria:\n" + json.dumps(
+                [goal["statement"], *goal["acceptance_criteria"]], ensure_ascii=False)
+        if delegation and spec.context_contract["anonymize_sources"]:
+            criteria = self.project.spec.goal["acceptance_criteria"]
+            task_prompt += ("\nFor a positive assessment supply a concrete counterexample to test, "
+                            "using fields counterexample and criteria_sha256. Criteria digest "
+                            + canonical_sha256(criteria) + "\n" + json.dumps(criteria, ensure_ascii=False))
+        if delegation and not spec.context_contract["anonymize_sources"]:
+            from .lessons import relevant
+            methods = relevant(self, delegation, spec.name)
+            if methods:
+                task_prompt += "\nProject methods (advisory only): " + json.dumps(list(methods.values()))
+            proposal = json.loads((self.project.team_dir / "workflow-proposal.json").read_text())
+            method = "recommended" if delegation["method"] == "primary" else "alternative"
+            task_prompt += "\nApproved method: " + proposal[method] + "\n" + proposal["evidence"]
+            if delegation.get("profile"):
+                task_prompt += "\nPreferences only: " + json.dumps(delegation["profile"]["resolved"])
+                conflicts = delegation["profile"].get("conflicts")
+                if conflicts:
+                    task_prompt += ("\nUnresolved preferences: " + ", ".join(sorted(conflicts))
+                                    + ". Ask for clarification if these affect the work.")
         merged_tags = dict(self.project.spec.tags) if self.project is not None else {}
         merged_tags.update(context_tags or {})
         eff_domain = domain if domain != "general" else (self.project.spec.domain if self.project is not None else domain)
@@ -354,8 +386,19 @@ class TaskScheduler:
             person=person,
             project_id=(self.project.spec.project_id if self.project else None),
             step_skills=step_skills,
+            team_leader=bool(delegation and person and delegation["leader"] == person.spec.person_id),
         )
         bundle_path = self.bb.bundles_dir / bundle["run_id"] / "context_bundle.json"
+        from .coverage import revision
+        binding = revision(self, task_route)
+        if binding:
+            if delegation:
+                bundle["delegation"] = delegation["grant"]
+                bundle["lesson_versions"] = sorted(methods)
+            bundle["plan_revision"] = binding
+            bundle["bundle_sha256"] = canonical_sha256(
+                {k: v for k, v in bundle.items() if k not in ("created_at", "bundle_sha256")}
+            )
         bundle_with_proto = {**bundle, "protocol": chosen_protocol}
         bundle_path.write_text(
             json.dumps(bundle_with_proto, indent=2, ensure_ascii=False) + "\n",
@@ -371,6 +414,9 @@ class TaskScheduler:
         state["pending_run_id"] = pending_runs[0]
         state["status"] = "RUNNING"
         self._save_state(state)
+        if methods:
+            from .organization import record_use
+            record_use(self, bundle)
         self._sync_board_markdown()
         return bundle_with_proto
 
@@ -406,6 +452,14 @@ class TaskScheduler:
         if canonical_sha256(core) != recorded_sha:
             raise ValueError(f"Tampered context_bundle.json for {run_id}")
 
+        from .organization import authorize
+        if raw.get("delegation") and canonical_sha256(
+                (bpath.parent / "prompt.md").read_text(encoding="utf-8")) != raw["prompt_sha256"]:
+            raise ValueError("Dispatch prompt changed")
+        if raw.get("delegation"):
+            from .organization import quarantine_late
+            quarantine_late(self, raw, response)
+        authorize(self, raw["task_route"], raw["persona"], protocol or raw["protocol"], receipt=raw)
         siblings = []
         if "sequence" in self.team.task_routes.get(raw.get("task_route"), {}):
             from .durable import sequence_siblings
@@ -413,6 +467,13 @@ class TaskScheduler:
             if protocol and protocol != raw["protocol"]:
                 raise ValueError("Sequence protocol mismatch")
         persona = self.personas[raw["persona"]]
+        if can_veto(persona, raw.get("team_leader")):
+            if any(row.get("record_type") == "DECISION" and row.get("run_id") == run_id
+                   for row in self.bb.read_decisions()):
+                raise ValueError("Review already resolved")
+            if self.project and run_id in self.load_state().get("decision_evidence", {}):
+                self.project.reload()
+                self.project.check_budget()
         eligible = raw["model_policy"]["eligible_families"]
         disallowed = set(raw["model_policy"].get("disallowed_families") or ())
         norm_fam = normalize_family(model_family, model=model_id)
@@ -453,9 +514,10 @@ class TaskScheduler:
             else "workflow_step"
         )
 
+        charge = None
         # Record real API spend BEFORE raising on per-step cap / validator / rebuttal rejections
         if self.project is not None:
-            self.project.record_spend(
+            charge = self.project.record_spend(
                 run_id=run_id,
                 persona=persona.name,
                 provider=provider_name or norm_fam,
@@ -507,7 +569,15 @@ class TaskScheduler:
                     prose_only_rebuttal=True,
                 )
             raise
-        except ValidatorViolationError:
+        except ValidatorViolationError as exc:
+            if isinstance(exc, VetoEvidenceRequired):
+                state = self.load_state()
+                state.setdefault("decision_evidence", {}).setdefault(run_id, {}).update(
+                    reason=str(exc), response_sha256=canonical_sha256(response))
+                self._save_state(state)
+                if charge:
+                    from .leader_review import record_return
+                    record_return(self.project, raw, state["decision_evidence"][run_id], charge)
             if person is not None:
                 person.record_step_outcome(
                     project_id=proj_id,
@@ -519,6 +589,13 @@ class TaskScheduler:
             raise
 
         state = self.load_state()
+        returned = state.get("decision_evidence", {}).pop(run_id, {})
+        batch = returned.get("parallel_reviews")
+        if batch:
+            # The last corrected review resolves the original parallel round once.
+            defer_batch_state = any(r in state["decision_evidence"] for r in batch)
+            siblings = [r for r in self.bb.read_decisions()
+                        if r.get("record_type") == "DECISION" and r.get("run_id") in batch]
         state.setdefault("last_model_by_persona", {})[persona.name] = norm_fam
         pending_runs = [str(r) for r in (state.get("pending_run_ids") or []) if r]
         if not pending_runs and state.get("pending_run_id"):
@@ -1117,6 +1194,7 @@ class TaskScheduler:
         pending_status = "COMPLETED"
         actual_families_by_role: dict[str, str] = {}
         completed_persona_verdicts: list[str] = []
+        incomplete: list[VetoEvidenceRequired] = []
 
         for item, res, _ in raw_results:
             if item["kind"] == "gate":
@@ -1157,24 +1235,29 @@ class TaskScheduler:
                                 f"{item['persona']!r} ({norm_actual}) matched sibling {dep!r} ({actual_families_by_role[dep]})"
                             )
                     actual_families_by_role[item["persona"]] = norm_actual
-                    ingested = self.ingest_response(
-                        bundle["run_id"],
-                        res["response"],
-                        model_family=res["model_family"],
-                        protocol=bundle["protocol"],
-                        provider_name=res.get("provider"),
-                        model_id=res.get("model_id"),
-                        isolation_mode=res.get("isolation_mode"),
-                        usage=res.get("usage"),
-                        cost_usd=res.get("cost_usd"),
-                        defer_batch_state=True,
-                        rebuttal_baseline_digests=(
-                            pre_batch_digests if bundle["protocol"] == "EVIDENCE_REBUTTAL" else None
-                        ),
-                        rebuttal_prior_decision_id=(
-                            pre_batch_prior_id if bundle["protocol"] == "EVIDENCE_REBUTTAL" else None
-                        ),
-                    )
+                    try:
+                        ingested = self.ingest_response(
+                            bundle["run_id"],
+                            res["response"],
+                            model_family=res["model_family"],
+                            protocol=bundle["protocol"],
+                            provider_name=res.get("provider"),
+                            model_id=res.get("model_id"),
+                            isolation_mode=res.get("isolation_mode"),
+                            usage=res.get("usage"),
+                            cost_usd=res.get("cost_usd"),
+                            defer_batch_state=True,
+                            rebuttal_baseline_digests=(
+                                pre_batch_digests if bundle["protocol"] == "EVIDENCE_REBUTTAL" else None
+                            ),
+                            rebuttal_prior_decision_id=(
+                                pre_batch_prior_id if bundle["protocol"] == "EVIDENCE_REBUTTAL" else None
+                            ),
+                        )
+                    except VetoEvidenceRequired as exc:
+                        # Siblings already ran. Preserve their decisions and cost before returning the error.
+                        incomplete.append(exc)
+                        continue
                     v_str = (ingested.get("decision") or {}).get("verdict")
                     if v_str:
                         completed_persona_verdicts.append(str(v_str))
@@ -1208,6 +1291,16 @@ class TaskScheduler:
                             "run_id": bundle["run_id"],
                         }
                     )
+
+        if incomplete:
+            state = self.load_state()
+            runs = [item["bundle"]["run_id"] for item, res, _ in raw_results
+                    if item["kind"] == "persona" and res.get("status") == "COMPLETED"]
+            for run in runs:
+                if run in state["decision_evidence"]:
+                    state["decision_evidence"][run]["parallel_reviews"] = runs
+            self._save_state(state)
+            raise incomplete[0]
 
         # Batch-level circuit-breaker & rejected_rounds update (once per parallel batch, never per branch!)
         if completed_persona_verdicts:

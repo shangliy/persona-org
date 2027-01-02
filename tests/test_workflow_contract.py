@@ -21,7 +21,10 @@ from persona_org.workflow_contract import director, validate_workflow
 SOURCE = (Path(__file__).parents[1] / "examples/loop_retrospect.org.py").read_text()
 PATCH = {"verdict": "PATCH_READY", "changes_made": ["intro"], "verification_summary": "checked"}
 PASS = {"verdict": "APPROVE", "severity": "none", "findings": [], "required_fixes": []}
-REVISE = {**PASS, "verdict": "REQUEST_CHANGES", "required_fixes": ["add example"]}
+REVISE = {**PASS, "verdict": "REQUEST_CHANGES", "required_fixes": ["add example"],
+          "rationale": "An example is missing from the revision.",
+          "verified_defects": [dict(requirement="Show installation", slot="page", quote="Revision",
+                                    counterexample="A new reader cannot find a command to run.")]}
 
 
 @pytest.fixture(autouse=True)
@@ -229,3 +232,60 @@ def test_source_and_compiled_plan_cannot_disagree(tmp_path):
     with pytest.raises(ValueError, match="differs"):
         resume(tmp_path)
     assert not sched.load_state().get("pending_run_ids")
+
+
+@pytest.mark.parametrize("change", ["replace", "delete", "blank"])
+def test_done_requires_the_reviewed_version(tmp_path, change):
+    sched = setup_project(tmp_path)
+    submit(tmp_path, PATCH)
+    submit(tmp_path, PASS)
+    approve(sched)
+    done = resume(tmp_path)
+    assert done["status"] == "done"
+    page = tmp_path / "README.md"
+    reviewed = page.read_bytes()
+    if change == "delete":
+        page.unlink()
+    else:
+        page.write_text("Never reviewed" if change == "replace" else " ")
+    assert compute_next_action(sched)["action"] == "RECONCILE_REQUIRED"
+    for verify in (lambda: validate_workflow(sched, "delivery", "run"), lambda: resume(tmp_path)):
+        with pytest.raises(ValueError, match="page"):
+            verify()
+    page.write_bytes(reviewed)
+    assert resume(tmp_path) == done
+
+
+@pytest.mark.parametrize("change", ["during_review", "missing_at_dispatch", "empty_at_dispatch"])
+def test_stale_or_missing_review_cannot_trigger_retrospect(tmp_path, change):
+    sched = setup_project(tmp_path)
+    submit(tmp_path, PATCH)
+    page = tmp_path / "README.md"
+    if change == "missing_at_dispatch":
+        page.unlink()
+    elif change == "empty_at_dispatch":
+        page.write_text("  \n")
+    assert resume(tmp_path)["reason"] == "INGEST_PENDING_RUN"
+    if change != "empty_at_dispatch":
+        page.write_text("Swapped after the reviewer received the packet")
+    submit(tmp_path, PASS)
+    approve(sched)
+    with pytest.raises(ValueError, match="page"):
+        resume(tmp_path)
+    assert not director(sched).state_path.exists()
+
+
+def test_two_reviews_of_different_drafts_cannot_pass_as_one_round(tmp_path):
+    source = SOURCE.replace("page = Slot", 'peer = Person("peer", "peer", blind=True)\npage = Slot')
+    source = source.replace("reviewer.blind_review(reads=[page]),",
+                            "reviewer.blind_review(reads=[page]), peer.blind_review(reads=[page]),")
+    sched = setup_project(tmp_path, source)
+    submit(tmp_path, PATCH)
+    submit(tmp_path, PASS)
+    approve(sched)
+    (tmp_path / "README.md").write_text("Revision seen only by the second reviewer")
+    submit(tmp_path, PASS)
+    approve(sched)
+    with pytest.raises(ValueError, match="page"):
+        resume(tmp_path)
+    assert not director(sched).state_path.exists()

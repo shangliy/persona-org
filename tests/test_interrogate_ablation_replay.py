@@ -153,6 +153,10 @@ def test_execution_proven_validator_enforces_repro_contract(tmp_path: Path, monk
                 }
             ],
             "rationale": "Reproduced with failing command.",
+            "suggestions": ["Preserve zero scores and repeat the query."],
+            "verified_defects": [dict(requirement="Keep zero scores", counterexample="Query for a zero score.",
+                                      slot="candidate_patch", quote="if score:", repro_cmd="python3 -c 'assert False'",
+                                      observed_output="AssertionError", expected_output="zero score preserved")],
         },
     )
     assert valid["verdict"] == "REJECT"

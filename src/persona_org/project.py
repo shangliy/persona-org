@@ -326,7 +326,16 @@ class ProjectRuntime:
         if not s["enforce_hard_stop"]:
             return s
         b = self.spec.budget
-        if b["max_total_usd"] is not None and (s["spent_usd"] + est) > b["max_total_usd"]:
+        held = 0
+        if (self.team_dir / "organization.json").is_file():
+            from .checkpoints import reserved
+            from .organization import read_project
+            organization = read_project(self)
+            held = reserved(organization)
+            pending = sum(bool(j.get("reserved")) for j in organization.get("jobs", {}).values())
+            if s["iterations"] + pending >= b["max_iterations"]:
+                raise BudgetExceededError("Iteration limit including active reservations")
+        if b["max_total_usd"] is not None and (s["spent_usd"] + held + est) > b["max_total_usd"]:
             raise BudgetExceededError(
                 f"Project {self.spec.project_id!r} exceeded money cap: "
                 f"${s['spent_usd']:.4f} + ${est:.4f} > ${b['max_total_usd']:.4f}"
@@ -363,6 +372,7 @@ class ProjectRuntime:
         retry_tokens: int = 0,
         wall_clock_sec: float = 0.0,
         category: str = "offline_rsi_search",
+        settlement_sha256: str | None = None,
     ) -> dict[str, Any]:
         self.team_dir.mkdir(parents=True, exist_ok=True)
         all_in = (
@@ -392,6 +402,8 @@ class ProjectRuntime:
             "total_tokens": all_in,
             "wall_clock_sec": round(float(wall_clock_sec), 4),
         }
+        if settlement_sha256:
+            core["settlement_sha256"] = settlement_sha256
         rec = {
             **core,
             "entry_sha256": canonical_sha256(core),
@@ -632,12 +644,37 @@ def delivery_template(goal: str) -> tuple[str, str] | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def development_trace(goal: str) -> bool:
+    """A software delivery with a separately requested development record."""
+    text = re.sub(r"https?://\S+", " ", goal.casefold())
+    return bool(
+        not re.search(r"readme|只修复|仅修复|\bfix only\b", text)
+        and re.search(r"architecture|架构|实现|开发系统|\b(?:build|implement)\b", text)
+        and re.search(r"(?:开发|实施|执行)(?:过程)?(?:轨迹|记录|历史)|"
+                      r"(?:development|execution)[ -](?:trace|history|record|trail)", text)
+    )
+
+
 def organization_research(goal: str) -> bool:
     """Identify exploration of porg itself, not incidental benchmark or README topics."""
     text = re.sub(r"https?://\S+", " ", goal.casefold())
     product = r"(?<![a-z0-9])(?:porg|persona-org)(?![a-z0-9])"
     if not re.search(product, text) or re.search(r"readme|项目主页|只修复|仅修复|\bfix only\b", text):
         return False
+    from .consolidation import learned_research
+
+    if learned_research(text) or development_trace(text):
+        return True
+    # An explicit redesign of porg's organization also needs research, even
+    # when the user never calls it self-improvement.
+    if not re.search(r"文档|页面|已知错误|\b(?:docs?|documentation|typos?)\b", text) and re.search(
+        rf"(?:改进|优化|重构|重新设计)\s*(?:我们的\s*)?{product}\s*的?\s*"
+        rf"(?:组织(?:与分工|形式|架构|方案|方式)|组队(?:策略|方式|流程)|团队(?:分工|协作|交接))|"
+        rf"\b(?:improve|redesign|optimi[sz]e)\s+{product}(?:'s)?\s+"
+        rf"(?:team (?:designs?|handoffs?|structure|coordination)|staffing (?:strateg(?:y|ies)|process))\b",
+        text,
+    ):
+        return True
     return bool(re.search(
         rf"{product}\s*(?:的|进行|实现|:)?\s*(?:持续|长期|不断|自动)?\s*(?:自己优化自己|自我?优化|自我改进|自我进化|self[ -]improv\w*)|"
         rf"\bself[ -]improv\w*\s+(?:of\s+)?{product}|"

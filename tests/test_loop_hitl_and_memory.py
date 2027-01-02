@@ -25,6 +25,9 @@ def test_prose_only_rebuttal_blocked_until_artifact_changes(tmp_path: Path) -> N
         {
             "reviewer": {
                 "verdict": "Borderline Reject",
+                "rationale": "The draft lacks a verifiable comparison.",
+                "verified_defects": [dict(requirement="Include baseline results", slot="manuscript",
+                                          quote="v1", counterexample="Try to reproduce the baseline.")],
                 "overall": 5.5,
                 "fatal_flaw_severity": "moderate",
                 "fatal_flaws": ["Missing baseline"],
@@ -94,6 +97,9 @@ def test_automated_loop_hitl_pause_and_resume(tmp_path: Path) -> None:
             "reviewer": [
                 {
                     "verdict": "Borderline Reject",
+                    "rationale": "The draft lacks a verifiable comparison.",
+                    "verified_defects": [dict(requirement="Include baseline results", slot="manuscript",
+                                              quote="Draft v1", counterexample="Try to reproduce the baseline.")],
                     "overall": 5.5,
                     "fatal_flaw_severity": "moderate",
                     "fatal_flaws": ["Table typo"],

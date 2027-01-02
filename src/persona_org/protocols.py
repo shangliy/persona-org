@@ -10,6 +10,7 @@ import uuid
 
 from .blackboard import BlackboardStore
 from .context import estimate_tokens
+from .leader_review import veto_verdicts, rejection_errors
 from .spec import (
     PersonaSpec,
     TeamSpec,
@@ -25,6 +26,14 @@ class ProseOnlyRebuttalError(ValueError):
 
 class ValidatorViolationError(ValueError):
     """Raised when a persona response fails a declarative code-level validator in decision_contract.validators."""
+
+
+class VetoEvidenceRequired(ValidatorViolationError):
+    """A rejection needs more evidence before it can become a vote."""
+
+
+# Backwards-compatible import for plugins catching the original exception.
+LeaderEvidenceRequired = VetoEvidenceRequired
 
 
 _ANCHOR_RE = re.compile(
@@ -125,6 +134,7 @@ class ProtocolEngine:
         protocol: str,
         response: dict[str, Any],
         *,
+        bundle: dict[str, Any] | None = None,
         rebuttal_baseline_digests: dict[str, str] | None = None,
         rebuttal_prior_decision_id: str | None = None,
     ) -> dict[str, Any]:
@@ -134,12 +144,24 @@ class ProtocolEngine:
             raise ValueError("Persona response must be a JSON object")
 
         dc = persona.decision_contract
+        verdict = response.get("verdict")
         missing = [f for f in dc["required_fields"] if f not in response]
+        veto = isinstance(verdict, str) and verdict in veto_verdicts(
+            self.team, persona, (bundle or {}).get("team_leader"))
+        if veto:
+            errors = rejection_errors(persona, response, bundle, self.bb)
+            if missing:
+                errors.append(f"Missing required fields: {missing}")
+            try:
+                self._run_code_validators(persona, response)
+            except ValidatorViolationError as exc:
+                errors.append(str(exc))
+            if errors:
+                raise VetoEvidenceRequired("Rejection incomplete. " + ". ".join(errors))
         if missing:
             raise ValueError(
                 f"Response from {persona.name!r} missing required fields: {missing}"
             )
-        verdict = response.get("verdict")
         if verdict not in dc["verdicts"]:
             raise ValueError(
                 f"Invalid verdict {verdict!r} from {persona.name!r} (allowed: {dc['verdicts']})"
@@ -180,7 +202,8 @@ class ProtocolEngine:
                         f"TOURNAMENT_JUDGE selection verdict {verdict!r} from {persona.name!r} requires a non-empty string 'winner'"
                     )
 
-        self._run_code_validators(persona, response)
+        if not veto:
+            self._run_code_validators(persona, response)
         return response
 
     def _run_code_validators(self, persona: PersonaSpec, response: dict[str, Any]) -> None:
@@ -363,6 +386,7 @@ class ProtocolEngine:
             persona,
             protocol,
             response,
+            bundle=bundle,
             rebuttal_baseline_digests=rebuttal_baseline_digests,
             rebuttal_prior_decision_id=rebuttal_prior_decision_id,
         )
@@ -406,6 +430,10 @@ class ProtocolEngine:
             "human_status": "pending" if needs_human else "auto",
             "payload": response,
         }
+        if verdict in veto_verdicts(self.team, persona, bundle.get("team_leader")):
+            core["veto_feedback_checked"] = True
+            if persona.role_type == "advisor" or bundle.get("team_leader"):
+                core["leader_feedback_checked"] = True
         record = {
             **core,
             "decision_sha256": canonical_sha256(core),

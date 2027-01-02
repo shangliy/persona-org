@@ -75,6 +75,9 @@ def test_gtm_brand_context_tags_isolation_loop_and_general_t3_memory(tmp_path: P
             "skeptical_buyer": [
                 {
                     "verdict": "PASS_NO_TRUST",
+                    "rationale": "An unmeasured improvement cannot support a purchasing decision.",
+                    "verified_defects": [dict(requirement="Support claims with measurements", slot="draft",
+                                              quote="game-changing AI", counterexample="A buyer asks how much time is saved.")],
                     "trust_score": 2.5,
                     "ai_slop_flags": ["'Excited to announce'", "'game-changing AI'"],
                     "unverified_claims": ["No proof"],
@@ -182,6 +185,10 @@ def test_content_creator_tags_blind_audience_and_loop(tmp_path: Path) -> None:
             "cold_audience": [
                 {
                     "verdict": "DROP_OFF_HIGH",
+                    "rationale": "The opening greeting delays the subject.",
+                    "suggestions": ["Lead with the isolation problem and time the opening."],
+                    "verified_defects": [dict(requirement="Explain the topic immediately", slot="script",
+                                              quote="welcome back to my channel", counterexample="A viewer leaves after two seconds.")],
                     "hook_score": 2.0,
                     "originality_score": 3.0,
                     "drop_off_points": ["Line 1: 'Hey guys welcome back'"],

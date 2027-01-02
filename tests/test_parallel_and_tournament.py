@@ -401,12 +401,16 @@ Loop(name="rev_cycle", max_rounds=2, steps=[
 ])
 """
     compile_org_source(org_veto, ws_veto, force=True)
+    (ws_veto / "SPEC.md").write_text("No time limit")
     sched_v = TaskScheduler(ws_veto, workspace_root=ws_veto)
     sched_v.project.set_goal_status("active")
 
     def _veto_fn(prompt: str, bundle: dict) -> dict:
         v = "APPROVE" if bundle["persona"] == "rev_a" else "REQUEST_CHANGES"
-        return {"verdict": v, "severity": "medium", "findings": ["SPEC.md:1"], "required_fixes": ["SPEC.md:1"]}
+        return {"verdict": v, "severity": "medium", "findings": ["SPEC.md:1"],
+                "required_fixes": ["Set a time limit and test timeouts."], "rationale": "Calls can wait forever.",
+                "verified_defects": [dict(requirement="Bound waits", slot="spec", quote="No time limit",
+                                          counterexample="Send a request that never returns.")]}
 
     out_v = sched_v.run_loop(
         "rev_cycle",
@@ -435,13 +439,16 @@ Loop(name="reb_cycle", max_rounds=1, steps=[
 ])
 """
     compile_org_source(org_reb, ws_reb, force=True)
+    (ws_reb / "a.patch").write_text("wait()")
     sched_r = TaskScheduler(ws_reb, workspace_root=ws_reb)
     sched_r.project.set_goal_status("active")
 
     def _reb_fn(prompt: str, bundle: dict) -> dict:
         p = bundle["persona"]
         if p == "reviewer":
-            return {"verdict": "REQUEST_CHANGES", "severity": "high", "findings": ["a.patch:1"], "required_fixes": ["a.patch:1"]}
+            return {"verdict": "REQUEST_CHANGES", "severity": "high", "findings": ["a.patch:1"], "required_fixes": ["Bound the wait and test it."],
+                    "rationale": "Calls can wait indefinitely.", "verified_defects": [
+                        dict(requirement="Bound waits", slot="pa", quote="wait()", counterexample="A server hangs.")]}
         fname = "a.patch" if p == "builder_a" else "b.patch"
         (ws_reb / fname).write_text(f"updated {fname}\n", encoding="utf-8")
         return {"verdict": "PATCH_READY", "changes_made": [f"{fname}:1"], "verification_summary": "ok"}
@@ -532,7 +539,9 @@ Loop(steps=[a.handoff(reads=[s1]), j.tournament_judge(reads=[s1, s1])])
     ok_rej = sched_tj.protocols.validate_response(
         jspec,
         "TOURNAMENT_JUDGE",
-        {"verdict": "REJECT_BOTH", "winner": None, "severity": "high", "findings": ["a.patch:1"], "required_fixes": ["a.patch:1"]},
+        {"verdict": "REJECT_BOTH", "winner": None, "severity": "high", "findings": ["a.patch:1"], "required_fixes": ["Set a timeout at a.patch:1 and in the second candidate."],
+         "rationale": "Both patches allow infinite waits.", "verified_defects": [
+             dict(requirement="Bound waits", slot="s1", quote="wait()", counterexample="A server hangs.")]},
     )
     assert ok_rej["verdict"] == "REJECT_BOTH"
 

@@ -1,0 +1,308 @@
+{
+  "recorded_budget": {
+    "P": {
+      "rows": 17,
+      "usd": 0.0,
+      "tokens_recorded": 207084,
+      "ledger_sha256": "f347c6df1def62014d5780dce746df680d149058b46a7f1aeb5c3b353fcc2aab"
+    },
+    "V": {
+      "rows": 16,
+      "usd": 0.0,
+      "tokens_recorded": 100546,
+      "ledger_sha256": "4243cbe76b0c71bbf11bfd839f0f628e5175b45252573ad892934724831836b8"
+    }
+  },
+  "local_trial": [
+    {
+      "attempt": 1,
+      "id": "20270102-014910-engineer-1465a9",
+      "artifacts": {
+        "diff": "e1956678eba1d50009fea72cd917be2c6df6d32cf036325089a40750f83da5d3",
+        "test_report": "77ed7257db7c3455795a7c1fe2f34f09a0311c7d56ec7124bdaa8dac469061e1"
+      },
+      "at_receipt": {
+        "rows": 5,
+        "remaining": 15,
+        "cumulative_usd": 0.0
+      }
+    },
+    {
+      "attempt": 2,
+      "id": "20270102-020139-engineer-978ab4",
+      "artifacts": {
+        "diff": "e1956678eba1d50009fea72cd917be2c6df6d32cf036325089a40750f83da5d3",
+        "test_report": "23cc8027ea665845ae9e30323b5cc45149002c95001117e1ff190982899a378d"
+      },
+      "at_receipt": {
+        "rows": 7,
+        "remaining": 13,
+        "cumulative_usd": 0.0
+      }
+    },
+    {
+      "attempt": 3,
+      "id": "20270102-020233-engineer-111c5a",
+      "artifacts": {
+        "diff": "e1956678eba1d50009fea72cd917be2c6df6d32cf036325089a40750f83da5d3",
+        "test_report": "79537805d88eeb4d2ed4a77ed46f4c2d078d555899d2bd45bad13f5b531ac7d5"
+      },
+      "at_receipt": {
+        "rows": 9,
+        "remaining": 11,
+        "cumulative_usd": 0.0
+      }
+    },
+    {
+      "attempt": 4,
+      "id": "20270102-020323-engineer-cabd66",
+      "artifacts": {
+        "diff": "e1956678eba1d50009fea72cd917be2c6df6d32cf036325089a40750f83da5d3",
+        "test_report": "f8f2cfcdf911de76bf206481eb231f3c5faa689a822aa39963f1c6f6326f9530"
+      },
+      "at_receipt": {
+        "rows": 11,
+        "remaining": 9,
+        "cumulative_usd": 0.0
+      }
+    },
+    {
+      "attempt": 5,
+      "id": "20270102-020426-engineer-109f7c",
+      "artifacts": {
+        "diff": "99b1272c7f66247bc67a43f518fd80de483ce611268dc208bf9e18da7c7608f0",
+        "test_report": "f8f2cfcdf911de76bf206481eb231f3c5faa689a822aa39963f1c6f6326f9530"
+      },
+      "at_receipt": {
+        "rows": 14,
+        "remaining": 6,
+        "cumulative_usd": 0.0
+      }
+    }
+  ],
+  "applications": [
+    {
+      "when": "2027-01-02T02:01:25.421426+00:00",
+      "action": "apply",
+      "run_id": "20270102-020125-qa_scout-91d89d",
+      "actor": "pa_dogfooder",
+      "versions": [
+        "ad2bcce2f10c868759e175615010baf35e9f4da0dfc8702c7f08a02bc263a637"
+      ]
+    },
+    {
+      "when": "2027-01-02T02:01:39.077245+00:00",
+      "action": "apply",
+      "run_id": "20270102-020139-engineer-978ab4",
+      "actor": "eng_dev",
+      "versions": [
+        "ad2bcce2f10c868759e175615010baf35e9f4da0dfc8702c7f08a02bc263a637"
+      ]
+    }
+  ],
+  "job": {
+    "action": "reserve",
+    "actor": "arch_dev",
+    "key": "isolated-checks-01",
+    "amount": 0.0,
+    "deliverable": "replay tests in a separate process",
+    "deadline": "2027-01-02T02:10:57.665628+00:00",
+    "reason": "independent process interruption and recovery",
+    "intent": "c4a258ec67c2bb60196cc5940a4df1ceb1ef4795d295050ea350f648ee8e11e3",
+    "reserved": false,
+    "status": "complete",
+    "remote_id": "4027127",
+    "progress": "found worker by PID and separate log",
+    "spent": 0.0,
+    "artifact": "222c36e0cd8fea93a86bb5a82c1c7d3c2fa5fd7cd08ffe739b7b358e7ed27b67",
+    "settlement": "2896bdb8d0a10548f9e72e13ed94d653298e950a2273677c9b951c5a93f7dc91"
+  },
+  "job_ledger_entries": 1,
+  "verification_state": "closed",
+  "verification_result": "rejected",
+  "post_override": {
+    "original_budget_table_through": 166,
+    "recheck_through": 209,
+    "original_decision_event": 163,
+    "resolution_event": 193,
+    "review_candidate": "ac9b3b2e4fc546152101dce501202a2470a54a53",
+    "software_followups": [
+      "e39488c",
+      "fcffcad",
+      "1d2b978"
+    ],
+    "trace_cutoff": 192,
+    "criteria_sha256": "0bb3d909e9d7b21ef979c8a6fb50beb6db321fc2e70b10d0bfb0ab27dd5c5311",
+    "assessments": {
+      "product": {
+        "run_id": "20270102-025439-dx_product_critic-07f9f6",
+        "bundle_sha256": "dff3795d7b4070c0799fae1f8672311dd70164f4fc9af01b6d3f17609f6c7f7c",
+        "decision": "9b8352189fab7f646ce3e8058148b7a12e37f0acb8dd5d88d2d2fa6ebe279c4c",
+        "inputs": {
+          "spec": "8ca5f8fd0b00d66cdec82bb2b4f1fc8c1f0d4d45fa4fd2950bc5a71379142ba7",
+          "diff": "d8f251075656b00dd722de56e63d5cf34bafd04ba869205b3ff95beaf339d7ee"
+        },
+        "family": "openai",
+        "assessment": "REVISE",
+        "criteria_matched": true
+      },
+      "trace": {
+        "run_id": "20270102-025536-scout-4976d1",
+        "bundle_sha256": "0caa5b63bd82eeaa7e5c0d1dfce2374a36c565b525bb50fe0ba1486032b41dd7",
+        "decision": "ea96ff31230f69eb1da63799bf46384a1a89a409147272495bd87f1207b01ecd",
+        "inputs": {
+          "spec": "8ca5f8fd0b00d66cdec82bb2b4f1fc8c1f0d4d45fa4fd2950bc5a71379142ba7",
+          "development_trace": "2d16097f41128a1cd009a1665f89db9513d2d1b68645666cf0a5dc98de26e7f3"
+        },
+        "family": "openai",
+        "assessment": "ACCEPT",
+        "criteria_matched": true
+      },
+      "code": {
+        "run_id": "20270102-025429-blind_reviewer-9cb362",
+        "bundle_sha256": "68872acf7b5434de16bae052c9906d24bfd64f89d2f12711fc632e2e7f6ef33b",
+        "decision": "b68054881e9e287e741426499b16a7aaaa8d734c257207bc874675838c6157ba",
+        "inputs": {
+          "spec": "8ca5f8fd0b00d66cdec82bb2b4f1fc8c1f0d4d45fa4fd2950bc5a71379142ba7",
+          "diff": "d8f251075656b00dd722de56e63d5cf34bafd04ba869205b3ff95beaf339d7ee"
+        },
+        "family": "meta",
+        "assessment": "APPROVE",
+        "criteria_matched": false
+      }
+    },
+    "P": {
+      "iterations": 20,
+      "max_iterations": 20,
+      "spent_usd": 0.0,
+      "spent_tokens": 321570
+    },
+    "receipt_count": 35,
+    "human_override_count": 1,
+    "joint_budget_rows": 36,
+    "product_and_code_acceptance": false,
+    "human_acceptance": null
+  },
+  "reacceptance": {
+    "candidate": "3740496ef13f2da470e393d33697615b76c42420",
+    "tree": "c510bb070e561ac66a23806c6c09ccbdd4e0fbee",
+    "criteria": "0bb3d909e9d7b21ef979c8a6fb50beb6db321fc2e70b10d0bfb0ab27dd5c5311",
+    "reviews": {
+      "code": {
+        "run": "20270102-031438-blind_reviewer-a8c017",
+        "bundle": "9d2a4026be3b31e8c3d73d35eed2435bc4f5913660f82b6889ba825213f85135",
+        "inputs": {
+          "spec": "8ca5f8fd0b00d66cdec82bb2b4f1fc8c1f0d4d45fa4fd2950bc5a71379142ba7",
+          "diff": "1a8b1771e439d4a602328ed9a84909ab6d1bc51c00e05c5d7833faf38d2379f4"
+        },
+        "decision": "a0feb4a42c45ebb0032b6289d18266865fa67a9f4ac4997440e011880bf14b0e",
+        "verdict": "REJECT",
+        "assessment": "REJECT",
+        "criteria_matched": true,
+        "provider_family": "meta",
+        "independent_context": true,
+        "anonymized": true,
+        "work_id_substitutions": 151
+      },
+      "product": {
+        "run": "20270102-031502-dx_product_critic-7b1ead",
+        "bundle": "e38a513dea20ccffd103b291845d4237460541e6c6c67dbc0c9ca5b0c7d7d5ed",
+        "inputs": {
+          "spec": "8ca5f8fd0b00d66cdec82bb2b4f1fc8c1f0d4d45fa4fd2950bc5a71379142ba7",
+          "diff": "1a8b1771e439d4a602328ed9a84909ab6d1bc51c00e05c5d7833faf38d2379f4"
+        },
+        "decision": "5ec582df37f4c562956d44bcd082b0267023a131fef478c22903bbcafc94952a",
+        "verdict": "BRIEF_READY",
+        "assessment": "REVISE",
+        "criteria_matched": true,
+        "provider_family": "openai",
+        "independent_context": true,
+        "anonymized": true,
+        "work_id_substitutions": 172
+      },
+      "trace": {
+        "run": "20270102-031531-scout-459043",
+        "bundle": "1942fdbf45545b5b7b51a1442652dddfe41808745a0e3af008b38c6489a89c4a",
+        "inputs": {
+          "spec": "8ca5f8fd0b00d66cdec82bb2b4f1fc8c1f0d4d45fa4fd2950bc5a71379142ba7",
+          "development_trace": "ee53bc9d81d14faa40d1db9fb0e294e846cd88f91f37b2a5691b1241e8df7085"
+        },
+        "decision": "fb4239885732f37db4733dcfcf1095d9422d376e6a48406960572218d273b353",
+        "verdict": "BRIEF_READY",
+        "assessment": "ACCEPT",
+        "criteria_matched": true,
+        "provider_family": "openai",
+        "independent_context": true,
+        "anonymized": true,
+        "work_id_substitutions": 9
+      }
+    },
+    "labels": [
+      "code",
+      "product",
+      "trace"
+    ],
+    "iterations": 23,
+    "usd": 0.0,
+    "tokens_recorded": 418737,
+    "P_ledger_sha256": "badad1768fdf933f6f6d6ab1cbb453ca79a8e9aed08250249b08cd59e3109032",
+    "history_cutoff": 220,
+    "audit_report": "ee758bfb2faebb4c1f4a77bd77c33264d3ea1986dbe9d317a6ddbd70502a3562",
+    "records": {
+      "budget_ledger.jsonl": 39,
+      "decisions.jsonl": 39,
+      "organization": 17,
+      "outcomes.jsonl": 2,
+      "plan": 2,
+      "workflow-proposal.json": 2
+    },
+    "max_iterations": 23,
+    "human_override_count": 1,
+    "receipt_count": 38,
+    "product_and_code_acceptance": false,
+    "human_acceptance": null,
+    "trace_acceptance_scope": "Redacted process through event 220, without direct private archive access.",
+    "prior_digest_check": {
+      "event": 208,
+      "expected": "0bb3d909e9d7b21ef979c8a6fb50beb6db321fc2e70b10d0bfb0ab27dd5c5311",
+      "returned": "1234567890abcdef",
+      "source": "host receipt comparison"
+    },
+    "code_review_limit": "The returned labels include no concrete counterexample. Criteria options were constrained. Preserve the negative vote without treating its assertions as verified defects.",
+    "follow_up": {
+      "commit": "ec0839616270e61b8b62f08d96588355840e948e",
+      "source": "e7f46ded0a7f944ea5aae629ca0daacbeb96194d",
+      "independently_reviewed": false,
+      "simulation": {
+        "reviewed_event": 242,
+        "updated_event": 243,
+        "before": {
+          "passed": 1,
+          "failed": 4
+        },
+        "after": {
+          "passed": 5,
+          "failed": 0
+        }
+      }
+    }
+  },
+  "veto_policy_replay": {
+    "source_commit": "e8f4b09719c8b95f7d242e55a79edad5bb283dd4",
+    "source_tree": "fe2293243302ba2e04c8f6f6e5f9ea14de3e26e4",
+    "event": 255,
+    "original_event": 232,
+    "decision": "a0feb4a42c45ebb0032b6289d18266865fa67a9f4ac4997440e011880bf14b0e",
+    "original_verdict": "REJECT",
+    "mode": "offline validation only",
+    "missing": [
+      "rationale",
+      "required_fixes",
+      "verified_defects"
+    ],
+    "new_reviews": 0,
+    "ledger_changed": false,
+    "historical_vote_changed": false,
+    "independently_reviewed": false
+  }
+}

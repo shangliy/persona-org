@@ -36,7 +36,13 @@ def main():
         handoff = {"verdict": "TASK_DONE", "summary": "Offline handoff"}
         patch = {"verdict": "PATCH_READY", "changes_made": ["Quick start"], "verification_summary": private_note}
         review = {"verdict": "APPROVE", "severity": "none", "findings": [], "required_fixes": []}
-        reject = {**review, "verdict": "REQUEST_CHANGES", "required_fixes": ["Add the install command before running porg."]}
+        reject = {
+            **review, "verdict": "REQUEST_CHANGES",
+            "rationale": "The first command assumes porg is installed.",
+            "required_fixes": ["Add the install command before running porg."],
+            "verified_defects": [dict(requirement="Start from a clean checkout", slot="page", quote=check,
+                                      counterexample="Run the command in a fresh virtual environment.")],
+        }
         runs = set()
         turns = [
             ("lead", handoff), ("jo", patch), ("mira", reject),

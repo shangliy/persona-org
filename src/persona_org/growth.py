@@ -157,6 +157,11 @@ def record_outcome(
         "metrics": dict(metrics or {}),
         "tags": [str(t).strip() for t in (tags or ()) if str(t).strip()],
     }
+    # Bind tagged observations now. A later scan may see a different team.
+    if any(t.startswith(("topic:", "staffing:")) for t in entry["tags"]):
+        from .consolidation import staffing_at_outcome
+
+        entry["staffing"] = staffing_at_outcome(root)
     with outcomes_path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return entry
@@ -406,6 +411,9 @@ class GrowthDirector:
             fps = list(out.get("false_positives") or [])
 
             tags = list(dict.fromkeys(out.get("tags") or []))
+            # Staffing observations belong to the organizer, not to a blind reviewer.
+            if {"staffing:missing-research", "staffing:excess-research"}.intersection(tags):
+                continue
             topics = [t for t in tags if t.startswith("topic:")]
             miss_tags = list(dict.fromkeys(["growth", "anti-pattern", *tags]))
             if res in ("fail", "partial") or missed:
@@ -1307,9 +1315,13 @@ class GrowthDaemon:
         interval_sec: float = 5.0,
         auto_approve: bool = False,
         auto_apply_safe: bool = False,
+        consolidate_every: int | None = None,
     ) -> None:
         if auto_approve and auto_apply_safe:
             raise ValueError("Cannot set both auto_approve and auto_apply_safe")
+        if consolidate_every is not None and consolidate_every < 1:
+            raise ValueError("Consolidation interval must be positive")
+        self.consolidate_every = consolidate_every
         self.watch_roots = [Path(r).expanduser().resolve() for r in watch_roots]
         self.director = director or GrowthDirector()
         self.interval_sec = max(0.5, float(interval_sec))
@@ -1352,6 +1364,13 @@ class GrowthDaemon:
                 results.append(res)
             except Exception as exc:
                 results.append({"status": "ERROR", "project_dir": str(ws), "error": str(exc)})
+        if self.consolidate_every:
+            from .consolidation import consolidate
+
+            try:
+                results.append({"consolidation": consolidate(self.watch_roots, every=self.consolidate_every)})
+            except Exception as exc:
+                results.append({"status": "ERROR", "error": str(exc)})
         return results
 
     def start_background(self) -> None:

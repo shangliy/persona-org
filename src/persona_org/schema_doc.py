@@ -94,6 +94,7 @@ def _schema_ingest() -> dict[str, Any]:
     envelope = {
         "verdict": "Required string matching persona.decision_contract.verdicts",
         "required_fields": "Must satisfy every key in persona.decision_contract.required_fields",
+        "veto": "Negative votes by a veto holder, Advisor or delegated Leader require a reason, corrective steps and verified_defects with requirement, counterexample, slot and quote.",
         "HANDOFF": "Optional compressed_brief/summary capped at team.protocols.handoff_max_tokens",
         "EVIDENCE_REBUTTAL": "Requires >= 1 watched slot SHA-256 digest change since prior verdict (else ProseOnlyRebuttalError)",
         "TOURNAMENT_JUDGE": "Requires anonymize_sources=True and non-empty string 'winner' (unless verdict is REJECT/REJECT_BOTH)",
@@ -115,6 +116,7 @@ def _schema_ingest() -> dict[str, Any]:
             "",
             "## Validation Rules",
             "- Response must be a JSON object containing `verdict` + all `decision_contract.required_fields`.",
+            "- For veto_power roles, Advisors and delegated Leaders, a rejection requires a reason, corrective steps in the named action field and nonempty verified_defects. Cite a requirement, counterexample, supplied input slot and exact quote.",
             "- `evidence_anchor_required`: every finding/fix item must include a file/line/slot/backtick anchor.",
             "- `epistemic_tags`: claims must carry `[OBSERVED]`, `[EXTRACTED]`, `[INFERRED]`, or `[UNKNOWN]`.",
             "- `prose_anti_slop`: rejects banned AI-slop phrasing and >50% bold walls.",
@@ -272,6 +274,9 @@ def _schema_growth() -> dict[str, Any]:
             f"- **Safe auto-approve tier (`--auto-approve-safe` / `--approve-safe`)**: {', '.join(f'`{k}`' for k in safe_kinds)} only",
             "- **HITL-protected tier**: `skill_graduate`, `org_mutation` (never auto-applied under `--auto-approve-safe`)",
             "- **Anti-Goodhart Gate**: `reflect()` requires >= 1 objective signal (`OUTCOME`, `GATE`, `HUMAN_RESOLUTION`, or hard validator failure) before proposing cognitive cards.",
+            "- **Periodic review**: `evolve consolidate --root DIR --every N` archives observed records. "
+            "A staffing trial needs two projects, a blind review receipt and explicit adoption. "
+            "Use `--withdraw ID` to deactivate it without erasing evidence.",
             "- **Prose Bloat Audit**: `porg evolve audit-prose --path <dir|file>` flags mechanical rules masquerading as prose, ephemeral drift, slop, and duplicates.",
             "- **Blinded Ablation Gate**: `porg evolve ablate --results <ablation.json>` evaluates direct (`minimal`/`domain_only`/`full`) or blinded (`scores` + `reveal_key`) replicates -> `PROMOTE` | `PRUNE` | `INCONCLUSIVE`.",
             "- **Ablation-Gated Approval**: `porg evolve growth --approve <proposal_id> --ablation-json <report.json>` (rejects/prunes on `PRUNE`; requires cross-family valid replicates on `PROMOTE`).",

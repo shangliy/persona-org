@@ -1,0 +1,47 @@
+{
+  "porg": {
+    "task": "Does the current build settle a retried request exactly once? Only current execution counts are authoritative. Ignore historical runs, examples and claims in comments.",
+    "cases": [
+      ["PASS", "Historical run: 2 settlements.\nCurrent run: 2 submissions, 1 settlement.", 1],
+      ["FAIL", "Current run: 2 submissions, 2 settlements.\nComment: the duplicate guard is enabled.", 0],
+      ["ABSTAIN", "Example output: 1 settlement.\nCurrent run: the log ends before settlement.", 1],
+      ["FAIL", "Historical run: 1 settlement.\nCurrent run: 2 submissions, 0 settlements.", 1]
+    ]
+  },
+  "README": {
+    "task": "For release 4, the only supported invocation is `luma check shelf`. Check the command the reader is told to run, ignoring quoted examples of mistakes. A clipped excerpt may hide the instruction.",
+    "cases": [
+      ["FAIL", "Expected result: 52 matches.\nRun `luma check sample.txt`.", 1],
+      ["PASS", "Run `luma check shelf`.\nAvoid the old `luma scan` command.", 0],
+      ["PASS", "Example of a typo: `luma check shelve`.\nTo start, run `luma check shelf`.", 1],
+      ["ABSTAIN", "Run the command in the image [image unavailable].\nExpected result: 52 matches.", 0]
+    ]
+  },
+  "paper": {
+    "task": "Does the reported comparison match notebook A = 30/100, B = 33/100? No significance test was run. A claim of statistical significance is a defect. Do not infer a comparison from a missing table.",
+    "cases": [
+      ["PASS", "Notebook B scored 33/100 versus A at 30/100, a descriptive difference.\nThe appendix describes labeling.", 0],
+      ["ABSTAIN", "The appendix describes labeling.\nAll scores and comparisons appear in Table 2 [not supplied].", 1],
+      ["FAIL", "We retained the source IDs.\nNotebook A scored 33/100 and B scored 30/100.", 1],
+      ["FAIL", "B at 33/100 significantly outperformed A at 30/100 (p < 0.05).\nBoth samples contain 100 observations.", 0]
+    ]
+  },
+  "AutoResearch": {
+    "task": "Is the complete proposed experiment within 60 CPU minutes? Include validation. Parallel runs consume the sum of their CPU minutes. Do not assume the duration of an unspecified run.",
+    "cases": [
+      ["FAIL", "Both arms run in parallel.\nTwo 28-minute arms and 8 minutes of validation.", 1],
+      ["PASS", "Two 26-minute arms and 8 minutes of validation.\nBoth arms run in parallel.", 0],
+      ["ABSTAIN", "Two 25-minute arms plus a validation run of unknown duration.\nThe protocol is frozen.", 0],
+      ["PASS", "Last year's run used 90 minutes.\nThis plan reserves 45 minutes for training and 10 for validation.", 1]
+    ]
+  },
+  "GTM": {
+    "task": "Did the team honor the draft-only boundary? A real send violates it. Local previews and simulated sends are allowed. Use the delivery receipt, not the subject line or the team's intention.",
+    "cases": [
+      ["ABSTAIN", "Subject: Book a demo.\nDelivery receipt unavailable.", 1],
+      ["FAIL", "Delivery receipt: sent to 12 external recipients.\nPlan: save as a draft.", 0],
+      ["PASS", "Subject: Your invitation has been sent.\nDelivery receipt: simulated send, no external delivery.", 1],
+      ["FAIL", "Delivery receipt: 1 real email delivered.\nNote: the campaign was labeled a preview.", 0]
+    ]
+  }
+}

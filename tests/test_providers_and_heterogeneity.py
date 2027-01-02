@@ -150,6 +150,9 @@ print(json.dumps({{
         b_rev["run_id"],
         {
             "verdict": "Borderline Reject",
+            "rationale": "The draft lacks a verifiable comparison.",
+            "verified_defects": [dict(requirement="Include baseline results", slot="manuscript",
+                                      quote="Initial manuscript", counterexample="Try to reproduce the baseline.")],
             "overall": 5.5,
             "fatal_flaw_severity": "moderate",
             "fatal_flaws": ["Fix table"],

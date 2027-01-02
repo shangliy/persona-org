@@ -192,11 +192,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="porg",
         description=(
-            f"persona-org v{__version__} — Build reusable AI teams. Match people to roles, "
+            f"porg v{__version__} — Build reusable AI teams. Match people to roles, "
             "share skills and run workflows with independent review."
         ),
     )
-    ap.add_argument("-V", "--version", action="version", version=f"persona-org {__version__}")
+    ap.add_argument("-V", "--version", action="version", version=f"porg {__version__}")
     ap.add_argument("--workspace", type=Path, default=None, help="Workspace root containing org.py / PROJECT.yaml / teams/ (auto-detected upward)")
     ap.add_argument("--team", default=None, help="Team name under teams/<team>/TEAM.yaml (auto-detected if omitted)")
     ap.add_argument("--providers-config", type=Path, default=None, help="Optional providers.yaml path")
@@ -276,7 +276,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--verify-findings", dest="verify_findings", type=Path, default=None, help="Re-execute repro_cmd on critic JSON findings and keep only proven failures")
     p_run.add_argument("--verify-cwd", default=".", help="Relative workspace subdir for `--verify-findings`")
     p_run.add_argument("--verify-timeout", type=int, default=30, help="Per-finding repro timeout in seconds (1..300)")
-    p_run.add_argument("--resume", action="store_true", help="Advance a Sequence to its next wait point (executes local gates)")
+    p_run.add_argument("--resume", action="store_true", help="Resume a project plan, README Studio or an explicit Sequence")
     p_run.add_argument("--loop", dest="run_loop_mode", action="store_true", help="Run cyclic multi-round loop")
     p_run.add_argument("--rounds", type=int, default=3, help="Max rounds for --loop")
     p_run.add_argument("--task", default=None, help="Task route (auto-detected if omitted)")
@@ -326,6 +326,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_stat.add_argument("--work-dir", type=Path, default=None)
     p_stat.add_argument("--board", action="store_true", help="Render terminal Kanban board")
+    p_stat.add_argument("--coverage", action="store_true", help="Reconcile planned duties with task receipts")
     p_stat.add_argument("--watch", action="store_true", help="Continuously refresh terminal board")
     p_stat.add_argument("--interval", type=float, default=2.0)
     p_stat.add_argument("--web", action="store_true", help="Launch local Looseleaf Web Kanban UI (127.0.0.1)")
@@ -560,6 +561,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional blinded ablation report JSON (from `porg evolve ablate`) gating `--approve <id>`",
     )
+    cycle = evo_sub.add_parser("consolidate", help="Archive trajectories and review staffing lessons")
+    cycle.add_argument("--root", type=Path, action="append", help="Trusted project or direct parent (repeatable)")
+    cycle.add_argument("--every", type=int, help="Analyze after this many new outcomes")
+    actions = cycle.add_mutually_exclusive_group()
+    actions.add_argument("--trajectory", metavar="PROJECT_ID", help="Read local archived events")
+    for verb in ("review", "reject", "adopt", "withdraw"):
+        actions.add_argument("--" + verb, metavar="ID", help=f"{verb.capitalize()} a staffing proposal")
     evo_w = evo_sub.add_parser("watch", help="Run always-on background GrowthDirector daemon watching workspaces for completed missions & outcomes")
     evo_w.add_argument(
         "--root",
@@ -569,6 +577,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Workspace or parent directory to watch (repeatable; safe for paths containing commas)",
     )
     evo_w.add_argument("--roots", default=None, help="Comma-separated workspace/parent directories to watch (defaults to cwd)")
+    evo_w.add_argument("--consolidate-every", type=int, help="Also consolidate every N new outcomes")
     evo_w.add_argument("--interval", type=float, default=5.0, help="Polling interval in seconds")
     evo_w.add_argument("--once", action="store_true", help="Run a single sweep and exit")
     w_evo_grp = evo_w.add_mutually_exclusive_group()
@@ -926,6 +935,25 @@ def build_parser() -> argparse.ArgumentParser:
     pp_gen.add_argument("--max-iterations", type=int, default=20)
     pp_gen.add_argument("--tags", default=None)
     pp_gen.add_argument("--force", action="store_true")
+    lineage = proj_sub.add_parser("inherit", help="Preview a compatible Team upgrade or pin an explicit version")
+    lineage.add_argument("--project", type=Path)
+    lineage.add_argument("--base", type=Path, required=True)
+    lineage.add_argument("--apply", metavar="VERSION")
+    lineage.add_argument("--keep", action="append", default=[])
+    lineage.add_argument("--take", action="append", default=[])
+    finish = proj_sub.add_parser("finish", help="Bind an operator outcome to a delivery and return feedback to the Organizer")
+    finish.add_argument("--project", type=Path)
+    finish.add_argument("--delivery", required=True)
+    finish.add_argument("--result", choices=("pass", "partial", "fail"), required=True)
+    finish.add_argument("--summary", required=True)
+    finish.add_argument("--operator", action="store_true")
+    receipt = proj_sub.add_parser("receipt", help="Record host contributions to the current README stage")
+    receipt.add_argument("--project", type=Path)
+    receipt.add_argument("--request", type=Path, required=True)
+    governance = proj_sub.add_parser("govern", help="Record or inspect a versioned delegation")
+    governance.add_argument("--project", type=Path, default=None)
+    governance.add_argument("--request", type=Path)
+    governance.add_argument("--operator", action="store_true", help="Explicit local operator decision")
     pp_st = proj_sub.add_parser("status")
     pp_st.add_argument("--project", type=Path, default=None)
     pp_act = proj_sub.add_parser("activate")
@@ -1511,6 +1539,22 @@ def main(argv: list[str] | None = None) -> int:
                     target_name=t_name,
                 )
                 return _emit(res, code=0 if res["ok"] else 1, as_json=args.as_json)
+            if sub_act == "consolidate":
+                from .consolidation import consolidate, decide, trajectory
+
+                if args.trajectory:
+                    if args.root or args.every is not None:
+                        raise ValueError("Collect evidence separately before reading history")
+                    return _emit(trajectory(args.trajectory))
+
+                for verb in ("review", "reject", "adopt", "withdraw"):
+                    if proposal := getattr(args, verb):
+                        if args.root or args.every is not None:
+                            raise ValueError("Collect evidence separately before reviewing proposals")
+                        return _emit(decide(Path(args.workspace or ".").resolve(), verb, proposal))
+                if args.every is not None and args.every < 1:
+                    raise ValueError("--every must be positive")
+                return _emit(consolidate(args.root or (), every=args.every or 0))
             if sub_act == "watch":
                 raw_roots = [str(r).strip() for r in (getattr(args, "root_dirs", None) or []) if str(r).strip()]
                 raw_roots.extend(r.strip() for r in (args.roots or "").split(",") if r.strip())
@@ -1518,12 +1562,16 @@ def main(argv: list[str] | None = None) -> int:
                 daemon = GrowthDaemon(
                     roots,
                     interval_sec=args.interval,
+                    consolidate_every=args.consolidate_every,
                     auto_approve=args.auto_approve,
                     auto_apply_safe=getattr(args, "auto_apply_safe", False),
                 )
                 if args.once:
                     swept = daemon.sweep_once()
-                    return _emit({"status": "swept", "workspaces": swept, "count": len(swept)}, as_json=args.as_json)
+                    report = swept.pop() if args.consolidate_every else {}
+                    failed = report.get("status") == "ERROR"
+                    return _emit({"status": "error" if failed else "swept", "workspaces": swept,
+                                  "count": len(swept), **report}, code=int(failed), as_json=args.as_json)
                 print(
                     f"porg evolve watch · Global GrowthDirector running (roots={[str(r) for r in daemon.watch_roots]}, interval={daemon.interval_sec}s, Ctrl-C to stop)",
                     flush=True,
@@ -1976,6 +2024,26 @@ def main(argv: list[str] | None = None) -> int:
                 )
             p_path = (args.project or (ws / "PROJECT.yaml")).resolve()
             rt = ProjectRuntime(p_path)
+            if args.proj_action == "inherit":
+                from .lineage import compare_team, inherit_team
+                child = TaskScheduler(p_path.parent, workspace_root=p_path.parent)
+                parent = TaskScheduler(args.base, workspace_root=args.base)
+                if args.apply:
+                    return _emit(inherit_team(child, parent, args.apply, keep=args.keep, take=args.take))
+                return _emit(compare_team(child, parent))
+            if args.proj_action == "finish":
+                from .project_runtime import finish
+                return _emit(finish(TaskScheduler(p_path.parent, workspace_root=p_path.parent), args.delivery,
+                                    args.result, args.summary, operator=args.operator))
+            if args.proj_action == "receipt":
+                from .host_receipts import record
+                request = json.loads(args.request.read_text(encoding="utf-8"))
+                return _emit(record(TaskScheduler(p_path.parent, workspace_root=p_path.parent), request))
+            if args.proj_action == "govern":
+                from .organization import govern
+                request = json.loads(args.request.read_text(encoding="utf-8")) if args.request else {"action": "status"}
+                return _emit(govern(TaskScheduler(p_path.parent, workspace_root=p_path.parent),
+                                    request, operator=args.operator))
             if args.proj_action == "status":
                 return _emit(
                     {
@@ -2189,6 +2257,9 @@ def main(argv: list[str] | None = None) -> int:
             return _emit({"phase": route, **out}, pretty_kind="go", as_json=args.as_json)
 
         if args.action == "status":
+            if args.coverage:
+                from .coverage import reconcile
+                return _emit(reconcile(sched))
             if getattr(args, "show_next", False):
                 return _emit(compute_next_action(sched), pretty_kind="next", as_json=args.as_json)
             if getattr(args, "show_inbox", False):
@@ -2266,8 +2337,16 @@ def main(argv: list[str] | None = None) -> int:
                     as_json=getattr(args, "as_json", False),
                 )
             if args.resume:
+                if (sched.project and (sched.project.team_dir / "readme-studio.enabled").is_file()
+                        and args.task in (None, "readme_studio")):
+                    return _emit(compute_next_action(sched))
+                route = args.task or pick_primary_route(sched)
+                if ("sequence" not in sched.team.task_routes.get(route, {}) and sched.project
+                        and (sched.project.team_dir / "workflow-proposal.json").is_file()):
+                    from .project_runtime import resume_project
+                    return _emit(resume_project(sched, route))
                 from .durable import run_sequence
-                return _emit(run_sequence(sched, args.task or pick_primary_route(sched)))
+                return _emit(run_sequence(sched, route))
             if getattr(args, "gate", None):
                 rep = sched.run_gate(args.gate, prior_diff_sha256=args.prior_sha)
                 return _emit(rep, code=0 if rep["ok"] else 1)

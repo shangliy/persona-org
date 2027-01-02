@@ -38,6 +38,9 @@ For `@porg 优化这个repo的readme`, `$porg improve this repo's README` and eq
 - Act as chief of staff. Challenge assumptions and fill gaps before the first proposal. Show the actual team, skills, selection reasons, scope, outputs, scoring and budget as described above. Group by product, research, brand, design and independent review. Ask once if confirmation is needed. Assignment is not participation. Track actual dispatches and outputs.
 - After approval, follow `porg --workspace <dir> status --next --json`. For `README_*` actions the host coordinates the work, saving evidence under `evidence_dir` outside the target. Do not substitute the software development loop. If an older CLI lacks these actions, follow the same stages manually. Keep human decisions and provider limits intact.
 
+- On a CLI with host receipts, use `porg --workspace <dir> run --resume --json` for the current stage. The host sends each outstanding person their own brief and verified inputs. For blind work share only the anonymous brief and sanitized files. Keep the roster and previous answers private. Resolve unfilled roles before dispatch.
+- When `README_RECEIPTS_REQUIRED` appears, the host fills the returned `requests` from actual contributions. Use each real run ID, a specific contribution and a verbatim quote from the listed text artifact. For a research-based decision, cite the line containing the comparisons file digest. Submit one reply or a batch with `porg --workspace <dir> project receipt --request <file.json> --json`. Follow the returned `next` until ready for independent review. Preserve any stale work, redo affected steps and never infer participation from files alone. Users need not fill in these records.
+
 **Stages**
 
 1. Discovery. Product lead, founder representative and architect independently inspect code, CLI behavior, tests, examples and release history. Write `discovery.md` with target user, painful job, first success, strongest demonstrable differentiator, alternatives, unsupported claims and exact source anchors. Treat founder intent as a hypothesis unless supplied. For persona-org, explicitly test reusable People, cross-project learning, staffing and independent verification as competing value propositions. Do not assume any wins.
@@ -153,7 +156,10 @@ porg status --watch                              # terminal dashboard
 porg status --next --json                        # deterministic next action
 porg status --doctor                             # environment health check
 porg status --inbox                              # pending HITL decisions & memory proposals
-porg status --approve --all                      # approve pending HITL items
+# REQUEST_DECISION_EVIDENCE keeps the original run open. Return the validation errors
+# to the original veto holder. Require a reason, concrete fixes and verified_defects
+# with requirement, counterexample, slot and literal quote. Respect BUDGET_LIMIT.
+# Review each historical MISSING rejection individually. Never infer human consent.
 
 # 5. `porg people`: Talent pool, FTS5 memory, Skills & portable bundles
 porg people init-starters                        # seed 3 starter People + 2 Markdown Skills
