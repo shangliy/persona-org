@@ -1,23 +1,23 @@
 ![persona-org · Two teammates pass a marked proof across a workshop at night.](docs/figures/night-shift.png)
 
-**AI teams that remember what you approve**
+**Build an AI team you can reuse.**
 
-`persona-org` (`porg`) is a Python CLI that matches AI agents to roles and plans handoffs.
+Give `persona-org` (`porg`) a goal. This Python CLI matches people to roles, flags gaps and coordinates work with your coding agent.
 
-**Example · Project Atlas**<br>
-Jo sends Mira a README diff for blind review without his notes. You log a missed install step and approve the reminder `porg` proposes.
+**Person · Who owns the work?** Jo writes the README. Mira reviews it. Each can carry approved lessons into the next project.
 
-**Next project · Orbit**<br>
-Mira’s README prompt recalls the Atlas lesson **“README skipped the install step.”** Her cache review leaves it out.
+**Skill · What do they share?** One [first-run checklist](examples/skills/first-run/SKILL.md). Jo uses it to write the setup steps. Mira uses it to find what’s missing.
 
-**[Try it in your browser →](https://shangliy.github.io/persona-org/intro/)** Select *Approved*, then *Orbit · cache*. No API key needed.
+**Workflow · Who sees what, and when?** Mira reads the page without Jo’s notes. She flags a missing install command. Jo fixes it. Mira approves, then the editor gets the page.
+
+**[Try it without an API key →](https://shangliy.github.io/persona-org/intro/)** Approve a lesson on Atlas. Watch it reach Mira’s next README review on Orbit and skip her cache review.
 
 <p align="center">
   <strong><a href="#quick-start">Quick&nbsp;start</a> · <a href="#how-to-run">How&nbsp;to&nbsp;run</a> · <a href="https://shangliy.github.io/persona-org/">Patch&nbsp;replay</a></strong>
 </p>
 
 <p align="center">
-  <a href="#plan-a-larger-team">Teams</a> · <a href="INSTALL.md">Agent&nbsp;setup</a> · <a href="docs/INTEGRATIONS.md">Integrations</a> · <a href="#what-the-benchmark-showed">Benchmark</a><br>
+  <a href="#plan-a-larger-team">Teams</a> · <a href="INSTALL.md">Install</a> · <a href="docs/INTEGRATIONS.md">Integrations</a> · <a href="#what-the-benchmark-showed">Benchmark</a><br>
   <a href="docs/TECHNICAL_REPORT.md">Report</a> · <a href="docs/intro.pdf">Slides</a> · <a href="https://github.com/shangliy/persona-org/issues">Community</a> · <a href="#cite">Cite</a>
 </p>
 
@@ -25,40 +25,71 @@ Mira’s README prompt recalls the Atlas lesson **“README skipped the install 
 
 ## Quick start
 
-Repo root · Python 3.10+ virtual environment
+### Install in your coding CLI
+
+With [uv](https://docs.astral.sh/uv/) and Git on your PATH, run this once for Codex.
+
+```sh
+uv tool install git+https://github.com/shangliy/persona-org.git && porg install codex
+```
+
+Replace `codex` with `claude`, `gemini`, `cursor`, `opencode`, `antigravity` or `all`. Already have `porg`? Add several hosts at once with `porg install claude gemini`. [Copy a command for your CLI](INSTALL.md#one-command-install).
+
+Start a new agent session and ask it to **use the porg skill to plan a README redesign**. You should see assignments, gaps and a budget for approval. The installer adds three starter profiles. Your coding agent runs the work.
+
+### Watch the team work offline
+
+From the repo root in a Python 3.10+ virtual environment, run the two scripted examples. Neither calls a model.
 
 ```sh
 python -m pip install -e .
+python examples/replay_sequence.py
 python examples/review_memory.py
 ```
 
-Only the approved Orbit README review prints `included`. The [offline script](examples/review_memory.py) creates Mira and supplies the missed step. It checks five prompts without calling a model. Whether Mira catches the next mistake remains an open question.
-
-[See all five checks](#try-the-memory-demo) · [Plan your own team](#plan-a-larger-team) · [Review a staged patch](#review-a-patch-in-your-own-repo)
+The first example checks the handoffs below. The second [checks five prompts](#try-the-memory-demo) for an approved lesson.
 
 ## How to run
 
-[Team examples](#different-goals-different-teams) · [CLI reference](#cli-reference)
+[Plan a team](#plan-a-larger-team) · [Team examples](#different-goals-different-teams) · [Review a patch](#review-a-patch-in-your-own-repo) · [CLI reference](#cli-reference)
 
 ### Follow a README through two rounds of review
 
-Can you restart the CLI halfway through a review without assigning the same work twice? Try this offline replay. A planner hands a README to an author. A blind critic asks for an example. The second review ends in approval and the editor gets the page.
+The [team definition](examples/readme_sequence.org.py) gives two people the same skill and different permissions. Jo can edit. Mira can request a revision. Change the checklist once and both get the new instructions.
 
-```sh
-python examples/replay_sequence.py
+```python
+author = Person("jo", "author", write=True, skills=["first-run"])
+critic = Person("mira", "critic", blind=True, distinct_from=[author], skills=["first-run"])
 ```
 
+The [workflow](examples/readme_sequence.org.py) puts a review loop between planning and delivery.
+
+```python
+delivery = Sequence(name="delivery", steps=[
+    lead.handoff(),
+    Loop(max_rounds=2, stop_on=["APPROVE"], steps=[
+        author.handoff(reads=["decisions"]),
+        critic.blind_review(reads=[page]),
+    ]),
+    editor.handoff(reads=[page]),
+])
+```
+
+The [replay](examples/replay_sequence.py) prints the step, person, role and verdict.
+
 ```text
-0.1.0 planner TASK_DONE
-1.1.0 author PATCH_READY
-1.1.1 critic REQUEST_CHANGES
-1.2.0 author PATCH_READY
-1.2.1 critic APPROVE
-2.1.0 editor TASK_DONE
+0.1.0 lead planner TASK_DONE
+1.1.0 jo author PATCH_READY
+1.1.1 mira critic REQUEST_CHANGES
+1.2.0 jo author PATCH_READY
+1.2.1 mira critic APPROVE
+2.1.0 editor editor TASK_DONE
 SEQUENCE_COMPLETE 6 unique runs
 ```
 
-The [replay](examples/replay_sequence.py) scripts the replies and writes placeholder revisions. It tests scheduling and recovery. It never checks whether the author added the example. Each CLI call starts a fresh process. Asking twice for the next step returns the same pending run until its reply arrives. The [workflow](examples/readme_sequence.org.py) limits review to two rounds and keeps the author and critic separate.
+The replies are scripted. The replay opens the saved prompts and checks that both people received the checklist. Mira sees the install command only on her second pass. Jo’s notes stay out of both reviews. The editor receives the corrected page.
+
+Each CLI call starts a fresh process. Repeating `run --resume` before a reply returns the same pending job. The workflow caps review at two rounds.
 
 **What actually crossed the boundary?** In this [five-agent test](tests/test_unified_staffing.py#L113-L139), a researcher submits a unique finding. The test checks that the architect receives it, the blind reviewer never sees it and QA receives the engineer’s test result. It reads each saved prompt, so naming the right team alone cannot pass the test.
 
@@ -70,15 +101,17 @@ The [replay](examples/replay_sequence.py) scripts the replies and writes placeho
 
 [![A gold approval slip travels from Atlas to Orbit. Open the interactive example to check what reaches Mira.](docs/figures/approved-lesson.svg)](https://shangliy.github.io/persona-org/intro/)
 
-**Who should learn from a missed install step?** Choose how far the correction reaches.
+**A missed install step gives you three choices.** Each changes a different part of the next project.
 
-- **One person.** Record the mistake with `porg evolve outcome`. Review the text for private details before approving it. A lesson on Mira’s global profile can follow her to another project.
-- **Several teammates.** Turn useful lessons into a shared `SKILL.md` with `porg people graduate`. A writer can use the install checklist to draft the steps. A reviewer can use the same checklist to find omissions.
-- **Every run of a workflow.** Add a check to `org.py`. Run `porg evolve diagnose` to find missing safeguards and `porg evolve mutate` to preview a change in `org.evolved.py`. This [worked example](tests/test_gate_and_evolve.py#L147-L202) adds a test gate and asks reviewers for evidence.
+- **Person · Give Mira a reminder.** Record the mistake with `porg evolve outcome`. Review the text for private details before approving it. A lesson on Mira’s global profile can follow her to another project.
+- **Skill · Share the checklist.** Turn useful lessons into a shared `SKILL.md` with `porg people graduate`. A writer can use the install checklist to draft the steps. A reviewer can use the same checklist to find omissions.
+- **Workflow · Require a passing check.** Add a check to `org.py`. Run `porg evolve diagnose` to find missing safeguards and `porg evolve mutate` to preview a change in `org.evolved.py`. This [worked example](tests/test_gate_and_evolve.py#L147-L202) adds a test gate and asks reviewers for evidence.
 
 <a id="what-travels-with-mira"></a>
 
 ### Try the memory demo
+
+In this separate example, you record a missed install step on Atlas and approve the reminder `porg` proposes. On Orbit, Mira’s next README prompt includes **“README skipped the install step.”** The script checks which prompts contain the lesson. Whether it improves the next review remains an open question.
 
 Run `python examples/review_memory.py` in the checkout. The demo creates two temporary projects and a disposable pool.
 
@@ -128,6 +161,8 @@ Topic matching uses literal terms. If no cards match, untagged cards can still q
 | [Revise a paper](src/persona_org/templates/paper-iteration/teams/paper-iteration/TEAM.yaml) | Reviewer → professor → PhD student | Manuscript or experiment report |
 | [Test a hypothesis](src/persona_org/templates/auto-research/teams/auto-research/TEAM.yaml) | Research scientist → PhD student → blind judge | Results against a matched control |
 | [Rewrite a launch post](src/persona_org/templates/gtm-brand/teams/gtm-brand/TEAM.yaml) | Skeptical buyer → strategist → GTM operator | The draft |
+
+**Same role, different people.** The paper and experiment workflows both need a `phd_student`. In the [staffing test](tests/test_team_planning.py#L48-L78), the paper gets an author with citation skills. The experiment gets an operator who checks evaluation methods. Each workflow defines its own deliverable and independent reviewer.
 
 Follow [two rounds of paper review](tests/test_loop_hitl_and_memory.py#L54-L136). Scripted reviewers and authors take five turns. The scheduler pauses for a human decision before submission.
 
@@ -187,7 +222,7 @@ Expect `README_DISCOVERY`. A [configured coding agent](INSTALL.md) can now coord
 <details>
 <summary>How the planner ranks candidates and chooses design roles</summary>
 
-**What if several people fit?** The [planner](src/persona_org/dx.py#L505-L539) keeps existing assignments. For an open role it [ranks active candidates](src/persona_org/people.py#L1058-L1104) by task relevance, preferred skills and past results. Ties go to higher relevance, more recorded steps, more active cards and finally descending profile ID.
+**What if several people fit?** The [planner](src/persona_org/dx.py#L536-L569) keeps existing assignments. For an open role it [ranks active candidates](src/persona_org/people.py#L1058-L1104) by task relevance, preferred skills and past results. Ties go to higher relevance, more recorded steps, more active cards and finally descending profile ID.
 
 **Why ask for design help?** The [README rules](src/persona_org/staffing.py#L91-L139) skip design reviews for a goal like “README typos only”. For a redesign, a director and a critic can share the same design skill. The director proposes layouts. The critic judges anonymous renders and can reject all three.
 
@@ -213,7 +248,7 @@ Missing profiles and their bundled skills are imported into your local pool. Exi
 <details>
 <summary>Use the shortcut in a coding agent</summary>
 
-Run `porg mcp --setup-all-hosts` to install the bundled skills in supported hosts. In Codex, try the following prompt.
+Run `porg install codex` for Codex or [choose another CLI](INSTALL.md#one-command-install). In Codex, try the following prompt.
 
 ```text
 $porg Improve the README and test the first-run experience.
@@ -315,6 +350,7 @@ porg bench analyze benchmarks/n60-live-gemini-realistic/traces.jsonl
 
 | Command | What it does |
 | --- | --- |
+| `porg install codex` | Install bundled skills and starter profiles for selected coding CLIs. |
 | `porg up` | Open the dashboard or replay a review. |
 | `porg start` | Plan a project and match available teammates. |
 | `porg new` | Compile a team from an `org.py` file. |

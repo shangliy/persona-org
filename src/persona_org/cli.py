@@ -20,6 +20,7 @@ from .board import (
 )
 from .daemon import OvernightDaemon
 from .dx import (
+    INSTALL_HOSTS,
     approve_inbox_items,
     build_goal_prompt,
     collect_inbox,
@@ -191,8 +192,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="porg",
         description=(
-            f"persona-org v{__version__} — Org-as-Code (`org.py`) multi-agent OS with blind isolation, "
-            "deterministic Gate(...) checks, People FTS5 memory, and trace-driven evolution."
+            f"persona-org v{__version__} — Build reusable AI teams. Match people to roles, "
+            "share skills and run workflows with independent review."
         ),
     )
     ap.add_argument("-V", "--version", action="version", version=f"persona-org {__version__}")
@@ -204,7 +205,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="action",
         required=True,
         title="commands",
-        metavar="{up,new,run,chat,handoff,status,people,evolve,schema,mcp}",
+        metavar="{install,up,new,run,chat,handoff,status,people,evolve,schema,mcp}",
     )
 
     # =========================================================================
@@ -628,6 +629,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Schema target to inspect (default: list)",
     )
 
+    p_install = sub.add_parser("install", help="Install agent skills and starter profiles for one or more CLIs")
+    p_install.add_argument("hosts", nargs="+", choices=[*INSTALL_HOSTS, "all"])
+    p_install.add_argument("--force", action="store_true", help="Replace existing host skill files, keeping starter profiles")
+
     # 7. `porg mcp`: MCP server + coding-agent host setup
     p_mcp = sub.add_parser("mcp", help="Run zero-dep JSON-RPC 2.0 MCP stdio server (or `--setup-all-hosts` to install Agent Skills)")
     p_mcp.add_argument("--setup-all-hosts", action="store_true", help="Install SKILL.md into Antigravity, Claude Code, and Codex")
@@ -950,6 +955,13 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.action == "install":
+            res = install_agent_skill(hosts=args.hosts, force=args.force)
+            res["starters"] = install_starter_pack()
+            if res["starters"]["people_installed"]:
+                res["status"] = "installed"
+            return _emit(res, pretty_kind="install", as_json=args.as_json)
+
         if args.action == "mcp":
             if getattr(args, "setup_all_hosts", False) or getattr(args, "setup_dest", None):
                 res = install_agent_skill(

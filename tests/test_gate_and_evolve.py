@@ -205,7 +205,7 @@ Loop(name="main_cycle", max_rounds=2, steps=[
 
 def test_six_verb_cli_surface_and_backcompat_aliases(capsys: pytest.CaptureFixture[str]) -> None:
     help_text = build_parser().format_help()
-    assert "{up,new,run,chat,handoff,status,people,evolve,schema,mcp}" in help_text
+    assert "{install,up,new,run,chat,handoff,status,people,evolve,schema,mcp}" in help_text
     # Legacy aliases should NOT clutter `--help`
     for hidden in ("goal-prompt", "decompile", "setup-agent"):
         assert f"\n    {hidden} " not in help_text

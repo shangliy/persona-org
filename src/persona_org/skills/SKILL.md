@@ -1,6 +1,6 @@
 ---
 name: persona-org
-description: Use `porg` (`persona-org`) to stop AI reviewers from rubber-stamping their own code and turn any idea or repository task into a self-running multi-persona organization with physically isolated blind critics, deterministic `Gate(...)` checks, hard USD budget caps, live Mission Studio dashboard (`porg up`), self-describing contracts (`porg schema`), and auto-triggered `GrowthDirector` self-evolution. Trigger when the user asks to start a project, run cold-start blind code/paper/GTM audits, enforce deterministic verification gates, or manage reusable People & Skills.
+description: Use porg to build an AI team for a project, match people to roles, share skills, and run workflows with independent review. Trigger for team planning, blind code or paper reviews, approval gates, project handoffs, and turning feedback into reusable lessons.
 ---
 
 # `persona-org` (`porg`) v0.3 Agent Skill
@@ -119,7 +119,8 @@ visual:
 
 ```bash
 # 0. Install & register skill
-uv tool install git+https://github.com/shangliy/persona-org.git && porg mcp --setup-all-hosts
+uv tool install git+https://github.com/shangliy/persona-org.git && porg install codex
+# Choose hosts explicitly, e.g. porg install claude gemini, or use porg install all.
 
 # 1. `porg up`: Mission Studio, Live Dashboard & Zero-Key Replay Studio
 porg up --replay                                 # offline Replay Studio (`porg up --replay --export replay.html`)

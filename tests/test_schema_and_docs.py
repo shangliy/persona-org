@@ -63,9 +63,9 @@ def test_schema_cli_and_live_contract_reflection(capsys: pytest.CaptureFixture[s
 def test_bundled_skill_and_readme_do_not_drift_from_cli() -> None:
     from persona_org.cli import build_parser
 
-    primary_verbs = ("up", "new", "run", "chat", "handoff", "status", "people", "evolve", "schema", "mcp")
+    primary_verbs = ("install", "up", "new", "run", "chat", "handoff", "status", "people", "evolve", "schema", "mcp")
     help_text = build_parser().format_help()
-    assert "{up,new,run,chat,handoff,status,people,evolve,schema,mcp}" in help_text
+    assert "{install,up,new,run,chat,handoff,status,people,evolve,schema,mcp}" in help_text
 
     skill_path = REPO_ROOT / "src" / "persona_org" / "skills" / "SKILL.md"
     readme_path = REPO_ROOT / "README.md"
