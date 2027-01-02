@@ -122,27 +122,11 @@ def reconcile(sched):
     duties = _duties(sched, plan)
     report.update(revision=rev, duties=duties)
     if plan["execution"] == "host":
-        from .readme_studio import next_stage, _valid_file
-        from .spec import file_sha256
-        from pathlib import Path
-        progress = next_stage(sched.project)
-        report["host_action"] = progress["action"]
-        root = Path(progress["evidence_dir"])
-        for duty in duties:
-            if duty["stage"] is None:
-                continue
-            stage = plan["stages"][duty["stage"]]
-            duty["files"] = {f: file_sha256(root / f) if _valid_file(root / f) else None
-                             for f in stage.get("files", [])}
-            if duty["protocol"] == "RESEARCH":
-                duty["impact"] = "unverified"
-                evidence = root / "comparisons.md"
-                if _valid_file(evidence):
-                    content = file_sha256(evidence)
-                    if any(_valid_file(root / f) and content in (root / f).read_text(encoding="utf-8")
-                           for s in plan["stages"][duty["stage"]+1:]
-                           for f in s.get("files", []) if f.endswith(".md")):
-                        duty["impact"] = "referenced"
+        from .host_receipts import inventory
+        try:
+            inventory(sched, plan, report)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            report["issues"].append(str(exc))
         return report
     from .organization import read
     state = read(sched)

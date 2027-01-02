@@ -702,7 +702,8 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
             return {"action": "DONE", "reason": f"Project goal status is `{gstatus}`."}
 
         if (sched.project.team_dir / "readme-studio.enabled").is_file() and readme_studio.is_redesign(sched.project.spec.goal["statement"]):
-            return readme_studio.next_stage(sched.project)
+            from .host_receipts import next_action
+            return next_action(sched)
 
     if checkpoint is not None:
         if checkpoint.get("status") == "done":
@@ -1421,6 +1422,12 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
         lines = [f"Next Action -> {payload['action']}"]
         for d in payload.get("pending_decisions", []):
             lines.extend(_decision_lines(d))
+        if "recorded" in payload and "total" in payload:
+            lines.append(f"  Host receipts {payload['recorded']}/{payload['total']}")
+            for role, person in payload.get("assignees", {}).items():
+                lines.append(f"    {person or 'unfilled'} — {role}")
+            if payload.get("requests"):
+                lines.append("  Fill requests from status --next --json and use project receipt --request <file.json>")
         if payload.get("evidence_dir"):
             lines.append(f"  Evidence: {payload['evidence_dir']}")
             lines.extend(f"    Missing: {name}" for name in payload.get("missing", []))

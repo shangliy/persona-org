@@ -276,7 +276,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--verify-findings", dest="verify_findings", type=Path, default=None, help="Re-execute repro_cmd on critic JSON findings and keep only proven failures")
     p_run.add_argument("--verify-cwd", default=".", help="Relative workspace subdir for `--verify-findings`")
     p_run.add_argument("--verify-timeout", type=int, default=30, help="Per-finding repro timeout in seconds (1..300)")
-    p_run.add_argument("--resume", action="store_true", help="Advance a Sequence to its next wait point (executes local gates)")
+    p_run.add_argument("--resume", action="store_true", help="Resume a Sequence or return the next README Studio handoffs")
     p_run.add_argument("--loop", dest="run_loop_mode", action="store_true", help="Run cyclic multi-round loop")
     p_run.add_argument("--rounds", type=int, default=3, help="Max rounds for --loop")
     p_run.add_argument("--task", default=None, help="Task route (auto-detected if omitted)")
@@ -941,6 +941,9 @@ def build_parser() -> argparse.ArgumentParser:
     lineage.add_argument("--apply", metavar="VERSION")
     lineage.add_argument("--keep", action="append", default=[])
     lineage.add_argument("--take", action="append", default=[])
+    receipt = proj_sub.add_parser("receipt", help="Record host contributions to the current README stage")
+    receipt.add_argument("--project", type=Path)
+    receipt.add_argument("--request", type=Path, required=True)
     governance = proj_sub.add_parser("govern", help="Record or inspect a versioned delegation")
     governance.add_argument("--project", type=Path, default=None)
     governance.add_argument("--request", type=Path)
@@ -2022,6 +2025,10 @@ def main(argv: list[str] | None = None) -> int:
                 if args.apply:
                     return _emit(inherit_team(child, parent, args.apply, keep=args.keep, take=args.take))
                 return _emit(compare_team(child, parent))
+            if args.proj_action == "receipt":
+                from .host_receipts import record
+                request = json.loads(args.request.read_text(encoding="utf-8"))
+                return _emit(record(TaskScheduler(p_path.parent, workspace_root=p_path.parent), request))
             if args.proj_action == "govern":
                 from .organization import govern
                 request = json.loads(args.request.read_text(encoding="utf-8")) if args.request else {"action": "status"}
@@ -2320,6 +2327,9 @@ def main(argv: list[str] | None = None) -> int:
                     as_json=getattr(args, "as_json", False),
                 )
             if args.resume:
+                if (sched.project and (sched.project.team_dir / "readme-studio.enabled").is_file()
+                        and args.task in (None, "readme_studio")):
+                    return _emit(compute_next_action(sched))
                 from .durable import run_sequence
                 return _emit(run_sequence(sched, args.task or pick_primary_route(sched)))
             if getattr(args, "gate", None):

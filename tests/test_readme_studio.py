@@ -101,7 +101,9 @@ def studio(tmp_path):
     root = Path(result["studio_next"]["evidence_dir"])
 
     def advance():
-        return compute_next_action(scheduler)
+        # Isolate file validation from the host receipt gate exercised below.
+        from persona_org.readme_studio import next_stage
+        return next_stage(scheduler.project)
 
     def put(name, data):
         p = root / name
@@ -355,3 +357,189 @@ def test_stages_and_score_require_independent_evidence(implemented):
     put("comparison.md", report(**decision))
     put("final/README.md", TOUR + "new claims")
     assert verdict() == "README_REVISE"
+
+
+@pytest.fixture
+def staffed(tmp_path):
+    from persona_org import PeopleRegistry
+    from test_readme_first_response import TEAM as ROSTER
+    pool = PeopleRegistry()
+    for role, person in ROSTER.items():
+        pool.create(person, persona=role, skills=[f"{role}-skill"])
+    return tmp_path / "docs"
+
+
+@pytest.fixture
+def complete_files(staffed, implemented):
+    """Passing artifact inventory, with no evidence of who did the work."""
+    put, advance, decision = implemented
+    review = advance()
+    for name in review["missing"]:
+        put(name, name)
+    put("final/visual.md", report(
+        review_digest=review["review_digest"],
+        product=dict(rating="meets", evidence="The reviewer sends the patch back."),
+        visual=dict(rating="exceeds", evidence="The arrows remain visible on the phone."),
+    ))
+    put("final/scorecard.yaml", yaml.safe_dump(dict(
+        scores=dict(WEIGHTS), winner="A", blocking_findings=[], recall_pass=True,
+        recall_source="simulated", review_digest=review["review_digest"],
+    )))
+    assert advance()["action"] == "README_READY_FOR_REVIEW"
+    return staffed, Path(review["evidence_dir"])
+
+
+def test_files_alone_cannot_complete_host_duties(complete_files):
+    workspace, _ = complete_files
+    action = compute_next_action(TaskScheduler(workspace))
+    assert action["action"] == "README_RECEIPTS_REQUIRED"
+    assert action["stage"] == "DISCOVERY"
+    assert len(action["requests"]) == 3
+
+
+def _filled_requests(action, root, prefix="fixture"):
+    return [
+        {**request, "run_id": f"{prefix}/{request['duty_id']}",
+         "quote": (root / request["file"]).read_text().strip().splitlines()[-1],
+         "contribution": "Test contribution for " + request["duty_id"]}
+        for request in action["requests"]
+    ]
+
+
+def test_cli_reconciles_all_readme_duties_and_reopens_only_affected_stages(complete_files, capsys):
+    import json
+    from persona_org.cli import main
+    from persona_org.coverage import reconcile
+    from persona_org.dx import format_pretty
+    from persona_org.readme_studio import STAGES
+
+    workspace, root = complete_files
+    path = workspace / "responses.json"
+
+    def cli(*args):
+        assert main(["--workspace", str(workspace), *args, "--json"]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    action = cli("status", "--next")
+    assert "Host receipts 0/23" in format_pretty("next", action)
+    counts = []
+    for stage, _, _ in STAGES:
+        assert action["stage"] == stage
+        requests = _filled_requests(action, root)
+        if stage == "DISCOVERY":
+            path.write_text(json.dumps(requests[0]))
+            saved = cli("project", "receipt", "--request", str(path))
+            assert saved["next"]["recorded"] == 1
+            assert cli("project", "receipt", "--request", str(path))["recorded"] == []
+            assert cli("status", "--next") == saved["next"]
+            requests = requests[1:]
+        path.write_text(json.dumps(requests))
+        action = cli("project", "receipt", "--request", str(path))["next"]
+        counts.append(action["recorded"])
+    assert counts == [3, 6, 10, 13, 15, 19, 23]
+    assert action["action"] == "README_READY_FOR_REVIEW"
+    assert cli("status", "--next") == action
+    report = cli("status", "--coverage")
+    assert all(d["status"] == "host_recorded" for d in report["duties"])
+    assert report["acceptance"] == "unverified" and report["human_acceptance"] is None
+    assert report["duties"][3]["impact"] == "unverified"
+    assert TaskScheduler(workspace).project.budget_summary()["iterations"] == 0
+
+    draft = root / "final/README.md"
+    original = draft.read_bytes()
+    draft.write_bytes(original + b"\nEdited after review")
+    report = reconcile(TaskScheduler(workspace))
+    assert report["next"]["recorded"] == 15
+    assert report["next"]["stage"] == "IMPLEMENT"
+    assert [d["status"] for d in report["duties"][-8:]] == ["stale"] * 8
+    draft.write_bytes(original)
+    assert cli("status", "--next") == action
+
+    history = workspace / ".team/host-receipts.json"
+    rows = json.loads(history.read_text())
+    assert len(rows) == 23
+    rows.pop(3)
+    history.write_text(json.dumps(rows))
+    assert cli("status", "--next")["action"] == "RECONCILE_REQUIRED"
+    print("CLI stage receipts", counts, "last draft replaced -> 15/23. Removed receipt -> reconcile.")
+
+
+@pytest.mark.parametrize("field", ["person_id", "revision", "duty_id", "file", "quote", "inputs", "outputs"])
+def test_invalid_report_rejects_whole_batch(complete_files, field):
+    from persona_org.host_receipts import record
+    workspace, root = complete_files
+    sched = TaskScheduler(workspace)
+    action = compute_next_action(sched)
+    reports = _filled_requests(action, root)
+    reports[-1][field] = "other"
+    with pytest.raises(ValueError):
+        record(sched, reports)
+    assert compute_next_action(sched) == action
+
+
+def test_research_impact_requires_a_current_downstream_receipt(complete_files):
+    from persona_org.coverage import reconcile
+    from persona_org.host_receipts import record
+    from persona_org.spec import file_sha256
+    workspace, root = complete_files
+    sched = TaskScheduler(workspace)
+    with (root / "positioning.md").open("a") as notes:
+        notes.write("\nChose the handoff example based on " + file_sha256(root / "comparisons.md"))
+    for _ in range(2):
+        record(sched, _filled_requests(compute_next_action(sched), root))
+    assert reconcile(sched)["duties"][3]["impact"] == "unverified"
+    report = _filled_requests(compute_next_action(sched), root)[0]
+    record(sched, report)
+    research = reconcile(sched)["duties"][3]
+    assert research["impact"] == "referenced"
+    assert research["referenced_by"] == [report["duty_id"]]
+    with pytest.raises(ValueError, match="already used"):
+        record(sched, dict(report, contribution="A conflicting report"))
+    with (root / "comparisons.md").open("a") as notes:
+        notes.write("\nRevised observation")
+    result = reconcile(sched)
+    assert result["next"]["stage"] == "RESEARCH"
+    assert result["duties"][3]["impact"] == "unverified"
+    assert result["duties"][6]["status"] == "stale"
+
+
+def test_resume_hands_off_real_stage_files_and_separates_reviewers(complete_files, capsys):
+    import json
+    from persona_org.cli import main
+    from persona_org.host_receipts import record
+    from persona_org.readme_studio import STAGES
+    from persona_org.spec import file_sha256
+    workspace, root = complete_files
+    sched = TaskScheduler(workspace)
+    saved = {name: (root/name).read_bytes() for _, _, files in STAGES for name in files}
+    for name in saved:
+        (root/name).unlink()
+
+    def resume():
+        assert main(["--workspace", str(workspace), "run", "--resume", "--json"]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    for stage, _, files in STAGES:
+        ready = resume()
+        assert ready["action"] == "README_" + stage
+        assert {w["role"]: w["person_id"] for w in ready["work"]} == ready["assignees"]
+        for work in ready["work"]:
+            brief = work["brief"]
+            assert work["skills"] and brief["task"] and brief["responsibility"]
+            for name, digest in brief["input_files"].items():
+                assert digest == file_sha256(root/name)
+            if stage == "POSITIONING":
+                assert "comparisons.md" in brief["input_files"]
+            if stage in ("BLIND_COMPARISON", "REVIEW"):
+                assert work["blind"]
+                assert "discovery.md" not in brief["input_files"]
+                assert "person_id" not in brief
+            if stage == "REVIEW":
+                assert "final/README.md" in brief["input_files"]
+                assert len(brief["outputs"]) == 1
+        for name in files:
+            (root/name).write_bytes(saved[name])
+        action = resume()
+        assert action["stage"] == stage
+        record(sched, _filled_requests(action, root))
+    assert resume()["action"] == "README_READY_FOR_REVIEW"
