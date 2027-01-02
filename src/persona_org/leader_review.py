@@ -97,3 +97,30 @@ def rejection_errors(persona, payload, bundle, bb):
         elif item["quote"] not in current["text"]:
             errors.append(f"verified_defects: quote missing from {slot}")
     return errors
+
+
+def record_return(project, packet, detail, charge):
+    """Retain failed attempts separately from decisions, without model text."""
+    import json
+    import os
+    import stat
+    from .spec import canonical_sha256
+
+    event = {
+        "run_id": packet["run_id"], "bundle_sha256": packet["bundle_sha256"],
+        "person_id": packet.get("person_id"), "persona": packet["persona"],
+        "revision": packet.get("plan_revision"), "reason": detail["reason"],
+        "response_sha256": detail["response_sha256"],
+        "charge_at": charge["recorded_at"], "charge_sha256": charge["entry_sha256"],
+    }
+    event["event_sha256"] = canonical_sha256(event)
+    directory = project.team_dir
+    if directory.resolve() != directory:
+        raise ValueError("Review history must stay in the project")
+    fd = os.open(directory / "review_returns.jsonl",
+                 os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as log:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & 0o077:
+            raise ValueError("Review history requires a private regular file")
+        log.write(json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n")

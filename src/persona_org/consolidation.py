@@ -80,7 +80,7 @@ def _events(root):
                 "action": row["request"]["action"], "revision": state["revision"],
                 "status": state["status"], "outcome": state.get("outcome"),
                 "methods": {key: entry["status"] for key, entry in state.get("lessons", {}).items()}}
-    for name in ("decisions.jsonl", "outcomes.jsonl", "budget_ledger.jsonl",
+    for name in ("decisions.jsonl", "review_returns.jsonl", "outcomes.jsonl", "budget_ledger.jsonl",
                  "goal_confirmations.jsonl", "workflow-proposal.json", "sequence.json"):
         path = root / ".team" / name
         if not path.exists() and not path.is_symlink():
@@ -92,6 +92,10 @@ def _events(root):
             row = json.loads(line)
             if not isinstance(row, dict):
                 raise ValueError(f"Expected a record in {path}")
+            if name == "review_returns.jsonl":
+                if row.get("event_sha256") != canonical_sha256(
+                        {k: v for k, v in row.items() if k != "event_sha256"}):
+                    raise ValueError(f"Damaged review return in {path}")
             if name == "outcomes.jsonl" and (
                 not row.get("outcome_id") or row.get("result") not in ("pass", "fail", "partial")
             ):
@@ -146,9 +150,10 @@ def _analyze(db):
     topics = defaultdict(list)
     problems = defaultdict(list)
     writers = defaultdict(set)
+    returned, received = defaultdict(Counter), defaultdict(set)
     for project, source, raw in db.execute(
         "SELECT project,source,payload FROM events "
-        "WHERE source IN ('plan','decisions.jsonl','outcomes.jsonl','budget_ledger.jsonl') ORDER BY rowid"
+        "WHERE source IN ('plan','decisions.jsonl','review_returns.jsonl','outcomes.jsonl','budget_ledger.jsonl') ORDER BY rowid"
     ):
         row = json.loads(raw)
         stats = runs[project]
@@ -157,7 +162,11 @@ def _analyze(db):
             stats["team"] = row["team"]
         elif source == "budget_ledger.jsonl":
             stats["cost_usd"] = round(stats["cost_usd"] + float(row["cost_usd"]), 6)
+        elif source == "review_returns.jsonl":
+            returned[project][row["run_id"], row["bundle_sha256"]] += 1
         elif source == "decisions.jsonl":
+            if row.get("record_type") == "DECISION" and row.get("run_id") and row.get("bundle_sha256"):
+                received[project].add((row["run_id"], row["bundle_sha256"]))
             stats["decisions"] += 1
             verdicts[row.get("verdict") or row.get("record_type", "unknown")] += 1
         elif source == "outcomes.jsonl":
@@ -189,6 +198,11 @@ def _analyze(db):
                     signal = "support"
                 topics[topic].append(dict(project=project, outcome=row["outcome_id"], signal=signal,
                                           result=row["result"], planned=plan["planned"], researcher=assigned))
+    for project, attempts in returned.items():
+        runs[project]["review_returns"] = {
+            "attempts": sum(attempts.values()), "runs": len(attempts),
+            "with_later_decision": len(set(attempts) & received[project]),
+        }
     live = _active(db)
     history = dict(db.execute("SELECT proposal,action FROM actions ORDER BY rowid"))
     last = dict(db.execute("SELECT topic,action FROM actions ORDER BY rowid"))

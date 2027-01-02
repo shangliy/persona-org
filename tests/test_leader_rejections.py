@@ -183,3 +183,51 @@ def test_shipped_advisors_require_feedback(tmp_path, team, role, verdict, reason
     if "verified_defects" in vote:
         vote["verified_defects"] = [DEFECT]
     assert sched.protocols.validate_response(persona, packet["protocol"], vote, bundle=packet) == vote
+
+
+def test_full_history_preserves_returns_without_creating_extra_votes(review):
+    from persona_org.consolidation import consolidate, trajectory
+    from persona_org.coverage import reconcile
+    from persona_org.spec import canonical_sha256
+
+    sched, packet = review
+    root = sched.workspace_root
+    project_id = sched.project.spec.project_id
+    run = packet["run_id"]
+    unsupported = dict(EMPTY, rationale="private unverified response")
+    for _ in range(2):
+        with pytest.raises(ValidatorViolationError):
+            scheduler(root).ingest_response(run, unsupported, model_family="meta")
+    assert not sched.bb.read_decisions()
+    assert next(d for d in reconcile(sched)["duties"] if d.get("run_id") == run)["status"] == "awaiting_evidence"
+    before = consolidate([root])
+    assert before["by_project"][project_id]["review_returns"] == {
+        "attempts": 2, "runs": 1, "with_later_decision": 0}
+    scheduler(root).ingest_response(run, VALID, model_family="meta")
+    report = consolidate([root])
+    assert consolidate([root])["report_id"] == report["report_id"]
+    stats = report["by_project"][project_id]
+    assert stats["review_returns"] == {"attempts": 2, "runs": 1, "with_later_decision": 1}
+    assert stats["decisions"] == 1 and report["verdicts"] == {"REJECT_DESIGN": 1}
+    events = trajectory(project_id)["events"]
+    returned = [e["data"] for e in events if e["source"] == "review_returns.jsonl"]
+    assert len(returned) == 2
+    assert all(r["response_sha256"] == canonical_sha256(unsupported) for r in returned)
+    assert all(r["bundle_sha256"] == packet["bundle_sha256"] for r in returned)
+    assert all("action_plan" in r["reason"] for r in returned)
+    assert "private unverified response" not in json.dumps(events)
+    charges = [e["data"] for e in events if e["source"] == "budget_ledger.jsonl"]
+    assert [r["charge_at"] for r in returned] == [r["recorded_at"] for r in charges[:2]]
+
+
+def test_damaged_return_never_enters_history(review):
+    from persona_org.consolidation import consolidate
+    sched, packet = review
+    with pytest.raises(ValidatorViolationError):
+        sched.ingest_response(packet["run_id"], EMPTY, model_family="meta")
+    log = sched.bb.team_dir / "review_returns.jsonl"
+    assert log.stat().st_mode & 0o077 == 0
+    row = json.loads(log.read_text())
+    log.write_text(json.dumps(dict(row, reason="made up")))
+    with pytest.raises(ValueError, match="Damaged review return"):
+        consolidate([sched.workspace_root])

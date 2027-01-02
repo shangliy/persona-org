@@ -126,7 +126,8 @@ def reconcile(sched):
     report["superseded"] = superseded
     ledger = sched.bb.read_decisions()
     rows = [r for r in ledger if r.get("record_type") == "DECISION"]
-    pending = sched.load_state().get("pending_run_ids", [])
+    runtime = sched.load_state()
+    pending = runtime.get("pending_run_ids", [])
     writers = [i for i, d in enumerate(duties) if d["role"] in sched.personas
                and sched.personas[d["role"]].tools["mode"] == "workspace_write"]
     last_write = max(writers, default=-1)
@@ -160,7 +161,11 @@ def reconcile(sched):
                 raise ValueError("Unexpected receipt")
             duty["run_id"] = run
             if "decision_id" not in row:
-                duty["status"] = "dispatched"
+                correction = runtime.get("decision_evidence", {}).get(run)
+                if correction:
+                    duty.update(status="awaiting_evidence", reason=correction["reason"])
+                else:
+                    duty["status"] = "dispatched"
                 continue
             check_bundle(sched, route, row)
             duty.update(decision_id=row["decision_id"], verdict=row["verdict"],

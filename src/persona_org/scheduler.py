@@ -506,9 +506,10 @@ class TaskScheduler:
             else "workflow_step"
         )
 
+        charge = None
         # Record real API spend BEFORE raising on per-step cap / validator / rebuttal rejections
         if self.project is not None:
-            self.project.record_spend(
+            charge = self.project.record_spend(
                 run_id=run_id,
                 persona=persona.name,
                 provider=provider_name or norm_fam,
@@ -567,6 +568,9 @@ class TaskScheduler:
                     "reason": str(exc), "response_sha256": canonical_sha256(response),
                 }
                 self._save_state(state)
+                if charge:
+                    from .leader_review import record_return
+                    record_return(self.project, raw, state["decision_evidence"][run_id], charge)
             if person is not None:
                 person.record_step_outcome(
                     project_id=proj_id,
