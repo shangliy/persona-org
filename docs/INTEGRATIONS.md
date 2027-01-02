@@ -34,10 +34,10 @@ See [`tryouts/README.md`](../tryouts/README.md) for 1-line `curl` commands that 
 ### Full Skill + MCP Server Integration
 ```bash
 uv tool install git+https://github.com/shangliy/persona-org.git
-porg mcp --setup-all-hosts
+porg install codex claude
 ```
 
-Add the stdio MCP server to Claude Code / Cursor / Codex / Antigravity:
+See the [one-command installers](../INSTALL.md#one-command-install) for other hosts. MCP registration is optional. For clients that accept JSON, add this stdio server.
 
 ```json
 {

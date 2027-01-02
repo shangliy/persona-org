@@ -1,43 +1,84 @@
-# Installing & Setting Up `persona-org` (`porg`)
+# Install persona-org
 
-This file is an **idempotent, agent-executable runbook**. Give it directly to your coding agent (Claude Code, Cursor, Codex, Antigravity) or follow the steps yourself. Every step has a **Skip if** guard so re-running is safe.
+## One-command install
 
-> **Mental model:** Keep using your existing coding agent or orchestrator to write code. `persona-org` adds **physically isolated blind critics**, **deterministic `Gate(...)` verification**, **hard USD budget caps**, and **auto-triggered `GrowthDirector` memory** so AI reviewers stop rubber-stamping their own diffs.
+Choose your coding CLI. Run one line in a shell with Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and the [uv tool directory](https://docs.astral.sh/uv/concepts/tools/#the-tool-bin-directory) on your PATH. Python 3.10 or later is required. The commands install `porg` and its skills for your user account. Install the coding CLI itself separately.
 
----
+**Codex**
 
-## Step 1: Install `porg` CLI
-
-**Skip if:** `command -v porg >/dev/null 2>&1` succeeds and `porg schema list` prints schemas.
-
-Prefer `uv tool install` (isolated global CLI) or `pip`:
-
-```bash
-uv tool install git+https://github.com/shangliy/persona-org.git
-# Fallback if uv is not installed:
-# python3 -m pip install --user git+https://github.com/shangliy/persona-org.git
+```sh
+uv tool install git+https://github.com/shangliy/persona-org.git && porg install codex
 ```
 
-Verify installation:
+**Claude Code**
 
-```bash
+```sh
+uv tool install git+https://github.com/shangliy/persona-org.git && porg install claude
+```
+
+**Gemini CLI**
+
+```sh
+uv tool install git+https://github.com/shangliy/persona-org.git && porg install gemini
+```
+
+**Cursor**
+
+```sh
+uv tool install git+https://github.com/shangliy/persona-org.git && porg install cursor
+```
+
+**OpenCode**
+
+```sh
+uv tool install git+https://github.com/shangliy/persona-org.git && porg install opencode
+```
+
+**Antigravity**
+
+```sh
+uv tool install git+https://github.com/shangliy/persona-org.git && porg install antigravity
+```
+
+**All six**
+
+```sh
+uv tool install git+https://github.com/shangliy/persona-org.git && porg install all
+```
+
+From a local checkout, use `uv tool install . && porg install codex`. If `porg` is already installed, use `porg install codex claude` to add just those targets. Run `uv tool update-shell` and reopen your terminal if your shell cannot find `porg`.
+
+Each target gets the `porg` shortcut, `persona-org` guide and `forge-person` skill. All share the same starter pool. No model calls, API keys or MCP configuration are required for setup.
+
+| CLI | Default user skill directory |
+| --- | --- |
+| [Codex](https://developers.openai.com/codex/skills/) | `$HOME/.agents/skills/` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `$HOME/.claude/skills/` |
+| [Gemini CLI](https://geminicli.com/docs/cli/skills/) | `$HOME/.gemini/skills/` |
+| Cursor | `$HOME/.cursor/skills/` |
+| [OpenCode](https://opencode.ai/docs/skills/) | `$HOME/.config/opencode/skills/` |
+| [Antigravity](https://antigravity.google/docs/skills/) | `$HOME/.gemini/config/skills/` |
+
+Some hosts also read the shared `$HOME/.agents/skills/` directory. Selecting a target controls where files are written. Other agents may discover shared skills.
+
+**Verify the installation.** Run `porg schema list` and `porg people list --json`. Start a new agent session and ask it to use the `porg` skill to plan a README redesign. In Codex, type `$porg` followed by your goal. In Claude Code, use `/porg` followed by your goal.
+
+**Repeat or update.** Repeating an install skips identical files and preserves existing starter profiles. If a skill differs, review and back it up first. Use `porg install codex --force` to replace the three bundled skill files in that target. This flag leaves your People alone. The legacy `porg mcp --setup-all-hosts` still targets its original three directories.
+
+## Manual setup
+
+**Skip if:** You completed the one-command install and verified the skills and profiles above. Continue with Step 3 to set up a project.
+
+### Step 1. Install the CLI
+
+```sh
+python3 -m pip install --user git+https://github.com/shangliy/persona-org.git
 porg schema list
 ```
 
----
+### Step 2. Add hosts or just the starter pool
 
-## Step 2: Register Agent Skill & Seed Starter People
-
-**Skip if:** `porg people list --json` already lists `rev_code`, `eng_dev`, and `prof_paper` AND the bundled `persona-org/SKILL.md` is already installed for your host.
-
-```bash
-porg mcp --setup-all-hosts     # installs SKILL.md to Antigravity (~/.agents), Claude Code (~/.claude), and Codex (~/.codex)
-porg people init-starters
-```
-
-*(Using **Cursor**? Install the standalone Cursor rule via `tryouts/README.md` or copy the skill explicitly with `porg mcp --setup-dest .cursor/rules/persona-org.mdc`.)*
-
-This seeds 3 sanitized starter People (`rev_code` blind diff reviewer, `eng_dev` engineer, `prof_paper` academic blind referee) and 2 pure-Markdown Skills (`cold-diff-audit`, `paper-blind-audit`) into `~/.persona-org/`.
+Use `porg install codex` or substitute any host above. For a headless setup, run `porg people init-starters` alone. The starter pool contains `rev_code`, `eng_dev` and `prof_paper` plus the `cold-diff-audit` and `paper-blind-audit` skills under `$HOME/.persona-org/` by default. Set `PERSONA_ORG_HOME` to change the pool location.
 
 ---
 

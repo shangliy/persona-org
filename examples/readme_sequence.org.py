@@ -1,7 +1,7 @@
-project = Project("Make the README explain team collaboration and evolution", budget_usd=0, max_iterations=6)
+project = Project("Check the first-run instructions in the README", budget_usd=0, max_iterations=6)
 lead = Person("lead", "planner")
-author = Person("writer", "author", write=True)
-critic = Person("outsider", "critic", blind=True, distinct_from=[author])
+author = Person("jo", "author", write=True, skills=["first-run"])
+critic = Person("mira", "critic", blind=True, distinct_from=[author], skills=["first-run"])
 editor = Person("editor", "editor")
 page = Slot("page", "README.md", write=[author], read=[critic, editor])
 

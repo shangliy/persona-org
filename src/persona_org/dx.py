@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import re
 import shlex
-import shutil
 from typing import Any
 
 from . import planning, readme_studio
@@ -296,6 +295,17 @@ def build_goal_prompt(ws: Path, work_dir: Path, *, team: str | None = None) -> d
     }
 
 
+INSTALL_HOSTS = {
+    "codex": ".agents/skills",
+    "claude": ".claude/skills",
+    "gemini": ".gemini/skills",
+    "cursor": ".cursor/skills",
+    "opencode": ".config/opencode/skills",
+    "antigravity": ".gemini/config/skills",
+}
+
+
+# Preserve the three original destinations for legacy setup flags.
 HOST_SKILL_PATHS: dict[str, tuple[str, ...]] = {
     "antigravity": (".agents", "skills", "persona-org", "SKILL.md"),
     "claude-code": (".claude", "skills", "persona-org", "SKILL.md"),
@@ -399,6 +409,7 @@ def install_agent_skill(
     dest: Path | None = None,
     *,
     all_hosts: bool = False,
+    hosts: list[str] | None = None,
     home_dir: Path | None = None,
     force: bool = True,
 ) -> dict[str, Any]:
@@ -406,7 +417,11 @@ def install_agent_skill(
         raise FileNotFoundError(f"Bundled SKILL.md missing at {BUNDLED_SKILL_PATH}")
     base_home = (home_dir or Path.home()).expanduser().resolve()
     targets: list[tuple[str, Path]] = []
-    if dest is not None:
+    if hosts:
+        selected = INSTALL_HOSTS if "all" in hosts else dict.fromkeys(hosts)
+        for host in selected:
+            targets.append((host, base_home / INSTALL_HOSTS[host] / "persona-org" / "SKILL.md"))
+    elif dest is not None:
         targets.append(("custom", dest.expanduser().resolve()))
     elif all_hosts:
         for host_name, parts in HOST_SKILL_PATHS.items():
@@ -422,19 +437,34 @@ def install_agent_skill(
         for p in skills_root.glob("*/SKILL.md")
         if p.is_file()
     )
+    # Check the entire selection before writing, including companion shortcuts.
+    copies = []
     for host_name, target in targets:
-        if target.exists() and not force:
-            raise FileExistsError(f"Skill already exists at {target}; pass --force to overwrite")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(BUNDLED_SKILL_PATH, target)
         installed.append({"host": host_name, "path": str(target)})
+        copies.append((BUNDLED_SKILL_PATH, target))
         if dest is None:
-            host_skills_dir = target.parent.parent
             for sk_name, sk_src in companion_skills:
-                sk_dst = host_skills_dir / sk_name / "SKILL.md"
-                sk_dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(sk_src, sk_dst)
+                sk_dst = target.parent.parent / sk_name / "SKILL.md"
+                copies.append((sk_src, sk_dst))
                 companion_installed.append({"host": host_name, "skill": sk_name, "path": str(sk_dst)})
+
+    pending = []
+    for src, dst in copies:
+        if hosts and any(p.is_symlink() for p in (dst, dst.parent, dst.parent.parent)):
+            raise ValueError(f"Refusing to replace a linked skill at {dst}")
+        if hosts and dst.parent.exists() and not dst.parent.is_dir():
+            raise NotADirectoryError(str(dst.parent))
+        content = src.read_bytes()
+        if dst.exists():
+            if hosts and dst.is_file() and dst.read_bytes() == content:
+                continue
+            if not force or not dst.is_file():
+                raise FileExistsError(f"Skill already exists at {dst}. Back it up before replacing it.")
+        pending.append((content, dst))
+    for content, dst in pending:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        with dst.open("wb" if force else "xb") as out:
+            out.write(content)
 
     mcp_snippet = {
         "mcpServers": {
@@ -445,7 +475,7 @@ def install_agent_skill(
         }
     }
     return {
-        "status": "installed",
+        "status": "installed" if pending else "up_to_date",
         "skill_path": installed[0]["path"],
         "installed_hosts": installed,
         "installed_companion_skills": companion_installed,
@@ -1032,6 +1062,13 @@ def format_pretty(kind: str, payload: dict[str, Any]) -> str:
 
     if kind == "goal-prompt":
         return str(payload["goal_prompt"])
+
+    if kind == "install":
+        lines = [f"  {h['host']}  {Path(h['path']).parent.parent}" for h in payload["installed_hosts"]]
+        starters = payload["starters"]
+        lines.append(f"Starter profiles added {len(starters['people_installed'])}, kept {len(starters['people_skipped'])}.")
+        lines.append("Start a new agent session and ask it to use the porg skill.")
+        return "\n".join(["Ready • persona-org, porg, forge-person", *lines])
 
     if kind == "setup-agent":
         hosts = payload.get("installed_hosts") or [{"host": "default", "path": payload["skill_path"]}]

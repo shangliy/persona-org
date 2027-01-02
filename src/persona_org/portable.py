@@ -1007,7 +1007,7 @@ def _install_bundle_entries(
         dest_skills_root = skills_dest_dir or default_org_skills_dir()
 
     pdir = dest_people_root / pid
-    if (pdir / "PERSON.yaml").exists() and not force:
+    if pdir.exists() and not force:
         raise FileExistsError(
             f"Person {pid!r} already exists in {scope} scope ({pdir}); pass --force to overwrite"
         )
