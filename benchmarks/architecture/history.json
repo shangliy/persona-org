@@ -1,0 +1,31 @@
+{
+  "first_judgments": {
+    "accuracy": null,
+    "comparable_pairs": 0,
+    "disagreements": [],
+    "first_only": 0,
+    "missing_reason": [],
+    "packets": 10,
+    "second_only": 0,
+    "stable_with_reason": 0,
+    "typed_packets": 0
+  },
+  "format_diagnostic": {
+    "accuracy": null,
+    "comparable_pairs": 5,
+    "disagreements": [
+      "AutoResearch",
+      "GTM",
+      "README",
+      "porg"
+    ],
+    "first_only": 7,
+    "missing_reason": [
+      "paper"
+    ],
+    "packets": 10,
+    "second_only": 0,
+    "stable_with_reason": 0,
+    "typed_packets": 10
+  }
+}

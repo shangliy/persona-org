@@ -2,9 +2,9 @@
 
 [设计原文](../ARCHITECTURE_V1.zh-CN.md) · [操作手册](operations.zh-CN.md) · [逐事件索引](index.jsonl) · [五轮记录与授权账本](runs.json) · [配对实验](cohorts.json) · [校验器](verify.py)
 
-**本地候选版本**　`fcc4279`。新增了[所有否决者的证据要求](operations.zh-CN.md#所有否决者的证据要求)。完整回归 499 项通过，1 项因缺少 VeriLoop 单仓环境跳过。独立评审已接受截至事件 220 的脱敏轨迹。后续代码和事件仍未获得独立验收。未推送或合并。
+**本地候选版本**　`fcc4279`。新增了[所有否决者的证据要求](operations.zh-CN.md#所有否决者的证据要求)。评审校准工具见 `6693d1e`，完整回归 520 项通过，1 项因缺少 VeriLoop 单仓环境跳过。独立评审已接受截至事件 220 的脱敏轨迹。后续代码和事件仍未获得独立验收。未推送或合并。
 
-[最新进展与项目额度](#所有否决者都要说明依据) · [上次独立评审](#新增三份独立回执)
+[评审校准](#交换答案顺序后评审会改判吗) · [项目额度](#所有否决者都要说明依据) · [上次独立评审](#新增三份独立回执)
 
 | 交付 | 从哪里核对 |
 |---|---|
@@ -299,4 +299,23 @@ python3.12 docs/architecture-v1/verify.py docs/architecture-v1 --public --throug
   --head b11b17252ec65a30bd7a18e61f605365dee938b6ae55d50c315a77dd035de649
 python3.12 docs/architecture-v1/verify.py ../trajectory --through 264 \
   --head 8907114c075470b65333b815cd060f1c33a23e42fd46f6ea66c7da1fed6e7d34
+```
+
+## 交换答案顺序后评审会改判吗
+
+[复现实验](../../benchmarks/architecture/README.md) · [历史结果](../../benchmarks/architecture/history.json) · [标注样本](../../benchmarks/architecture/calibration.json)
+
+事件 265–277 记录了在原项目用满 23 次执行额度后的离线诊断。把五组答案各展示两次，第二次交换顺序。首轮 10 份回复都没有按要求返回两个布尔值。追加格式约束后，10 份都给出了布尔值，但只认可一份答案的 7 次判断全选了排在前面的答案。调回原顺序后，porg、README、AutoResearch 和 GTM 都有改判。论文组判断一致，两次都缺少理由。历史样本没有标准答案，无法据此算出准确率。
+
+这次也记录了校准工具自身的错误。事件 266 捕获了空理由、无效类型和字符串状态被误采信的问题。事件 268 发现旧的有效性标记把类型和理由混在一起，导致统计漏掉两份回复。事件 270 发现测试把参考答案分布数错了。修正测试后，事件 267 登记的样本摘要保持不变。新的 20 个样本包含 7 个通过、8 个不通过、5 个证据不足。每个样本在两个位置各出现一次。事件 272 用模拟超时核查执行次数和重试限制。
+
+事件 274–275 逐份核对了 20 份历史原始回复、项目文件、决策及预算账本。空跑得到 40 个缺失判定，覆盖率为零。事件 276 的 59 个测试模块共 520 项通过，1 项因缺少 VeriLoop 单仓环境跳过。到事件 277 为止没有新增模型调用或派工，未对新样本测量模型表现，也没有新增独立验收。
+
+原始归档有 678 个不同对象，38 对派工与回执，1 次人工撤销，无悬空运行。前 264 条公开记录逐字节保留。
+
+```bash
+python3.12 docs/architecture-v1/verify.py docs/architecture-v1 --public --through 277 \
+  --head 042841873873d92f7e4a98b403d015148ccac5386c41efefc10f9703d7825160
+python3.12 docs/architecture-v1/verify.py ../trajectory --through 277 \
+  --head 2494669dcf7c141d70782b57de9bfd4e00ebb489a0e549bd795b0b389f8e1a57
 ```
