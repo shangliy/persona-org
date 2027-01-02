@@ -59,7 +59,7 @@ def _duties(sched, plan):
 
 
 def reconcile(sched):
-    report = {"acceptance": "unverified", "duties": [], "issues": []}
+    report = {"acceptance": "unverified", "human_acceptance": None, "duties": [], "issues": []}
     path = sched.bb.team_dir / "workflow-proposal.json"
     plan = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     if not sched.project or not plan.get("binding") or not plan.get("requirements"):
@@ -178,7 +178,7 @@ def reconcile(sched):
 def _assess(sched, report, plan, rows, writers, state):
     """Approval of a reviewed artifact is distinct from human or business acceptance."""
     duties = report["duties"]
-    if not writers or not state or state.get("status") != "active":
+    if not writers or not state or state.get("status") != "active" or report["issues"]:
         return
     from .organization import validate
     try:
@@ -192,6 +192,12 @@ def _assess(sched, report, plan, rows, writers, state):
     reviews = [d for d in duties[writers[-1] + 1:] if d.get("anonymized")]
     criteria = canonical_sha256(plan["acceptance_criteria"])
     report["criteria_sha256"] = criteria
+    total = sched.project.budget_summary()
+    if ((total["max_total_usd"] is not None and total["spent_usd"] > total["max_total_usd"])
+            or total["iterations"] > total["max_iterations"]
+            or (total["max_total_tokens"] and total["spent_tokens"] > total["max_total_tokens"])):
+        report["issues"].append("budget_exceeded")
+        return
     if not reviews or any(d["provider"] in ("mock", "fixture", "synthetic", "dry-run")
                           or not d["family"] for d in duties):
         return

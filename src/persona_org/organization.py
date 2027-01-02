@@ -133,6 +133,7 @@ def validate(sched, state):
 def authorize(sched, route, role, protocol, *, receipt=None):
     state = read(sched)
     if not state:
+        require(not receipt or not receipt.get("delegation"), "Missing delegation history")
         return None
     validate(sched, state)
     require(route == state["route"], "Route outside delegation")
@@ -161,7 +162,7 @@ def govern(sched, req, *, operator=False):
         if op == "status":
             return state or {"status": "legacy"}
         require(actor, "Missing actor")
-        if op in ("grant", "revoke", "preference", "close"):
+        if op in ("grant", "revoke", "preference", "close", "reconcile"):
             require(operator and actor in ("user", "operator"), "Operator approval required")
         if op == "offer":
             require(not sched.load_state().get("pending_run_ids"), "Reconcile in-flight work")
@@ -203,6 +204,15 @@ def govern(sched, req, *, operator=False):
                         mandate["actions"] == ["delegate"], "Explicit local delegation mandate required")
                 state.update(mode="C", autonomy=mandate)
             validate(sched, state)
+        elif op == "reconcile":
+            from .checkpoints import _settle
+            job = state["jobs"][req["key"]]
+            require(job.get("reserved") and req.get("reason") and req.get("external_receipt"),
+                    "Operator must reconcile the original external request")
+            _settle(sched.project, req["key"], job, req)
+            job.update(reserved=False, status="reconciled")
+            if job["action"] == "reserve":
+                state["hold"] = None
         elif op in ("revoke", "close"):
             require(state and req.get("reason"), "Record a reason")
             state.update(status="revoked" if op == "revoke" else "closed",

@@ -88,7 +88,13 @@ DEFAULT_POSITIVE_VERDICTS = frozenset(
 def _serialize_sequence_event(method):
     @wraps(method)
     def wrapped(self, *args, **kwargs):
-        if any("sequence" in spec for spec in self.team.task_routes.values()):
+        # Sequence dispatch is already inside durable.writer. Governed
+        # non-sequence dispatch and ingestion must serialize with revocation.
+        governed = self.project and (self.project.team_dir / "organization.json").exists()
+        preparing = method.__name__ == "prepare_step"
+        if (governed and not (preparing and kwargs.get("sequence_dispatch"))) or (
+            not preparing and any("sequence" in spec for spec in self.team.task_routes.values())
+        ):
             from .durable import writer
             with writer(self):
                 return method(self, *args, **kwargs)
@@ -274,6 +280,7 @@ class TaskScheduler:
                     excluded.append(nf)
         return excluded
 
+    @_serialize_sequence_event
     def prepare_step(
         self,
         task_route: str,
@@ -325,12 +332,23 @@ class TaskScheduler:
         from .organization import authorize
         delegation = authorize(self, task_route, spec.name, chosen_protocol)
         methods = {}
+        if self.project and spec.name == "principal_architect" and task_route == "dev_cycle":
+            goal = self.project.spec.goal
+            task_prompt += "\nRequested outcome and acceptance criteria:\n" + json.dumps(
+                [goal["statement"], *goal["acceptance_criteria"]], ensure_ascii=False)
+        if delegation and spec.context_contract["anonymize_sources"]:
+            criteria = self.project.spec.goal["acceptance_criteria"]
+            task_prompt += ("\nFor a positive assessment supply a concrete counterexample to test, "
+                            "using fields counterexample and criteria_sha256. Criteria digest "
+                            + canonical_sha256(criteria) + "\n" + json.dumps(criteria, ensure_ascii=False))
         if delegation and not spec.context_contract["anonymize_sources"]:
             from .lessons import relevant
             methods = relevant(self, delegation, spec.name)
             if methods:
                 task_prompt += "\nProject methods (advisory only): " + json.dumps(list(methods.values()))
-            task_prompt += "\nApproved method: " + delegation["method"]
+            proposal = json.loads((self.project.team_dir / "workflow-proposal.json").read_text())
+            method = "recommended" if delegation["method"] == "primary" else "alternative"
+            task_prompt += "\nApproved method: " + proposal[method] + "\n" + proposal["evidence"]
             if delegation.get("profile"):
                 task_prompt += "\nPreferences only: " + json.dumps(delegation["profile"]["resolved"])
         merged_tags = dict(self.project.spec.tags) if self.project is not None else {}
@@ -431,6 +449,9 @@ class TaskScheduler:
             raise ValueError(f"Tampered context_bundle.json for {run_id}")
 
         from .organization import authorize
+        if raw.get("delegation") and canonical_sha256(
+                (bpath.parent / "prompt.md").read_text(encoding="utf-8")) != raw["prompt_sha256"]:
+            raise ValueError("Dispatch prompt changed")
         authorize(self, raw["task_route"], raw["persona"], protocol or raw["protocol"], receipt=raw)
         siblings = []
         if "sequence" in self.team.task_routes.get(raw.get("task_route"), {}):

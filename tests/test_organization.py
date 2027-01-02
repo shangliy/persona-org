@@ -107,3 +107,30 @@ def test_repair_preserves_veto_and_rechecks_dependents(project):
     assert len(sched.bb.read_decisions()) == 6
     assert reconcile(sched)["superseded"][-1] == packet["run_id"]
     assert reconcile(sched)["acceptance"] == "unverified"
+
+
+def test_organizer_packet_includes_original_delivery_goal(project):
+    from test_delivery_coverage import GOAL
+    plan(project)
+    sched = scheduler(project)
+    packet = sched.prepare_step("dev_cycle", task_prompt="Review readiness",
+                                persona_name=ROLES[0], protocol="HANDOFF")
+    assert packet["anonymized"]
+    assert GOAL in (project / ".team/bundles" / packet["run_id"] / "prompt.md").read_text()
+
+
+def test_revocation_does_not_lose_outstanding_work(project):
+    from datetime import timedelta
+    plan(project)
+    sched = scheduler(project)
+    sched.project.set_goal_status("active")
+    handover(sched)
+    call(sched, "reserve", key="remote", reason="collect data", amount=0, deliverable="result",
+         deadline=(datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat())
+    call(sched, "revoke", "user", reason="stop")
+    with pytest.raises(ValueError):
+        call(sched, "complete", key="remote", spent=0, remote_id="id", artifact="e"*64)
+    closed = call(sched, "reconcile", "user", key="remote", reason="receipt found", spent=0,
+                  artifact="e"*64, external_receipt="record-1")
+    assert closed["status"] == "revoked"
+    assert not closed["jobs"]["remote"]["reserved"]

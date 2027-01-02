@@ -40,14 +40,14 @@ def write(path, obj):
         json.dump(obj, f, ensure_ascii=False, sort_keys=True, indent=2)
 
 
-def chat(folder, kind, prompt, seed):
+def chat(folder, kind, prompt, seed, *, schema=None):
     folder.mkdir()
     (folder / "prompt.md").write_text(prompt)
     options = dict(seed=seed, temperature=0, num_ctx=POLICY["context"], num_predict=POLICY["max_output"][kind])
     payload = dict(model=POLICY[kind], messages=[dict(role="user", content=prompt)], stream=False,
                    options=options, keep_alive="90s")
     if kind == "critic":
-        payload["format"] = "json"
+        payload["format"] = schema or "json"
     start = time.monotonic()
     record = {"ok": False}
     try:
