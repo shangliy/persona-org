@@ -98,6 +98,22 @@ def _strategy(team, goal, studio, zh):
     )
 
 
+def outcome_check(team, studio, zh):
+    checks = {
+        "readme": ("请陌生读者用仓库支持的原命令完成首次操作，保留实际输出。真人理解与偏好未测时列为未知。",
+                   "Use the exact supported command and its first observable result. Report untested reader comprehension and taste separately."),
+        "software-dev": ("保留原失败输入、修复后的输出和不应改变的对照行为。交给未参与实现的人复验。",
+                         "Show the original failing input, the corrected behavior and an unaffected control. Leave a replay for an independent reviewer."),
+        "paper-iteration": ("把每个结果和样本量连回原始记录。没有统计检验时只报告观察到的差异。",
+                            "Map every result and sample size to its original record. Without a test report only observed differences."),
+        "auto-research": ("在观察之前固定等成本对照、随机种子、留出集与停止条件，保留负结果。",
+                          "Freeze equal-cost comparisons, seeds, held-out data and a stopping condition before observation. Preserve negative results."),
+        "gtm-brand": ("写清受众、渠道、观测窗口与转化分母。把获准执行与草案、实际结果分开记录。",
+                      "Identify audience, channel, observation window and conversion denominator. Separate the draft, authority to send and measured outcomes."),
+    }
+    return checks.get("readme" if studio else team, ("", ""))[0 if zh else 1]
+
+
 def propose(sched: TaskScheduler, team: dict, route: str, rounds: int) -> dict:
     goal = sched.project.spec.goal
     zh = bool(re.search(r"[一-鿿]", goal["statement"]))
@@ -140,6 +156,9 @@ def propose(sched: TaskScheduler, team: dict, route: str, rounds: int) -> dict:
     from .coverage import requirements
     from .durable import _plan
     primary, alternative, evidence = _strategy(sched.team.name, goal["statement"], studio, zh)
+    check = outcome_check(sched.team.name, studio, zh)
+    if check:
+        evidence += " " + check
     return {
         "language": "zh" if zh else "en",
         "binding": _plan(sched, route), "requirements": requirements(sched, route, stages),
