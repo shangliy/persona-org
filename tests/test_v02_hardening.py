@@ -264,10 +264,11 @@ project = Project("Blind and HITL gate guard", domain="software-dev")
 builder = Person("eng_b", Persona.engineer, write=True)
 critic = Person("rev_b", Persona.blind_reviewer, blind=True)
 slot_g = Slot("gate_report", "gate_report.json", read=[builder], format="json")
+public_diff = Slot("diff", "changes.diff", read=[critic])
 gate_v = Gate("verify_gate", cmd="{sys.executable} -c 'import pathlib, sys; pathlib.Path({str(marker)!r}).write_text(str(1)); print({repr('LEAKED_INTERNAL_PATH_SECRET')}); sys.exit(1)'", output_slot=slot_g)
 Loop(name="main_cycle", max_rounds=2, steps=[
     gate_v.check(),
-    critic.blind_review(),
+    critic.blind_review(reads=[public_diff]),
     builder.handoff(reads=[slot_g]),
 ])
 """
@@ -276,6 +277,7 @@ Loop(name="main_cycle", max_rounds=2, steps=[
     assert sched.project is not None
     sched.project.set_goal_status("active")
 
+    (ws / "changes.diff").write_text("+ wait()")
     # 1. Pause state AWAITING_HUMAN_DECISION must stop BEFORE executing leading GATE step
     st = sched.load_state()
     st["status"] = "AWAITING_HUMAN_DECISION"
@@ -313,7 +315,10 @@ Loop(name="main_cycle", max_rounds=2, steps=[
                     "verdict": "REQUEST_CHANGES",
                     "severity": "P1",
                     "findings": ["Issue"],
-                    "required_fixes": ["Fix"],
+                    "required_fixes": ["Add a timeout to changes.diff and try a stalled server."],
+                    "rationale": "The public patch waits indefinitely.",
+                    "verified_defects": [dict(requirement="Bound waiting time", slot="diff", quote="wait()",
+                                              counterexample="Use a server that never responds.")],
                 }
             else:
                 resp = {
