@@ -4,6 +4,25 @@
 
 `status --coverage` 可以直接读。显式交接、授权、经验试用和恢复由项目选择开启。仓库采用本地可信宿主，调用者提供的 Person ID 是宿主声明。把工作目录交给可任意改写文件的进程也会让它有能力改写账本。不要把这个接口暴露为远程授权服务。
 
+## 从同一个入口恢复
+
+本地候选包 `0.4.0rc1` 只提供 `porg` 命令。项目确认后运行以下命令。未确认时保留原有授权边界。
+
+```bash
+porg --workspace ./work run --resume --json
+porg --workspace ./work status --coverage --json
+```
+
+- 显式 Sequence 按原协议运行。普通调度项目按冻结的主路线派出一个任务包，已有在途任务时返回原运行号。宿主执行后用 `ingest` 提交真实回执，再次恢复。命令本身不调用模型。普通项目并行批次需用显式 Sequence。
+- 普通项目的 `OFFER_HANDOVER`、`LEADER_REVIEW`、`AUTHORIZE_PLAN` 分别对应下方的交接、接手、授权。双交付项目先做三项前置工作。Leader 退回时保留原因与建议。在 `REPAIR_REQUIRED` 时由 Leader 决定是否修复。软件、论文、GTM 的新冻结计划在只有前置盲审时增加交付版本复审。旧计划保留当时的职责。
+- README Studio 的 `work` 给宿主每人一份任务说明、所需技能、输入文件摘要和输出要求。盲审只传其独立说明和脱敏制品。宿主依据真实运行结果填写 `README_RECEIPTS_REQUIRED` 返回的 `requests`，保留版本与人员字段，补足唯一 `run_id`、贡献 `contribution`、阶段文本文件 `file` 和原文 `quote`。按单项或同阶段数组提交。重复回执无副作用，冲突整批拒绝。换版后从失效阶段重新做。宿主声明无法认证参与者身份。
+- `REVIEW_OUTCOME` 或 `README_READY_FOR_REVIEW` 给出当前交付版本 `delivery`。操作者得到真实结论后可调用下方的 `finish`。结果允许 `pass`、`partial` 或 `fail`。记录写入项目内的 `.team/outcomes.jsonl` 和 `.team/organizer-feedback.json`，触发本地复盘。不会替代独立评审、自动采纳经验或发布产物。
+
+```bash
+porg --workspace ./work project receipt --request replies.json --json
+porg --workspace ./work project finish --delivery "$DELIVERY" --result "$RESULT" --summary "$OBSERVATION" --operator --json
+```
+
 ## 从项目到实际派工
 
 ```bash
@@ -14,7 +33,7 @@ porg --workspace ./work status --next --json
 
 查看 `duties` 中实际人选、协议、顺序和当前状态。缺人时先在已批准的人才池中补人，再预览。同一基础角色有多个候选时，附加审查优先匹配所需 Skill。已指定的人选保留。没有历史快照的旧任务显示 `unknown_plan`。计划文件和当时匹配的内容摘要保留在 `.team/plans`。
 
-对 README，宿主提供证据文件，审查命令给出对应的文件摘要和缺失项。下游文档明确引用调研表的摘要时，`impact` 才会显示 `referenced`。它不能证明读者完成安装。对于调度器执行的任务，核对具体运行号、制品和决策，换序、篡改、过期、未解决的人类确认都有独立状态。只在符合条件的本地记录上显示 `independent_artifact_review`。真人判断单独保留。
+对 README，宿主提供证据文件，审查命令给出对应的文件摘要和缺失项。下游有效回执引用的文本包含调研表摘要时，`impact` 才会显示 `referenced`。它不能证明读者完成安装。对于调度器执行的任务，核对具体运行号、制品和决策，换序、篡改、过期、未解决的人类确认都有独立状态。只在符合条件的本地记录上显示 `independent_artifact_review`。真人判断单独保留。
 
 ## 触发范围与设计依据
 

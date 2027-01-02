@@ -2,7 +2,7 @@
 
 [设计原文](../ARCHITECTURE_V1.zh-CN.md) · [操作手册](operations.zh-CN.md) · [逐事件索引](index.jsonl) · [五轮记录与授权账本](runs.json) · [配对实验](cohorts.json) · [校验器](verify.py)
 
-**本地候选版本**　`1ddf5a7`。见[逐章核对表](checklist.zh-CN.md)和[本轮核查](#五轮运行与设计核对)。完整回归 536 项通过，1 项因缺少 VeriLoop 单仓环境跳过。独立评审已接受截至事件 220 的脱敏轨迹。后续代码和事件仍未获得独立验收。未推送或合并。
+**本地候选版本**　`0.4.0rc1`（`64b4cf7`）。见[操作手册](operations.zh-CN.md)和[本轮核查](#从计划推进到项目反馈)。完整回归 549 项通过，1 项因缺少 VeriLoop 单仓环境跳过。独立评审已接受截至事件 220 的脱敏轨迹。后续代码和事件仍未获得独立验收。未推送或合并。
 
 [评审校准](#交换答案顺序后评审会改判吗) · [项目额度](#所有否决者都要说明依据) · [上次独立评审](#新增三份独立回执)
 
@@ -333,4 +333,19 @@ python3.12 docs/architecture-v1/verify.py docs/architecture-v1 --public --throug
   --head c45d64b756e10bce22ead7df8e8594a4be801fe9ac4fd4babb4ef68cb0e1c394
 python3.12 docs/architecture-v1/verify.py ../trajectory --through 292 \
   --head d41040987e172ac00cc65e390edb5f1420c13beed67404e3b8054f9707bd1bef
+```
+
+## 从计划推进到项目反馈
+
+事件 293–301 对应 `0718e46`。仅把七个阶段的文件放齐时，原流程已经允许送审。增加实际职责回执后，临时项目逐阶段累计取得 3、6、10、13、15、19、23 份模拟回执。替换最终稿后只保留有效的前 15 项。事件 296 误以为零支出的项目必有账本文件，改为核对项目统计。事件 298 发现任务说明错误地引用后续阶段的输入，事件 299 修复并复跑。[README Studio 测试](../../tests/test_readme_studio.py)保留了这些场景。
+
+事件 302–308 对应 `64b4cf7`。新调度入口沿用已有交接、权限、任务包和复盘模块。[普通项目测试](../../tests/test_project_runtime.py)经过交接、工程实施、最终盲审否决、修复和复审，重复提交一次操作者结果只写入一条记录。两项测试使用临时项目与模拟回复。发出下一步工作不代表外部工作已执行，项目内反馈也不等于组织已学会新方法。模型未参与本轮验收。
+
+事件 306 核验构建、独立安装和单一 CLI，307 核验 61 个模块共 549 项通过、1 项环境跳过。事件 308 另存公开任务目录的标题预览，未报名或计分。前 292 条公开记录保持原样。累计 308 个事件、739 个私有证据对象、38 对派工与回执、1 次人工撤销，无悬空运行。
+
+```bash
+python3.12 docs/architecture-v1/verify.py docs/architecture-v1 --public --through 308 \
+  --head 9661eb75c991628a36fed8d892389d85da36ca59cc23e238a5cbee18280c6f01
+python3.12 docs/architecture-v1/verify.py ../trajectory --through 308 \
+  --head b19cc1a57cf9e4938109575b81eff28c3eb884548c67c665d08404841d2bacaf
 ```
