@@ -144,3 +144,16 @@ def test_controlled_trace_request_can_be_declared_as_an_acceptance_criterion(pro
     path.write_text(yaml.safe_dump(raw))
     after = plan(project, goal)
     assert [s["roles"][0] for s in after["workflow"]["stages"]] == ROLES
+
+
+def test_status_never_suggests_dispatch_after_hard_iteration_limit(project):
+    from persona_org.dx import compute_next_action
+    plan(project)
+    sched = scheduler(project)
+    sched.project.set_goal_status("active")
+    for i in range(sched.project.spec.budget["max_iterations"]):
+        sched.project.record_spend(run_id=f"sim-{i}", persona="engineer", provider="fixture")
+    action = compute_next_action(scheduler(project))
+    assert action["action"] == "BUDGET_LIMIT"
+    assert "command" not in action
+    assert "max_iterations" in action["reason"]

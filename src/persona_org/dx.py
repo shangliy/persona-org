@@ -11,7 +11,7 @@ from typing import Any
 
 from . import planning, readme_studio
 from .leader_review import fields, negative_verdicts, suggestions, feedback_errors
-from .project import DEFAULT_CRITERIA, ProjectRuntime, infer_template_for_goal
+from .project import BudgetExceededError, DEFAULT_CRITERIA, ProjectRuntime, infer_template_for_goal
 from .providers import ProviderError, ProviderRegistry
 from .scheduler import TaskScheduler
 from .spec import discover_teams, validate_organization
@@ -650,7 +650,17 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
             "command": f"porg --workspace {sched.workspace_root} status --inbox --json",
         }
 
+    def dispatch_limit():
+        if sched.project:
+            try:
+                sched.project.check_budget()
+            except BudgetExceededError as exc:
+                return {"action": "BUDGET_LIMIT", "reason": str(exc)}
+        return None
+
     if st == "CIRCUIT_BROKEN_PIVOT_REQUIRED":
+        if limit := dispatch_limit():
+            return limit
         trip_p = sched.team.circuit_breakers["on_trip_persona"]
         return {
             "action": "CIRCUIT_BROKEN_PIVOT",
@@ -757,7 +767,7 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
             if duty["status"] == "executed":
                 continue
             if duty["status"] == "planned":
-                return _build_single_step_action(steps[duty["stage"]])
+                return dispatch_limit() or _build_single_step_action(steps[duty["stage"]])
             return {"action": "REPAIR_REQUIRED" if duty["status"] in ("rejected", "stale", "missing_evidence")
                     else "RECONCILE_REQUIRED", "reason": duty["status"], "duty": duty["id"],
                     "missing": duty.get("missing", [])}
@@ -814,6 +824,9 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
     target_batch = batches[b_idx]
     pending_in_batch = [st for pos, st in enumerate(target_batch) if pos not in done_in_batch]
 
+    if any(not step.get("gate") for step in pending_in_batch):
+        if limit := dispatch_limit():
+            return limit
     if len(pending_in_batch) >= 2 and target_batch[0].get("parallel_group"):
         pg_name = str(target_batch[0]["parallel_group"])
         return {
