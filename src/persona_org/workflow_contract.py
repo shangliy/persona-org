@@ -13,14 +13,18 @@ from .spec import canonical_sha256, safe_resolve_under
 from .sync_graph import Node, SyncGraph, Transition
 
 
+def _read_org(sched):
+    source = (sched.workspace_root / "org.py").read_text(encoding="utf-8")
+    return source, parse_org_dsl(source)
+
+
 def check_plan(sched, route):
     definition = sched.team.task_routes[route]
     if not definition.get("retrospect"):
         raise ValueError("Missing terminal Retrospect()")
     if sched.bb.team_dir != sched.workspace_root / ".team" or not sched.project:
         raise ValueError("Retrospect requires the project workspace and its .team ledger")
-    source = (sched.workspace_root / "org.py").read_text(encoding="utf-8")
-    declared = parse_org_dsl(source)
+    source, declared = _read_org(sched)
     loop = declared.loop
     for person in declared.people:
         if sched.project.spec.assignments.get(person.role) != person.person_id:
@@ -55,7 +59,7 @@ def check_bundle(sched, route, row):
         or canonical_sha256(core) != row.get("bundle_sha256")
         or any(
             bundle.get(k) != row.get(k)
-            for k in ("run_id", "persona", "person_id", "protocol", "bundle_sha256")
+            for k in ("run_id", "persona", "person_id", "protocol", "bundle_sha256", "input_digests")
         )
     ):
         raise ValueError("Task bundle does not match decision")
@@ -80,6 +84,13 @@ def check_history(sched, route, state):
         i: {"phase": i, "min": part.get("min_rounds", 1), "max": part["max_rounds"], "completed": 0}
         for i, part in enumerate(definition["sequence"]) if part["stop_on"]
     }
+    # The compiled route contains role permissions, not each step's explicit reads.
+    _, declared = _read_org(sched)
+    definition = {**definition, "steps": [
+        {**step, "reads": source.reads}
+        for step, source in zip(definition["steps"], declared.loop.steps, strict=True)
+    ]}
+    reviews = {}
     participants = {}
     seen, history = set(), []
     for batch in state["history"]:
@@ -105,6 +116,15 @@ def check_history(sched, route, state):
                 raise ValueError("Wrong actor, protocol or duplicate run")
             if step.get("persona"):
                 check_bundle(sched, route, row)
+                if row["protocol"] == "BLIND_REVIEW":
+                    inputs = row["input_digests"]
+                    cycle = (expected.data["phase"], expected.data["round"])
+                    for slot in (set(step["reads"]) | inputs.keys()) - {"decisions"}:
+                        # Later rounds supersede older drafts. Peers in the same
+                        # round must agree on which artifact they reviewed.
+                        if slot not in reviews or reviews[slot][0] != cycle:
+                            reviews[slot] = (cycle, set())
+                        reviews[slot][1].add(inputs.get(slot))
                 member = participants.setdefault(actor, {"person_id": row["person_id"], "runs": 0})
                 member["runs"] += 1
             seen.add(run)
@@ -117,6 +137,10 @@ def check_history(sched, route, state):
             rounds[phase]["completed"] = expected.data["round"]
     if records or _next(definition, history, negative) != Transition("done", "SEQUENCE_COMPLETE"):
         raise ValueError("Loop did not finish as declared")
+    for slot, (_, digests) in reviews.items():
+        current = sched.bb.read_verified_slot(slot)
+        if not current or not current["text"].strip() or digests != {current["sha256"]}:
+            raise ValueError(f"Missing or stale blind review for {slot}. Restore the reviewed version or review again.")
     # Only a completed replay reaches this point. Batch counts alone say nothing about quality.
     return {
         "batches": len(history),
