@@ -935,6 +935,12 @@ def build_parser() -> argparse.ArgumentParser:
     pp_gen.add_argument("--max-iterations", type=int, default=20)
     pp_gen.add_argument("--tags", default=None)
     pp_gen.add_argument("--force", action="store_true")
+    lineage = proj_sub.add_parser("inherit", help="Preview a compatible Team upgrade or pin an explicit version")
+    lineage.add_argument("--project", type=Path)
+    lineage.add_argument("--base", type=Path, required=True)
+    lineage.add_argument("--apply", metavar="VERSION")
+    lineage.add_argument("--keep", action="append", default=[])
+    lineage.add_argument("--take", action="append", default=[])
     governance = proj_sub.add_parser("govern", help="Record or inspect a versioned delegation")
     governance.add_argument("--project", type=Path, default=None)
     governance.add_argument("--request", type=Path)
@@ -2009,6 +2015,13 @@ def main(argv: list[str] | None = None) -> int:
                 )
             p_path = (args.project or (ws / "PROJECT.yaml")).resolve()
             rt = ProjectRuntime(p_path)
+            if args.proj_action == "inherit":
+                from .lineage import compare_team, inherit_team
+                child = TaskScheduler(p_path.parent, workspace_root=p_path.parent)
+                parent = TaskScheduler(args.base, workspace_root=args.base)
+                if args.apply:
+                    return _emit(inherit_team(child, parent, args.apply, keep=args.keep, take=args.take))
+                return _emit(compare_team(child, parent))
             if args.proj_action == "govern":
                 from .organization import govern
                 request = json.loads(args.request.read_text(encoding="utf-8")) if args.request else {"action": "status"}
