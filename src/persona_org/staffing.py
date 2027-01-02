@@ -151,7 +151,10 @@ TRACE_DELIVERY = {
 
 
 def needs_trace(sched):
-    return sched.team.name == "software-dev" and development_trace(sched.project.spec.goal["statement"])
+    goal = sched.project.spec.goal
+    return sched.team.name == "software-dev" and development_trace(
+        " ".join([goal["statement"], *goal.get("acceptance_criteria", [])])
+    )
 
 
 def needs_organization_research(sched: TaskScheduler) -> bool:

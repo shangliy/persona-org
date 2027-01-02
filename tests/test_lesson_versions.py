@@ -17,7 +17,7 @@ def create(project):
 
 
 def propose(sched):
-    packet = deliver(sched, "principal_architect")
+    packet = sched.bb.read_decisions()[0]
     state = call(sched, "propose", "p_engineer", component="Team", target="software-dev",
                  rule="Compare held-out tasks against the starting version.",
                  expected="Fewer missing controls", counterexample="typo-only work",
@@ -35,8 +35,7 @@ def test_real_context_has_only_authorized_local_lessons(project):
     trial = call(sched, "trial", proposal=key, reason="project experiment")
     assert relevant(sched, trial, "architect")
     assert not relevant(sched, trial, "blind_reviewer")
-    deliver(sched, "research_scientist")
-    packet = deliver(sched, "architect")
+    packet = deliver(sched, "engineer")
     assert "Compare held-out tasks" in Path(packet["prompt_path"]).read_text()
     other = create(project.parent / "other")
     assert not relevant(other, call(other, "status"), "architect")
@@ -56,3 +55,12 @@ def test_pinned_identity_and_isolation(project):
     assert sched.people.require("p_engineer").spec.root_dir.is_relative_to(project)
     other = create(project.parent / "another")
     assert "different" in other.resolve_person_for_role("engineer").spec.skills
+
+
+def test_proposal_cannot_supply_its_own_review(project):
+    sched = create(project)
+    from persona_org.coverage import reconcile
+    with pytest.raises(ValueError, match="field"):
+        call(sched, "propose", "p_engineer", component="Team", target="software-dev",
+             rule="Check evidence", expected="coverage", counterexample="typo", review_after=2,
+             source_run=reconcile(sched)["duties"][0].get("run_id"), evaluation="injected")

@@ -47,6 +47,9 @@ def change(sched, state, req, operator):
     lessons = state.setdefault("lessons", {})
     assignments = sched.project.spec.assignments
     if op == "propose":
+        allowed = {"action", "actor", "component", "target", "rule", "expected", "counterexample",
+                   "source_run", "review_after"}
+        require(set(req) == allowed, "Unexpected or missing proposal field")
         require(actor in assignments.values(), "Only assigned people may propose")
         require(any((req["component"], req["target"]) in _targets(sched, state, r) for r in assignments),
                 "Unknown component")
@@ -91,12 +94,12 @@ def change(sched, state, req, operator):
         verdict = next((row for row in sched.bb.read_decisions() if row.get("run_id") == req["review_run"]
                         and row.get("person_id") == actor and row.get("verdict") in ("APPROVE", "PASS")), None)
         report = reconcile(sched)
-        require(verdict and key in json.dumps(verdict["payload"]) and not report["issues"] and
+        require(verdict and key == verdict["payload"].get("proposal_sha256") and not report["issues"] and
                 verdict.get("provider") not in ("fixture", "mock") and not verdict.get("heterogeneity_waived")
                 and any(d.get("run_id") == req["review_run"] and d["status"] == "executed"
                         for d in report["duties"]), "No independent review of this version")
         pairs = verdict["payload"]["pairs"]
-        require(len({p["case"] for p in pairs}) == len(pairs) and
+        require(isinstance(pairs, list) and len({p["case"] for p in pairs}) == len(pairs) and
                 any(p["after"] > p["before"] for p in pairs) and
                 all(p["held_out"] is True and p["same_budget"] is True and p["same_model"] is True
                     and p["after"] >= p["before"] for p in pairs), "Unverified gain or regression")

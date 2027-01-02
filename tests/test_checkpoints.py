@@ -20,6 +20,8 @@ def step(sched, action, **fields):
 
 
 def test_wait_idempotency_revocation_and_restart(active):
+    initial = active.project.budget_summary()["iterations"]
+    assert initial == 3
     job = dict(key="exp-17", amount=0, deliverable="run summary", deadline=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat())
     state = step(active, "reserve", **job)
     assert state["hold"] == "RECONCILE_REQUIRED"
@@ -35,7 +37,7 @@ def test_wait_idempotency_revocation_and_restart(active):
     final = step(after, "complete", **result)
     assert not final["hold"]
     assert step(after, "complete", **result) == final
-    assert after.project.budget_summary()["iterations"] == 1
+    assert after.project.budget_summary()["iterations"] == initial + 1
     with pytest.raises(BudgetExceededError):
         step(after, "reserve", **dict(job, key="exp-18", amount=0.10))
     call(after, "revoke", "user", reason="stop")
@@ -79,3 +81,24 @@ def test_team_ticket_and_dependency_scope(project):
     state = step(sched, "invalidate", key="research")
     assert {k for k,v in state["jobs"].items() if v["status"]=="invalid"} == {"research","paper","gtm"}
     assert state["jobs"]["install"]["status"] == "verified"
+
+
+def test_replaced_ticket_preserves_history_and_needs_own_verification(project):
+    plan(project)
+    sched = scheduler(project)
+    sched.project.set_goal_status("active")
+    handover(sched, autonomy={"targets":["lab"], "actions":["delegate"], "report_to":"user"})
+    base = dict(target="lab", amount=0, deadline=(datetime.now(timezone.utc) + timedelta(minutes=6)).isoformat(),
+                scope=["diff"], reviewer="p_scout", deliverable="observations", version="a"*64)
+    step(sched, "delegate", key="old", **base)
+    call(sched, "delivered", "lab", key="old", receipt="b"*64)
+    call(sched, "return_ticket", "lab", key="old", reason="missing seeds")
+    step(sched, "delegate", key="new", replaces="old", **dict(base, version="c"*64))
+    call(sched, "delivered", "lab", key="new", receipt="d"*64)
+    call(sched, "take", "lab", key="new")
+    state = call(sched, "submit", "lab", key="new", artifact="e"*64, spent=0)
+    assert "superseded_by" not in state["jobs"]["old"]
+    state = call(sched, "verify", "p_scout", key="new", reason="checked", artifact="e"*64,
+                 counterexample="wrong seed")
+    assert state["jobs"]["old"]["superseded_by"] == "new"
+    assert state["jobs"]["old"]["status"] == "returned"

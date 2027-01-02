@@ -1,0 +1,85 @@
+# Architecture v1.0 本地操作手册
+
+[设计约定](../ARCHITECTURE_V1.zh-CN.md) · [开发记录](README.md) · [脱敏事件](index.jsonl)
+
+`status --coverage` 可以直接读。显式交接、授权、经验试用和恢复由项目选择开启。仓库采用本地可信宿主，调用者提供的 Person ID 是宿主声明。把工作目录交给可任意改写文件的进程也会让它有能力改写账本。不要把这个接口暴露为远程授权服务。
+
+## 从项目到实际派工
+
+```bash
+porg start '实现 porg 架构并提供独立的开发轨迹' --dest ./work --auto-staff --budget 0 --rounds 5 --json
+porg --workspace ./work status --coverage --json
+porg --workspace ./work status --next --json
+```
+
+查看 `duties` 中实际人选、协议、顺序和当前状态。缺人时先在已批准的人才池中补人，再预览。同一基础角色有多个候选时，附加审查优先匹配所需 Skill。已指定的人选保留。没有历史快照的旧任务显示 `unknown_plan`。计划文件和当时匹配的内容摘要保留在 `.team/plans`。
+
+对 README，宿主提供证据文件，审查命令给出对应的文件摘要和缺失项。下游文档明确引用调研表的摘要时，`impact` 才会显示 `referenced`。它不能证明读者完成安装。对于调度器执行的任务，核对具体运行号、制品和决策，换序、篡改、过期、未解决的人类确认都有独立状态。只在符合条件的本地记录上显示 `independent_artifact_review`。真人判断单独保留。
+
+## 触发范围与设计依据
+
+| 设计条款 | 新行为 | 反例 |
+|---|---|---|
+| 第六章第 1 步 | `coverage.py` 以独立的交付义务核对执行 | 删除末项、对调早期步骤、篡改任务包、验收后换制品都不能算完成 |
+| 第二章共享与继承 | `lineage.py` 提供版本差异和三方合并 | 源队改动授权时不复制该权限。目标缺角色、已有执行记录、上游改版、冲突未决时拒绝写入 |
+| 第三章职责分离 | `staffing.py` 将开发记录独立列为一项交付 | 对简单修复、README、已知错误保留原路线。缺审查人时显式显示空缺 |
+| 第四章持续执行 | `checkpoints.py` 保存发出意图、外部 ID、观察和结算 | 失联时不重发，重复回执只记一次，修订后重新验收 |
+| 第五章可撤销的经验 | `lessons.py` 分开提案、项目试用、评审与上游采纳 | 不能在提案中附带自己的审批。未验证的跨项目传播被拒绝 |
+
+在软件开发模板中，目标及验收条件同时包含实现或架构任务和明确的开发、执行记录时，启用双交付路线。识别采用有限的中英文规则，未覆盖的表达需要在验收条件里写明确。对于这条路线，先按 `status --next` 指示完成 Organizer、调研和 Leader 计划评审三个只读步骤。确认评审有真实回执再执行下文的交接。grant 后第一项是工程实施。仅在改组时再次请求 Organizer。
+
+## 交接与授权
+
+在已确认目标、已激活的项目内，逐次保存下方每一行 JSON 为单独的请求文件。替换计划摘要、真实负责人、截止时间和允许采用的方法。用户仍决定权限边界。只有掌握实际授权的宿主可传 `--operator`。C 模式需要用户明确给出目标队、委托动作、汇报对象、有效期与总预算，普通 grant 使用 A 模式。建议可用 `suggest` 提出，不改变权限。
+
+```jsonl
+{"action":"offer","actor":"pa_lead","leader":"arch_dev","revision":"REV","unknowns":["跨任务迁移"],"reason":"按两个交付物建立验收计划"}
+{"action":"accept","actor":"arch_dev","revision":"REV","reason":"接手本地实现和验收"}
+{"action":"grant","actor":"operator","revision":"REV","methods":["primary","alternative"],"expires":"REPLACE_WITH_ISO_8601_TIMESTAMP_WITH_TIMEZONE"}
+```
+
+```bash
+porg --workspace ./work project govern --request offer.json
+porg --workspace ./work project govern --request accept.json
+porg --workspace ./work project govern --request grant.json --operator
+porg --workspace ./work project govern
+porg --workspace ./work status --next --json
+```
+
+Leader 可以用 `return` 写明缺口。授权后，按下一步给出的 `bundle` 命令派工。匿名任务只向无历史、只读的独立执行者提供生成的 prompt.md。把原始 JSON 原样交给 `ingest`，记录真实模型家族。兼任或同家族豁免不能证明独立。一次否决会阻止后置任务，Leader 用 `repair` 从写入步骤重做，保留被替代的回执，达到计划轮次上限后停止。改变目标、人员、合同或预算需要重新核对授权。
+
+## 恢复与协作
+
+| 动作 | 可验证行为 |
+|---|---|
+| `reserve` | 宿主调用外部服务前登记唯一 key、输出、amount、deadline 和理由。返回待对账状态。重复登记同一 key 绝不构成再次提交的许可 |
+| `observe`、`complete` | 先查询实际作业，再报告 remote_id、进展，最后提供 artifact 摘要和 spent。相同结算只记一次 |
+| `checkpoint`、`challenge` | 记录 evidence 摘要、blocker 和 next_check。连续两次重复触发独立反证，反证后仍重复则升级。持续产生观测的外部等待单列 |
+| `switch`、`repair` | 只在已有方法内换路。修复保留原否决。检查在途任务和总预算 |
+| `revoke`、`reconcile`、`close` | 显式撤权后阻止新执行。对原外部工作，操作员仍能依据实际回单结清费用。撤权后的在途回执保存在本地隔离区，操作员核实副作用后以 retire_run 结清请求，不能作为已验收产物。记录最终原因、未核实项与累计费用 |
+| `delegate`、`delivered`、`take`、`submit`、`verify` | C 模式下的本地委托状态。也可退回、争议或使依赖失效。接收方和独立验收者分开。宿主负责使用原有 handoff 传递获准内容、核对回单、执行额度和期限 |
+| `invalidate` | 暂停引用错误上游版本的工作，保留无依赖的其他交付物 |
+
+[工作示例](../../tests/test_checkpoints.py)展示完整的请求字段。长期唤醒由宿主负责。外部服务必须提供可查询的请求号。本地账本不能原子地控制外部系统，未知结果时应查证，避免再次付费。已声明的 Sequence 继续使用 [持久化执行入口](../durable-sequence.zh-CN.md)。普通项目按检查点推进，不自动编译任意工作流。
+
+## 继承与经验
+
+```bash
+porg --workspace ./work project inherit --base ./base
+porg --workspace ./work project inherit --base ./base --apply VERSION
+```
+
+只在同名、兼容且没有实际执行记录的团队上操作。第一次先核对本地与上游的差异。后续按基础快照、本地与上游三方比较。冲突路径逐一指定 `--keep` 或 `--take`。合并范围限使命、职责名单和工作路线，复用本地角色合同。升级后重做计划确认。Person 固定为项目本地身份和技能声明，不复制私人记忆、挂载或历史权限。外部 Skill 内容漂移会中止旧委托。
+
+`propose` 引用本地决策记录，标明归属、预期作用、反例和复核次数。经 Leader 的 `trial` 决定后，适用的非匿名任务会带入方法和版本号。撤回使用 `withdraw`。跨项目推广要求独立评审明确引用提案版本，提供同模型、同预算、未见案例的配对记录，另由上游批准 `promote`。其他项目自行 `pin`，同一归属有冲突时逐项确认替换，`retire` 停止继续分发。这里传播的是方法建议。权限、裁决标准和可执行流程修改需要单独升级。配对数据的真实性由可信宿主核对。
+
+周期复盘使用 [现有归档器](../../src/persona_org/consolidation.py)，将治理事件按项目、版本和方法状态归档。归档保留摘要，完整私有记录保留在各工作区。没有原始记录的旧项目仍会有未知项。
+
+## 核查入口
+
+```bash
+python3.12 -m pytest -q tests/test_delivery_coverage.py tests/test_organization.py tests/test_checkpoints.py tests/test_lesson_versions.py tests/test_team_lineage.py tests/test_paired_trial.py
+python3.12 docs/architecture-v1/verify.py docs/architecture-v1 --public
+```
+
+实验使用本地 Ollama。新运行必须选一个空输出目录，保留原始登记。复核时按具体提交检出对应版本的实验脚本。第一批与第二批规则不同，不可把两个批次合并成同一个指标。

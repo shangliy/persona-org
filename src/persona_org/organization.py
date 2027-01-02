@@ -162,7 +162,7 @@ def govern(sched, req, *, operator=False):
         if op == "status":
             return state or {"status": "legacy"}
         require(actor, "Missing actor")
-        if op in ("grant", "revoke", "preference", "close", "reconcile"):
+        if op in ("grant", "revoke", "preference", "close", "reconcile", "retire_run"):
             require(operator and actor in ("user", "operator"), "Operator approval required")
         if op == "offer":
             require(not sched.load_state().get("pending_run_ids"), "Reconcile in-flight work")
@@ -179,9 +179,25 @@ def govern(sched, req, *, operator=False):
             require(not report["issues"] and all(d["status"] in ("planned", "executed")
                                                 for d in report["duties"]), "Unresolved staffing or receipt gaps")
             pin_people(sched)
+            from .staffing import needs_trace
+            intake = []
+            if needs_trace(sched):
+                require(req["leader"] == people.get("architect"), "Wrong delivery leader")
+                intake = [d for d in report["duties"]
+                          if d["role"] in ("principal_architect", "research_scientist", "architect")]
+                require(len(intake) == 3 and all(d["status"] == "executed" for d in intake)
+                        and intake[-1]["verdict"] == "FIX_PLAN",
+                        "Complete Organizer, research and Leader plan review before formal handover")
+            if not state:
+                require(all(d["status"] == "planned" for d in report["duties"] if d not in intake),
+                        "Cannot authorize delivery retroactively")
             require(not any(j.get("reserved") for j in state.get("jobs", {}).values()),
                     "Outstanding reservations require reconciliation")
-            state = dict(jobs=state.get("jobs", {}), lessons=state.get("lessons", {}), status="offered", revision=req["revision"], route=plan["route"],
+            state = dict(jobs=state.get("jobs", {}), lessons=state.get("lessons", {}),
+                         late=state.get("late", {}), retired=state.get("retired", []),
+                         attempt=state.get("attempt", 1), superseded=state.get("superseded", []),
+                         intake=[d["decision_id"] for d in intake], status="offered",
+                         revision=req["revision"], route=plan["route"],
                          organizer=actor, leader=req["leader"], versions=manifest(sched),
                          preferences=state.get("preferences", []), unknowns=req["unknowns"])
         elif op in ("accept", "return"):
@@ -204,6 +220,31 @@ def govern(sched, req, *, operator=False):
                         mandate["actions"] == ["delegate"], "Explicit local delegation mandate required")
                 state.update(mode="C", autonomy=mandate)
             validate(sched, state)
+        elif op == "retire_run":
+            current = sched.load_state()
+            run = req["run_id"]
+            pending = current.get("pending_run_ids", [])
+            require(state.get("status") == "revoked" and run in pending and req.get("reason")
+                    and (run in state.get("late", {}) or req.get("external_receipt")),
+                    "Resolve the revoked run using observed evidence first")
+            require(not any(row.get("run_id") == run for row in sched.bb.read_decisions()),
+                    "Run already has a decision")
+            from .checkpoints import _money
+            charge = _money(req["spent"])
+            charges = [r for r in sched.project._read_jsonl(sched.project.budget_ledger_path)
+                       if r["run_id"] == run]
+            if not charges:
+                sched.project.record_spend(run_id=run, persona="retired", provider="host",
+                                           cost_usd=charge, category="retired_run")
+            else:
+                require(len(charges) == 1 and charges[0]["cost_usd"] == charge, "Conflicting retirement")
+            state.setdefault("retired", []).append(run)
+            save(sched, state, req)
+            pending.remove(run)
+            current.update(pending_run_ids=pending, pending_run_id=pending[0] if pending else None,
+                           status="RUNNING" if pending else "IDLE")
+            sched._save_state(current)
+            return state
         elif op == "reconcile":
             from .checkpoints import _settle
             job = state["jobs"][req["key"]]
@@ -261,3 +302,21 @@ def record_use(sched, bundle):
         state["lessons"][key]["uses"] += 1
     save(sched, state, {"action": "apply", "run_id": bundle["run_id"],
                         "actor": bundle["person_id"], "versions": bundle["lesson_versions"]})
+
+
+def quarantine_late(sched, packet, response):
+    """Retain evidence of a response after revocation without entering the decision ledger."""
+    state = read(sched)
+    run = packet["run_id"]
+    if (state.get("status") == "revoked" and packet.get("delegation") == state.get("grant")
+            and run in sched.load_state().get("pending_run_ids", [])):
+        sha = canonical_sha256(response)
+        folder = sched.project.team_dir / "late"
+        folder.mkdir(mode=0o700, exist_ok=True)
+        path = folder / (sha + ".json")
+        if not path.exists():
+            with path.open("x", encoding="utf-8") as file:
+                json.dump(response, file, ensure_ascii=False, allow_nan=False)
+        state.setdefault("late", {})[run] = {"accepted": False, "digest": sha}
+        save(sched, state, {"action": "quarantine", "run_id": run, "digest": sha})
+        raise ValueError("Revoked dispatch, result quarantined for reconciliation")

@@ -452,6 +452,9 @@ class TaskScheduler:
         if raw.get("delegation") and canonical_sha256(
                 (bpath.parent / "prompt.md").read_text(encoding="utf-8")) != raw["prompt_sha256"]:
             raise ValueError("Dispatch prompt changed")
+        if raw.get("delegation"):
+            from .organization import quarantine_late
+            quarantine_late(self, raw, response)
         authorize(self, raw["task_route"], raw["persona"], protocol or raw["protocol"], receipt=raw)
         siblings = []
         if "sequence" in self.team.task_routes.get(raw.get("task_route"), {}):

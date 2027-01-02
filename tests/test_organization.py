@@ -19,6 +19,9 @@ def call(sched, action, actor="p_architect", **kwargs):
 
 def handover(sched, **fields):
     from persona_org.coverage import reconcile
+    if not sched.bb.read_decisions():
+        for role in ROLES[:3]:
+            deliver(sched, role)
     revision = reconcile(sched)["revision"]
     call(sched, "offer", "p_principal_architect", revision=revision, leader="p_architect",
          unknowns=["transfer"], reason="Eight separate responsibilities")
@@ -39,6 +42,8 @@ def test_decline_revoke_and_drift(project):
     from persona_org.organization import govern
     plan(project)
     sched = scheduler(project)
+    for role in ROLES[:3]:
+        deliver(sched, role)
     rev = reconcile(sched)["revision"]
     call(sched, "offer", "p_principal_architect", revision=rev, leader="p_architect",
          unknowns=[], reason="check")
@@ -56,7 +61,7 @@ def test_decline_revoke_and_drift(project):
     with pytest.raises(ValueError):
         call(sched, "switch", method="publish", reason="not allowed")
     call(sched, "switch", method="alternative", reason="test independent path")
-    deliver(sched, ROLES[0])
+    deliver(sched, "engineer")
     path = project / "PROJECT.yaml"
     raw = yaml.safe_load(path.read_text())
     raw["budget"]["max_total_usd"] = 12
@@ -91,7 +96,7 @@ def test_repair_preserves_veto_and_rechecks_dependents(project):
     sched.project.set_goal_status("active")
     handover(sched)
     (project / "changes.diff").write_text("plan")
-    for role in ROLES[:5]:
+    for role in ROLES[3:5]:
         deliver(sched, role)
     packet = sched.prepare_step("dev_cycle", persona_name="blind_reviewer",
                                 protocol="BLIND_REVIEW", task_prompt="Test changes")
@@ -134,3 +139,29 @@ def test_revocation_does_not_lose_outstanding_work(project):
                   artifact="e"*64, external_receipt="record-1")
     assert closed["status"] == "revoked"
     assert not closed["jobs"]["remote"]["reserved"]
+
+
+def test_no_second_organizer_dispatch_after_grant_and_retire_late_result(project):
+    from persona_org.dx import compute_next_action
+    from persona_org.coverage import reconcile
+    plan(project)
+    sched = scheduler(project)
+    sched.project.set_goal_status("active")
+    handover(sched)
+    assert compute_next_action(sched)["persona"] == "engineer"
+    packet = sched.prepare_step("dev_cycle", persona_name="engineer", protocol="EVIDENCE_REBUTTAL",
+                                task_prompt="test interrupted dispatch")
+    run = packet["run_id"]
+    call(sched, "revoke", "user", reason="pause")
+    sched = scheduler(project)
+    with pytest.raises(ValueError):
+        sched.ingest_response(run, {"verdict":"PATCH_READY"}, model_family="openai")
+    assert call(sched, "status")["late"][run]["accepted"] is False
+    call(sched, "retire_run", "user", run_id=run, reason="checked no write", spent=0)
+    assert not sched.load_state()["pending_run_ids"]
+    assert not any(row.get("run_id") == run for row in sched.bb.read_decisions())
+    handover(sched)
+    assert compute_next_action(sched)["persona"] == "engineer"
+    assert reconcile(sched)["duties"][3]["status"] == "planned"
+    with pytest.raises(ValueError):
+        sched.ingest_response(run, {"verdict":"PATCH_READY"}, model_family="openai")

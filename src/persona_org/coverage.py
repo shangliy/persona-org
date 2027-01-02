@@ -214,5 +214,5 @@ def _assess(sched, report, plan, rows, writers, state):
                 or "decisions" in inputs or not any(inputs.get(k) == v for k, v in latest["artifacts"].items())):
             return
     if (not state.get("hold") and all(j["status"] in ("verified", "complete")
-                                      for j in state.get("jobs", {}).values())):
+                                      for j in state.get("jobs", {}).values() if not j.get("superseded_by"))):
         report["acceptance"] = "independent_artifact_review"

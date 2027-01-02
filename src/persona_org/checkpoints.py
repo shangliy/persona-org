@@ -86,6 +86,12 @@ def update(sched, state, req):
                     and sched.personas[r].tools["mode"] == "read_only"} and
                     req["reviewer"] not in {actor, req["target"]}, "Independent reviewer required")
             digest(req["version"])
+            if "replaces" in req:
+                old = jobs.get(req["replaces"])
+                require(old and old["status"] in ("invalid", "returned", "disputed")
+                        and not old.get("reserved") and not old.get("superseded_by")
+                        and all(req[k] == old[k] for k in ("deliverable", "reviewer", "scope"))
+                        and req["version"] != old["version"], "Invalid ticket replacement")
         else:
             require(not req.get("target"), "Use an explicit team mandate")
             state["hold"] = "RECONCILE_REQUIRED"
@@ -138,4 +144,8 @@ def update(sched, state, req):
     if review:
         require(req.get("reason") and req.get("counterexample") and req["artifact"] == job["artifact"],
                 "Review needs the exact output and a counterexample")
+    if op == "verify" and "replaces" in job:
+        prior = jobs[job["replaces"]]
+        require(not prior.get("superseded_by"), "An existing replacement was already verified")
+        prior["superseded_by"] = key
     job["status"] = transitions[op][1]

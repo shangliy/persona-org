@@ -119,3 +119,27 @@ def test_corruption_and_unversioned_projects(project):
     assert reconcile(sched)["issues"]
     (project / ".team/workflow-proposal.json").write_text("{}")
     assert reconcile(sched)["issues"] == ["unknown_plan"]
+
+
+def test_missing_trace_skill_and_unstaffed_mandatory_duty_are_distinct(project):
+    person = PeopleRegistry().require("p_scout")
+    data = yaml.safe_load(person.spec.source_path.read_text())
+    data["status"] = "retired"
+    person.spec.source_path.write_text(yaml.safe_dump(data))
+    team = plan(project)
+    assert any(r["role"] == "scout" and not r["advisory"] for r in team["gaps"])
+    from persona_org.coverage import reconcile
+    report = reconcile(scheduler(project))
+    assert report["duties"][-1]["status"] == "missing_person"
+
+
+def test_controlled_trace_request_can_be_declared_as_an_acceptance_criterion(project):
+    goal = "Implement a storage architecture change"
+    before = plan(project, goal)
+    assert "scout" not in [r for s in before["workflow"]["stages"] for r in s["roles"]]
+    path = project / "PROJECT.yaml"
+    raw = yaml.safe_load(path.read_text())
+    raw["goal"]["acceptance_criteria"].append("Preserve the verifiable development trace.")
+    path.write_text(yaml.safe_dump(raw))
+    after = plan(project, goal)
+    assert [s["roles"][0] for s in after["workflow"]["stages"]] == ROLES
