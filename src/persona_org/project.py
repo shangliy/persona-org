@@ -638,6 +638,10 @@ def organization_research(goal: str) -> bool:
     product = r"(?<![a-z0-9])(?:porg|persona-org)(?![a-z0-9])"
     if not re.search(product, text) or re.search(r"readme|项目主页|只修复|仅修复|\bfix only\b", text):
         return False
+    from .consolidation import learned_research
+
+    if learned_research(text):
+        return True
     return bool(re.search(
         rf"{product}\s*(?:的|进行|实现|:)?\s*(?:持续|长期|不断|自动)?\s*(?:自己优化自己|自我?优化|自我改进|自我进化|self[ -]improv\w*)|"
         rf"\bself[ -]improv\w*\s+(?:of\s+)?{product}|"

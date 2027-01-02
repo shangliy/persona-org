@@ -272,6 +272,9 @@ def _schema_growth() -> dict[str, Any]:
             f"- **Safe auto-approve tier (`--auto-approve-safe` / `--approve-safe`)**: {', '.join(f'`{k}`' for k in safe_kinds)} only",
             "- **HITL-protected tier**: `skill_graduate`, `org_mutation` (never auto-applied under `--auto-approve-safe`)",
             "- **Anti-Goodhart Gate**: `reflect()` requires >= 1 objective signal (`OUTCOME`, `GATE`, `HUMAN_RESOLUTION`, or hard validator failure) before proposing cognitive cards.",
+            "- **Periodic review**: `evolve consolidate --root DIR --every N` archives observed records. "
+            "A staffing trial needs two projects, a blind review receipt and explicit adoption. "
+            "Use `--withdraw ID` to deactivate it without erasing evidence.",
             "- **Prose Bloat Audit**: `porg evolve audit-prose --path <dir|file>` flags mechanical rules masquerading as prose, ephemeral drift, slop, and duplicates.",
             "- **Blinded Ablation Gate**: `porg evolve ablate --results <ablation.json>` evaluates direct (`minimal`/`domain_only`/`full`) or blinded (`scores` + `reveal_key`) replicates -> `PROMOTE` | `PRUNE` | `INCONCLUSIVE`.",
             "- **Ablation-Gated Approval**: `porg evolve growth --approve <proposal_id> --ablation-json <report.json>` (rejects/prunes on `PRUNE`; requires cross-family valid replicates on `PROMOTE`).",

@@ -560,6 +560,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional blinded ablation report JSON (from `porg evolve ablate`) gating `--approve <id>`",
     )
+    cycle = evo_sub.add_parser("consolidate", help="Archive trajectories and review staffing lessons")
+    cycle.add_argument("--root", type=Path, action="append", help="Trusted project or direct parent (repeatable)")
+    cycle.add_argument("--every", type=int, help="Analyze after this many new outcomes")
+    actions = cycle.add_mutually_exclusive_group()
+    actions.add_argument("--trajectory", metavar="PROJECT_ID", help="Read local archived events")
+    for verb in ("review", "reject", "adopt", "withdraw"):
+        actions.add_argument("--" + verb, metavar="ID", help=f"{verb.capitalize()} a staffing proposal")
     evo_w = evo_sub.add_parser("watch", help="Run always-on background GrowthDirector daemon watching workspaces for completed missions & outcomes")
     evo_w.add_argument(
         "--root",
@@ -569,6 +576,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Workspace or parent directory to watch (repeatable; safe for paths containing commas)",
     )
     evo_w.add_argument("--roots", default=None, help="Comma-separated workspace/parent directories to watch (defaults to cwd)")
+    evo_w.add_argument("--consolidate-every", type=int, help="Also consolidate every N new outcomes")
     evo_w.add_argument("--interval", type=float, default=5.0, help="Polling interval in seconds")
     evo_w.add_argument("--once", action="store_true", help="Run a single sweep and exit")
     w_evo_grp = evo_w.add_mutually_exclusive_group()
@@ -1511,6 +1519,22 @@ def main(argv: list[str] | None = None) -> int:
                     target_name=t_name,
                 )
                 return _emit(res, code=0 if res["ok"] else 1, as_json=args.as_json)
+            if sub_act == "consolidate":
+                from .consolidation import consolidate, decide, trajectory
+
+                if args.trajectory:
+                    if args.root or args.every is not None:
+                        raise ValueError("Collect evidence separately before reading history")
+                    return _emit(trajectory(args.trajectory))
+
+                for verb in ("review", "reject", "adopt", "withdraw"):
+                    if proposal := getattr(args, verb):
+                        if args.root or args.every is not None:
+                            raise ValueError("Collect evidence separately before reviewing proposals")
+                        return _emit(decide(Path(args.workspace or ".").resolve(), verb, proposal))
+                if args.every is not None and args.every < 1:
+                    raise ValueError("--every must be positive")
+                return _emit(consolidate(args.root or (), every=args.every or 0))
             if sub_act == "watch":
                 raw_roots = [str(r).strip() for r in (getattr(args, "root_dirs", None) or []) if str(r).strip()]
                 raw_roots.extend(r.strip() for r in (args.roots or "").split(",") if r.strip())
@@ -1518,12 +1542,16 @@ def main(argv: list[str] | None = None) -> int:
                 daemon = GrowthDaemon(
                     roots,
                     interval_sec=args.interval,
+                    consolidate_every=args.consolidate_every,
                     auto_approve=args.auto_approve,
                     auto_apply_safe=getattr(args, "auto_apply_safe", False),
                 )
                 if args.once:
                     swept = daemon.sweep_once()
-                    return _emit({"status": "swept", "workspaces": swept, "count": len(swept)}, as_json=args.as_json)
+                    report = swept.pop() if args.consolidate_every else {}
+                    failed = report.get("status") == "ERROR"
+                    return _emit({"status": "error" if failed else "swept", "workspaces": swept,
+                                  "count": len(swept), **report}, code=int(failed), as_json=args.as_json)
                 print(
                     f"porg evolve watch · Global GrowthDirector running (roots={[str(r) for r in daemon.watch_roots]}, interval={daemon.interval_sec}s, Ctrl-C to stop)",
                     flush=True,
