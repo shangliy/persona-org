@@ -730,6 +730,20 @@ def compute_next_action(sched: TaskScheduler) -> dict[str, Any]:
             ),
         }
 
+    if delegation:
+        from .coverage import reconcile
+        report = reconcile(sched)
+        if report["issues"]:
+            return {"action": "RECONCILE_REQUIRED", "reason": str(report["issues"])}
+        for duty in report["duties"]:
+            if duty["status"] == "executed":
+                continue
+            if duty["status"] == "planned":
+                return _build_single_step_action(steps[duty["stage"]])
+            return {"action": "REPAIR_REQUIRED" if duty["status"] in ("rejected", "stale")
+                    else "RECONCILE_REQUIRED", "reason": duty["status"], "duty": duty["id"]}
+        return {"action": "REVIEW_OUTCOME", "acceptance": report["acceptance"]}
+
     # Group consecutive parallel_group steps just like TaskScheduler.run_loop()
     batches: list[list[dict[str, Any]]] = []
     idx = 0

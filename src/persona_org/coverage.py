@@ -14,6 +14,9 @@ def requirements(sched, route, stages):
     if route == "dev_cycle" and needs_trace(sched):
         return [{"role": role, "protocol": protocol, "task": task}
                 for role, (protocol, task) in TRACE_DELIVERY.items()]
+    if route == "readme_studio":
+        from .readme_studio import plan
+        stages = plan()["stages"]
     return [{"role": role, "protocol": stage["name"], "task": stage["task"]}
             for stage in stages for role in stage["roles"]]
 
@@ -71,7 +74,32 @@ def reconcile(sched):
     duties = _duties(sched, plan)
     report.update(revision=rev, duties=duties)
     if plan["execution"] == "host":
+        from .readme_studio import next_stage, _valid_file
+        from .spec import file_sha256
+        from pathlib import Path
+        progress = next_stage(sched.project)
+        report["host_action"] = progress["action"]
+        root = Path(progress["evidence_dir"])
+        for duty in duties:
+            if duty["stage"] is None:
+                continue
+            stage = plan["stages"][duty["stage"]]
+            duty["files"] = {f: file_sha256(root / f) if _valid_file(root / f) else None
+                             for f in stage.get("files", [])}
+            if duty["protocol"] == "RESEARCH":
+                duty["impact"] = "unverified"
+                evidence = root / "comparisons.md"
+                if _valid_file(evidence):
+                    content = file_sha256(evidence)
+                    if any(_valid_file(root / f) and content in (root / f).read_text(encoding="utf-8")
+                           for s in plan["stages"][duty["stage"]+1:]
+                           for f in s.get("files", []) if f.endswith(".md")):
+                        duty["impact"] = "referenced"
         return report
+    from .organization import read
+    state = read(sched)
+    superseded = state.get("superseded", [])
+    report["superseded"] = superseded
     ledger = sched.bb.read_decisions()
     rows = [r for r in ledger if r.get("record_type") == "DECISION"]
     pending = sched.load_state().get("pending_run_ids", [])
@@ -83,6 +111,8 @@ def reconcile(sched):
     negative = set(sched.team.circuit_breakers.get("negative_verdicts") or DEFAULT_NEGATIVE_VERDICTS)
     for row in [*rows, *({"run_id": run} for run in pending)]:
         run = row.get("run_id")
+        if run in superseded:
+            continue
         try:
             folder = safe_resolve_under(sched.bb.bundles_dir, run)
             packet = json.loads((folder / "context_bundle.json").read_text(encoding="utf-8"))
@@ -110,6 +140,8 @@ def reconcile(sched):
                 continue
             check_bundle(sched, route, row)
             duty.update(decision_id=row["decision_id"], verdict=row["verdict"],
+                        family=row.get("model_family"), provider=row.get("provider"),
+                        anonymized=packet.get("anonymized"),
                         inputs=row["input_digests"], artifacts=row["empirical_digests"])
             result = _receipts(sched, [{"decision_id": row["decision_id"]}], decisions=ledger)
             group = plan["stages"][duty["stage"]].get("parallel_group")
@@ -120,6 +152,8 @@ def reconcile(sched):
                 k: v for k, v in packet["input_digests"].items()
                 if k == "spec" or (position > last_write and k not in ("decisions", "portfolio"))
             }
+            if packet["input_digests"] != row["input_digests"]:
+                raise ValueError("Receipt inputs differ from dispatch")
             if isinstance(result, Transition):
                 duty["status"] = "unresolved"
             elif any(live.get(k) != v for k, v in relevant.items()):
@@ -134,4 +168,45 @@ def reconcile(sched):
                 duty["status"] = "executed"
         except (OSError, ValueError, KeyError, TypeError) as exc:
             report["issues"].append(f"{run}: {exc}")
+    if any(d["status"] == "rejected" for d in duties):
+        report["acceptance"] = "rejected"
+    elif not report["issues"] and all(d["status"] == "executed" for d in duties):
+        _assess(sched, report, plan, rows, writers, state)
     return report
+
+
+def _assess(sched, report, plan, rows, writers, state):
+    """Approval of a reviewed artifact is distinct from human or business acceptance."""
+    duties = report["duties"]
+    if not writers or not state or state.get("status") != "active":
+        return
+    from .organization import validate
+    try:
+        validate(sched, state)
+    except ValueError as exc:
+        report["issues"].append(str(exc))
+        return
+    latest = duties[writers[-1]]
+    producers = {duties[i]["person_id"] for i in writers}
+    family = {duties[i]["family"] for i in writers}
+    reviews = [d for d in duties[writers[-1] + 1:] if d.get("anonymized")]
+    criteria = canonical_sha256(plan["acceptance_criteria"])
+    report["criteria_sha256"] = criteria
+    if not reviews or any(d["provider"] in ("mock", "fixture", "synthetic", "dry-run")
+                          or not d["family"] for d in duties):
+        return
+    for duty in reviews:
+        row = next(r for r in rows if r["decision_id"] == duty["decision_id"])
+        payload = row["payload"]
+        inputs = duty["inputs"]
+        disjoint = duty["person_id"] not in producers and (
+            duty["protocol"] != "BLIND_REVIEW" or duty["family"] not in family)
+        if (not disjoint or row.get("heterogeneity_waived") or row.get("advisory")
+                or sched.personas[duty["role"]].tools["mode"] != "read_only"
+                or duty["verdict"] not in ("APPROVE", "PASS")
+                or not payload.get("counterexample") or payload.get("criteria_sha256") != criteria
+                or "decisions" in inputs or not any(inputs.get(k) == v for k, v in latest["artifacts"].items())):
+            return
+    if (not state.get("hold") and all(j["status"] in ("verified", "complete")
+                                      for j in state.get("jobs", {}).values())):
+        report["acceptance"] = "independent_artifact_review"

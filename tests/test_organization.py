@@ -81,3 +81,29 @@ def test_preferences_do_not_grant_authority(project):
     assert human_profile(entries, "sample")["resolved"]["art"] == "pixel"
     with pytest.raises(ValueError):
         human_profile([dict(entries[0], key="grant")], "sample")
+
+
+def test_repair_preserves_veto_and_rechecks_dependents(project):
+    from persona_org.coverage import reconcile
+    from persona_org.dx import compute_next_action
+    plan(project)
+    sched = scheduler(project)
+    sched.project.set_goal_status("active")
+    handover(sched)
+    (project / "changes.diff").write_text("plan")
+    for role in ROLES[:5]:
+        deliver(sched, role)
+    packet = sched.prepare_step("dev_cycle", persona_name="blind_reviewer",
+                                protocol="BLIND_REVIEW", task_prompt="Test changes")
+    sched.ingest_response(packet["run_id"], dict(verdict="REQUEST_CHANGES", severity="high",
+                          findings=["negative control missing"], required_fixes=["add one"]),
+                          model_family="qwen", provider_name="fixture")
+    assert reconcile(sched)["acceptance"] == "rejected"
+    assert compute_next_action(sched)["action"] == "REPAIR_REQUIRED"
+    with pytest.raises(ValueError):
+        deliver(sched, "dx_product_critic")
+    call(sched, "repair", reason="add control")
+    assert compute_next_action(sched)["persona"] == "engineer"
+    assert len(sched.bb.read_decisions()) == 6
+    assert reconcile(sched)["superseded"][-1] == packet["run_id"]
+    assert reconcile(sched)["acceptance"] == "unverified"

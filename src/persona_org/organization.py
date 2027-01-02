@@ -219,6 +219,21 @@ def govern(sched, req, *, operator=False):
             if op in ("propose", "trial", "evaluate", "withdraw", "promote", "pin", "retire"):
                 from .lessons import change
                 change(sched, state, req, operator)
+            elif op == "repair":
+                require(actor == state["leader"] and req.get("reason"), "Leader and reason required")
+                report = reconcile(sched)
+                require(not report["issues"] and not sched.load_state().get("pending_run_ids")
+                        and any(d["status"] in ("rejected", "stale") for d in report["duties"]),
+                        "Repair needs a specific failure and no outstanding requests")
+                plan = json.loads((sched.project.team_dir / "workflow-proposal.json").read_text())
+                require(state.get("attempt", 1) < plan["round_limit"], "Repair limit reached")
+                start = next((i for i, d in enumerate(report["duties"])
+                              if sched.personas[d["role"]].tools["mode"] == "workspace_write"), None)
+                require(start is not None and all(d["status"] == "executed" for d in report["duties"][:start]),
+                        "Intake changed, return to Organizer")
+                state.setdefault("superseded", []).extend(
+                    d["run_id"] for d in report["duties"][start:] if "run_id" in d)
+                state["attempt"] = state.get("attempt", 1) + 1
             elif op == "switch":
                 require(actor == state["leader"] and req.get("reason"), "Leader and reason required")
                 require(req["method"] in state["methods"], "Method outside mandate")
