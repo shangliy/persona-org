@@ -1,0 +1,219 @@
+"""Opt-in, operator-controlled project governance. The local host is the trust boundary."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from .coverage import reconcile, revision
+from .durable import writer
+from .skills_engine import discover_skills
+from .spec import canonical_sha256, file_sha256
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def future(value):
+    date = datetime.fromisoformat(value)
+    require(date.tzinfo is not None and date > now(), "Expired or missing timezone")
+    return date
+
+
+def human_profile(entries, project, current=None):
+    """Resolve preferences only. Callers cannot derive capabilities from these values."""
+    ranks = {"observed": 0, "validated": 1, "explicit": 2}
+    ranked, hints = {}, []
+    for entry in entries:
+        key = entry["key"]
+        require(key in {"art", "style", "language", "reporting", "audience", "format"}
+                and entry.get("evidence"), "Profile needs a preference and evidence")
+        if entry.get("withdrawn") or entry["scope"] not in ("*", project):
+            continue
+        priority = ranks[entry["source"]]
+        if not priority:
+            hints.append(entry)
+            continue
+        rank = (priority, entry["scope"] == project)
+        ranked.setdefault(key, {}).setdefault(rank, set()).add(entry["value"])
+    resolved, conflicts = {}, {}
+    for key, values in ranked.items():
+        top = values[max(values)]
+        if len(top) == 1:
+            resolved[key] = next(iter(top))
+        else:
+            conflicts[key] = sorted(top)
+    for key, value in (current or {}).items():
+        require(key in {"art", "style", "language", "reporting", "audience", "format"}, "Unknown preference")
+        resolved[key] = value
+        conflicts.pop(key, None)
+    return {"resolved": resolved, "conflicts": conflicts, "hints": hints}
+
+
+def journal(sched):
+    return sched.project.team_dir / "organization.json"
+
+
+def read(sched):
+    if not sched.project or not journal(sched).exists():
+        return {}
+    rows = json.loads(journal(sched).read_text(encoding="utf-8"))
+    previous = None
+    for row in rows:
+        require(row["previous"] == previous and row["hash"] == canonical_sha256(
+            {k: v for k, v in row.items() if k != "hash"}), "Invalid organization history")
+        previous = row["hash"]
+    require(bool(rows), "Empty organization history")
+    return rows[-1]["state"]
+
+
+def save(sched, state, request):
+    path = journal(sched)
+    rows = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    event = {"previous": rows[-1]["hash"] if rows else None, "at": now().isoformat(),
+             "request": request, "state": state}
+    rows.append({**event, "hash": canonical_sha256(event)})
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
+        json.dump(rows, tmp, ensure_ascii=False, allow_nan=False)
+    Path(tmp.name).replace(path)
+
+
+def pin_people(sched):
+    """Inherit identity and methods. Never copy calibration, mounts or memory."""
+    for pid in sched.project.spec.assignments.values():
+        base = sched.people.require(pid).spec
+        if base.scope == "global":
+            sched.people.create(pid, persona=base.persona, display_name=base.display_name,
+                                skills=list(base.skills), traits=list(base.traits),
+                                scope="local", **base.model_binding)
+
+
+def manifest(sched):
+    people = {}
+    skills = set()
+    for role, pid in sched.project.spec.assignments.items():
+        person = sched.people.require(pid).spec
+        require(person.status == "active" and person.persona == role, "Person unavailable")
+        people[pid] = person.sha256
+        skills.update(person.skills)
+        skills.update(sched.personas[role].skills)
+    for route in sched.team.task_routes.values():
+        for step in route["steps"]:
+            skills.update(step.get("skills", []))
+    sources = discover_skills(sched.workspace_root)
+    public = discover_skills(sched.workspace_root, exclude_hosts={"project", "parent-repo"})
+    return {"team": file_sha256(sched.team.source_path), "people": people,
+            "roles": {r: file_sha256(sched.personas[r].source_path) for r in sched.team.roster},
+            "skills": {k: [file_sha256(pool[k].path) if k in pool else None
+                           for pool in (sources, public)] for k in skills}}
+
+
+def validate(sched, state):
+    sched.project.reload()
+    require(state["status"] == "active", "Team has no active delegation")
+    require(sched.project.spec.goal["status"] == "active", "Goal is not active")
+    require(state["revision"] == revision(sched, state["route"]) and
+            state["versions"] == manifest(sched) and
+            state["project"] == sched.project.spec.sha256, "Plan or authority changed")
+    future(state["expires"])
+
+
+def authorize(sched, route, role, protocol, *, receipt=None):
+    state = read(sched)
+    if not state:
+        return None
+    validate(sched, state)
+    require(route == state["route"], "Route outside delegation")
+    if receipt is not None:
+        require(receipt.get("delegation") == state["grant"] and
+                receipt["protocol"] == protocol, "Stale or mismatched delegation")
+        return state
+    require(not state.get("hold"), "Reconcile or resolve the outstanding challenge first")
+    report = reconcile(sched)
+    require(not report["issues"], "Resolve outstanding receipt issues")
+    if "sequence" not in sched.team.task_routes[route]:
+        nxt = next((d for d in report["duties"] if d["status"] != "executed"), None)
+        require(nxt and nxt["status"] == "planned" and role == nxt["role"]
+                and protocol == nxt["protocol"], "Out of order or unresolved duty")
+    return state
+
+
+def govern(sched, req, *, operator=False):
+    """One request per lock. Actor IDs are local host attestations, not remote identities."""
+    require(sched.project and sched.bb.team_dir == sched.project.team_dir, "Project workspace required")
+    with writer(sched):
+        sched.project.reload()
+        state = read(sched)
+        op = req["action"]
+        actor = req.get("actor")
+        if op == "status":
+            return state or {"status": "legacy"}
+        require(actor, "Missing actor")
+        if op in ("grant", "revoke", "preference", "close"):
+            require(operator and actor in ("user", "operator"), "Operator approval required")
+        if op == "offer":
+            require(not sched.load_state().get("pending_run_ids"), "Reconcile in-flight work")
+            require(state.get("status") not in ("active", "closed"), "Revoke before replacing the plan")
+            report = reconcile(sched)
+            require(req.get("revision") and req["revision"] == report.get("revision"), "Unknown plan")
+            people = sched.project.spec.assignments
+            organizer = people.get("principal_architect", actor)
+            require(actor == organizer and organizer in people.values() and req["leader"] in people.values(),
+                    "Unassigned organizer or leader")
+            require(req.get("reason") and isinstance(req.get("unknowns"), list), "Explain scope and unknowns")
+            plan = json.loads((sched.project.team_dir / "workflow-proposal.json").read_text(encoding="utf-8"))
+            require(plan["execution"] == "scheduler", "Host workflow requires external evidence")
+            require(not report["issues"] and all(d["status"] in ("planned", "executed")
+                                                for d in report["duties"]), "Unresolved staffing or receipt gaps")
+            pin_people(sched)
+            state = dict(status="offered", revision=req["revision"], route=plan["route"],
+                         organizer=actor, leader=req["leader"], versions=manifest(sched),
+                         preferences=state.get("preferences", []), unknowns=req["unknowns"])
+        elif op in ("accept", "return"):
+            require(state.get("status") == "offered" and actor == state["leader"] and req.get("reason")
+                    and req["revision"] == state["revision"] == revision(sched, state["route"]),
+                    "Leader must answer this offer with a reason")
+            state["status"] = "accepted" if op == "accept" else "returned"
+        elif op == "grant":
+            require(state.get("status") == "accepted" and req["revision"] == state["revision"],
+                    "Accepted offer required")
+            require(req["methods"] and set(req["methods"]) <= {"primary", "alternative"},
+                    "Methods must be declared in the plan")
+            state.update(status="active", mode="A", methods=req["methods"], method=req["methods"][0],
+                         expires=req["expires"], project=sched.project.spec.sha256,
+                         grant=canonical_sha256([req, now().isoformat()]))
+            if req.get("autonomy"):
+                require(actor == "user", "Explicit user mandate required for autonomy")
+                mandate = req["autonomy"]
+                require(mandate.get("targets") and mandate.get("report_to") and
+                        mandate["actions"] == ["delegate"], "Explicit local delegation mandate required")
+                state.update(mode="C", autonomy=mandate)
+            validate(sched, state)
+        elif op in ("revoke", "close"):
+            require(state and req.get("reason"), "Record a reason")
+            state.update(status="revoked" if op == "revoke" else "closed",
+                         outcome=reconcile(sched)["acceptance"], expenses=sched.project.budget_summary())
+        elif op == "preference":
+            require(state, "Offer a plan first")
+            state["preferences"].append(req["entry"])
+            state["profile"] = human_profile(state["preferences"], sched.project.spec.project_id)
+        elif op == "suggest":
+            require(actor in sched.project.spec.assignments.values() and req.get("reason"), "Unknown contributor")
+            state.setdefault("suggestions", []).append(req["reason"])
+        else:
+            validate(sched, state)
+            require(actor == state["leader"] and req.get("reason"), "Leader and reason required")
+            if op == "switch":
+                require(req["method"] in state["methods"], "Method outside mandate")
+                state["method"] = req["method"]
+            else:
+                raise ValueError("Unknown action")
+        save(sched, state, req)
+        return state

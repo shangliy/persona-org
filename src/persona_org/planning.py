@@ -110,7 +110,8 @@ def propose(sched: TaskScheduler, team: dict, route: str, rounds: int) -> dict:
         duty = DUTIES.get(sched.team.name, {}).get(role)
         if duty:
             member["duty"] = duty[0 if zh else 1]
-        preferred = slots.get(role, ())
+        from .staffing import review_skills
+        preferred = slots.get(role, ()) or review_skills(role)
         if preferred:
             matches = sorted(set(preferred).intersection(member["skills"]))
             if matches:

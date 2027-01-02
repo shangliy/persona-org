@@ -1,0 +1,83 @@
+from datetime import datetime, timedelta, timezone
+import json
+
+import pytest
+import yaml
+
+from persona_org import PeopleRegistry
+from test_delivery_coverage import plan, project, scheduler, ROLES, deliver
+
+
+def deadline():
+    return (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+
+
+def call(sched, action, actor="p_architect", **kwargs):
+    from persona_org.organization import govern
+    return govern(sched, {"action": action, "actor": actor, **kwargs}, operator=actor == "user")
+
+
+def handover(sched, **fields):
+    from persona_org.coverage import reconcile
+    revision = reconcile(sched)["revision"]
+    call(sched, "offer", "p_principal_architect", revision=revision, leader="p_architect",
+         unknowns=["transfer"], reason="Eight separate responsibilities")
+    call(sched, "accept", revision=revision, reason="Sufficient scope")
+    return call(sched, "grant", "user", revision=revision, expires=deadline(),
+                methods=["primary", "alternative"], **fields)
+
+
+def test_specialist_selection(project):
+    PeopleRegistry().create("verified", persona="scout", skills=["veriloop-evidence"])
+    team = plan(project)
+    assert team["workflow"]["stages"][-1]["owners"]["scout"] == "verified"
+    assert any(c["matched"] == ["veriloop-evidence"] for c in team["workflow"]["capabilities"])
+
+
+def test_decline_revoke_and_drift(project):
+    from persona_org.coverage import reconcile
+    from persona_org.organization import govern
+    plan(project)
+    sched = scheduler(project)
+    rev = reconcile(sched)["revision"]
+    call(sched, "offer", "p_principal_architect", revision=rev, leader="p_architect",
+         unknowns=[], reason="check")
+    with pytest.raises(ValueError):
+        call(sched, "accept", "p_engineer", revision=rev, reason="mine")
+    call(sched, "return", revision=rev, reason="No assurance")
+    with pytest.raises(ValueError):
+        deliver(sched, ROLES[0])
+    sched.project.set_goal_status("active")
+    handover(sched)
+    with pytest.raises(ValueError):
+        govern(sched, {"action": "grant", "actor": "user", "revision": rev})
+    with pytest.raises(ValueError):
+        call(sched, "switch", "p_principal_architect", method="alternative", reason="take over")
+    with pytest.raises(ValueError):
+        call(sched, "switch", method="publish", reason="not allowed")
+    call(sched, "switch", method="alternative", reason="test independent path")
+    deliver(sched, ROLES[0])
+    path = project / "PROJECT.yaml"
+    raw = yaml.safe_load(path.read_text())
+    raw["budget"]["max_total_usd"] = 12
+    path.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match="changed"):
+        deliver(sched, ROLES[1])
+    call(sched, "revoke", "user", reason="cancel")
+    assert call(sched, "status")["status"] == "revoked"
+    with pytest.raises(ValueError):
+        deliver(sched, ROLES[1])
+
+
+def test_preferences_do_not_grant_authority(project):
+    from persona_org.organization import human_profile
+    entries = [dict(key="art", scope="*", value="pixel", source="explicit", evidence="user turn 3"),
+               dict(key="art", scope="sample", value="flat", source="observed", evidence="demo")]
+    assert human_profile(entries, "sample")["resolved"]["art"] == "pixel"
+    assert human_profile(entries, "sample", {"art": "new"})["resolved"]["art"] == "new"
+    entries.append(dict(entries[0], value="flat"))
+    assert "art" in human_profile(entries, "sample")["conflicts"]
+    entries[-1]["withdrawn"] = True
+    assert human_profile(entries, "sample")["resolved"]["art"] == "pixel"
+    with pytest.raises(ValueError):
+        human_profile([dict(entries[0], key="grant")], "sample")

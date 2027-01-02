@@ -322,6 +322,12 @@ class TaskScheduler:
         # builder/student agents (e.g. CLIAgentProvider or SubagentBridge) can actually
         # modify workspace artifacts during their turn before rebuttal ingestion is gated.
 
+        from .organization import authorize
+        delegation = authorize(self, task_route, spec.name, chosen_protocol)
+        if delegation and not spec.context_contract["anonymize_sources"]:
+            task_prompt += "\nApproved method: " + delegation["method"]
+            if delegation.get("profile"):
+                task_prompt += "\nPreferences only: " + json.dumps(delegation["profile"]["resolved"])
         merged_tags = dict(self.project.spec.tags) if self.project is not None else {}
         merged_tags.update(context_tags or {})
         eff_domain = domain if domain != "general" else (self.project.spec.domain if self.project is not None else domain)
@@ -359,6 +365,8 @@ class TaskScheduler:
         from .coverage import revision
         binding = revision(self, task_route)
         if binding:
+            if delegation:
+                bundle["delegation"] = delegation["grant"]
             bundle["plan_revision"] = binding
             bundle["bundle_sha256"] = canonical_sha256(
                 {k: v for k, v in bundle.items() if k not in ("created_at", "bundle_sha256")}
@@ -413,6 +421,8 @@ class TaskScheduler:
         if canonical_sha256(core) != recorded_sha:
             raise ValueError(f"Tampered context_bundle.json for {run_id}")
 
+        from .organization import authorize
+        authorize(self, raw["task_route"], raw["persona"], protocol or raw["protocol"], receipt=raw)
         siblings = []
         if "sequence" in self.team.task_routes.get(raw.get("task_route"), {}):
             from .durable import sequence_siblings

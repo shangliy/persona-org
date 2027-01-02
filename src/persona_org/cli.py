@@ -935,6 +935,10 @@ def build_parser() -> argparse.ArgumentParser:
     pp_gen.add_argument("--max-iterations", type=int, default=20)
     pp_gen.add_argument("--tags", default=None)
     pp_gen.add_argument("--force", action="store_true")
+    governance = proj_sub.add_parser("govern", help="Record or inspect a versioned delegation")
+    governance.add_argument("--project", type=Path, default=None)
+    governance.add_argument("--request", type=Path)
+    governance.add_argument("--operator", action="store_true", help="Explicit local operator decision")
     pp_st = proj_sub.add_parser("status")
     pp_st.add_argument("--project", type=Path, default=None)
     pp_act = proj_sub.add_parser("activate")
@@ -2005,6 +2009,11 @@ def main(argv: list[str] | None = None) -> int:
                 )
             p_path = (args.project or (ws / "PROJECT.yaml")).resolve()
             rt = ProjectRuntime(p_path)
+            if args.proj_action == "govern":
+                from .organization import govern
+                request = json.loads(args.request.read_text(encoding="utf-8")) if args.request else {"action": "status"}
+                return _emit(govern(TaskScheduler(p_path.parent, workspace_root=p_path.parent),
+                                    request, operator=args.operator))
             if args.proj_action == "status":
                 return _emit(
                     {

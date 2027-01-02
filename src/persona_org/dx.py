@@ -554,12 +554,16 @@ def _auto_staff_project(sched: TaskScheduler) -> dict[str, str]:
         pspec = sched.personas.get(role)
         pref_skills = tuple(pspec.skills) if pspec is not None else ()
         pref_skills += planning.SKILLS.get(sched.team.name, {}).get(role) or review_skills(role)
+        candidates = review_candidates(role, all_people) if role + "_review" in sched.team.task_routes else all_people
+        if role + "_review" in sched.team.task_routes and pref_skills:
+            specialists = [p for p in candidates if p["persona"] == role and set(pref_skills).intersection(p["skills"])]
+            candidates = specialists or candidates
         best_cand = sched.people.select_best(
             role,
             task_text=task_text,
             domain=sp.domain,
             preferred_skills=pref_skills,
-            people_cache=review_candidates(role, all_people) if role + "_review" in sched.team.task_routes else all_people,
+            people_cache=candidates,
         )
         if best_cand is None:
             continue
