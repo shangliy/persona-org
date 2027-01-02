@@ -8,6 +8,30 @@ from .sync_graph import Transition
 from .workflow_contract import check_bundle
 
 
+def eligible_provider(name):
+    return isinstance(name, str) and name.strip().casefold() not in {
+        "", "mock", "fixture", "synthetic", "dry-run"
+    }
+
+
+def trace_index(sched, delegation):
+    """Project only runtime metadata. Preserve superseded work without leaking review text."""
+    superseded = set((delegation or {}).get("superseded", []))
+    records = []
+    for row in sched.bb.read_decisions():
+        if row.get("record_type") != "DECISION":
+            continue
+        run = row.get("run_id")
+        records.append({"run": canonical_sha256(run), "packet": row.get("bundle_sha256"),
+                        "artifacts": {k: v for k, v in row.get("empirical_digests", {}).items()
+                                      if k in ("diff", "development_trace", "test_report")},
+                        "superseded": run in superseded})
+    charges = [{"run": canonical_sha256(r["run_id"]), "cost_usd": r["cost_usd"],
+                "charge": r["entry_sha256"]}
+               for r in sched.project._read_jsonl(sched.project.budget_ledger_path)]
+    return {"receipts": records, "charges": charges}
+
+
 def requirements(sched, route, stages):
     from .staffing import needs_trace, TRACE_DELIVERY, TRACE_INPUTS
 
@@ -236,7 +260,7 @@ def _assess(sched, report, plan, rows, writers, state):
             or (total["max_total_tokens"] and total["spent_tokens"] > total["max_total_tokens"])):
         report["issues"].append("budget_exceeded")
         return
-    if not reviews or any(d["provider"] in ("mock", "fixture", "synthetic", "dry-run")
+    if not reviews or any(not eligible_provider(d["provider"])
                           or not d["family"] for d in duties):
         return
     for duty in reviews:

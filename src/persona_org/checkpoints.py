@@ -15,18 +15,22 @@ def _money(value):
     return _parse_usd_bound(value, field_name="job cost", allow_none=False)
 
 
-def _settle(project, key, job, req):
+def _settle(project, key, job, req, *, reconcile=False):
     amount = _money(req["spent"])
-    require(amount <= job["amount"], "Cost exceeds reservation, reconcile with operator")
+    require(reconcile or amount <= job["amount"], "Cost exceeds reservation, reconcile with operator")
+    settlement = canonical_sha256(req)
     digest(req["artifact"])
     run = "job-" + canonical_sha256([key, job["intent"]])
     existing = [row for row in project._read_jsonl(project.budget_ledger_path) if row["run_id"] == run]
     if existing:
-        require(len(existing) == 1 and existing[0]["cost_usd"] == amount, "Ambiguous settlement")
+        require(len(existing) == 1 and existing[0]["cost_usd"] == round(amount, 6)
+                and existing[0].get("settlement_sha256") == settlement, "Ambiguous settlement")
     else:
         project.record_spend(run_id=run, persona=req["actor"], provider="host", cost_usd=amount,
-                             category="delegated_work")
-    job.update(spent=amount, artifact=req["artifact"], settlement=canonical_sha256(req))
+                             category="delegated_work", settlement_sha256=settlement)
+    job.update(spent=amount, artifact=req["artifact"], settlement=settlement)
+    if amount > job["amount"]:
+        job["overrun_usd"] = round(amount - job["amount"], 6)
 
 
 def reserved(state):

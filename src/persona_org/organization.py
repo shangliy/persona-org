@@ -266,11 +266,17 @@ def govern(sched, req, *, operator=False):
         elif op == "reconcile":
             from .checkpoints import _settle
             job = state["jobs"][req["key"]]
-            require(job.get("reserved") and req.get("reason") and req.get("external_receipt"),
+            if job.get("settlement"):
+                require(job["settlement"] == canonical_sha256(req), "Conflicting settlement")
+                return state
+            receipt = req.get("external_receipt")
+            require(job.get("reserved") and req.get("reason") and isinstance(receipt, str) and receipt.strip(),
                     "Operator must reconcile the original external request")
-            _settle(sched.project, req["key"], job, req)
+            _settle(sched.project, req["key"], job, req, reconcile=True)
             job.update(reserved=False, status="reconciled")
-            if job["action"] == "reserve":
+            if "overrun_usd" in job:
+                state["hold"] = "BUDGET_BREACH"
+            elif job["action"] == "reserve" and state.get("hold") != "BUDGET_BREACH":
                 state["hold"] = None
         elif op in ("revoke", "close"):
             require(state and req.get("reason"), "Record a reason")
@@ -285,6 +291,7 @@ def govern(sched, req, *, operator=False):
             state.setdefault("suggestions", []).append(req["reason"])
         else:
             validate(sched, state)
+            require(state.get("hold") != "BUDGET_BREACH", "Budget breach requires new authorization")
             if op in ("propose", "trial", "evaluate", "withdraw", "promote", "pin", "retire"):
                 from .lessons import change
                 change(sched, state, req, operator)

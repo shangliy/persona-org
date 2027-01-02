@@ -372,6 +372,7 @@ class ProjectRuntime:
         retry_tokens: int = 0,
         wall_clock_sec: float = 0.0,
         category: str = "offline_rsi_search",
+        settlement_sha256: str | None = None,
     ) -> dict[str, Any]:
         self.team_dir.mkdir(parents=True, exist_ok=True)
         all_in = (
@@ -401,6 +402,8 @@ class ProjectRuntime:
             "total_tokens": all_in,
             "wall_clock_sec": round(float(wall_clock_sec), 4),
         }
+        if settlement_sha256:
+            core["settlement_sha256"] = settlement_sha256
         rec = {
             **core,
             "entry_sha256": canonical_sha256(core),

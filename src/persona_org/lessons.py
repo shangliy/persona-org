@@ -2,7 +2,7 @@
 import json
 
 from .consolidation import _encode, _transaction
-from .coverage import reconcile
+from .coverage import eligible_provider, reconcile
 from .organization import require
 from .spec import canonical_sha256, check_answer_guard
 
@@ -95,7 +95,7 @@ def change(sched, state, req, operator):
                         and row.get("person_id") == actor and row.get("verdict") in ("APPROVE", "PASS")), None)
         report = reconcile(sched)
         require(verdict and key == verdict["payload"].get("proposal_sha256") and not report["issues"] and
-                verdict.get("provider") not in ("fixture", "mock") and not verdict.get("heterogeneity_waived")
+                eligible_provider(verdict.get("provider")) and not verdict.get("heterogeneity_waived")
                 and any(d.get("run_id") == req["review_run"] and d["status"] == "executed"
                         for d in report["duties"]), "No independent review of this version")
         pairs = verdict["payload"]["pairs"]

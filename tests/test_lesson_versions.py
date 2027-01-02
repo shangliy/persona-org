@@ -64,3 +64,23 @@ def test_proposal_cannot_supply_its_own_review(project):
         call(sched, "propose", "p_engineer", component="Team", target="software-dev",
              rule="Check evidence", expected="coverage", counterexample="typo", review_after=2,
              source_run=reconcile(sched)["duties"][0].get("run_id"), evaluation="injected")
+
+
+@pytest.mark.parametrize("provider", ["synthetic", "dry-run", "Fixture", " MOCK "])
+def test_simulated_review_never_qualifies_a_method_for_publication(project, provider):
+    sched = create(project)
+    key = propose(sched)
+    call(sched, "trial", proposal=key, reason="test a local rule")
+    deliver(sched, "engineer")
+    deliver(sched, "qa_scout")
+    review = sched.prepare_step("dev_cycle", persona_name="blind_reviewer",
+                                protocol="BLIND_REVIEW", task_prompt="Compare")
+    vote = dict(verdict="APPROVE", severity="none", findings=[], required_fixes=[],
+                proposal_sha256=key, pairs=[dict(case="one", before=0, after=1, held_out=True,
+                                                same_budget=True, same_model=True)])
+    sched.ingest_response(review["run_id"], vote, model_family="qwen", provider_name=provider)
+    with pytest.raises(ValueError, match="No independent review"):
+        call(sched, "evaluate", "p_blind_reviewer", reason="reviewed", review_run=review["run_id"],
+             proposal=key)
+    with pytest.raises(ValueError):
+        call(sched, "promote", "user", proposal=key, reason="simulated")

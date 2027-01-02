@@ -102,3 +102,25 @@ def test_proposal_identifies_three_distinct_review_duties(project):
         "blind_reviewer", "dx_product_critic", "scout"
     }
     assert workflow["requirements"][-1]["required_inputs"] == ["development_trace"]
+
+
+def test_trace_auditor_receives_runtime_index_even_if_chronology_omits_a_failed_attempt(project):
+    from test_delivery_coverage import deliver
+    s = exercise(project, stop_after="qa_scout")
+    failed = s.prepare_step("dev_cycle", persona_name="blind_reviewer",
+                            protocol="BLIND_REVIEW", task_prompt="Review")
+    s.ingest_response(failed["run_id"], dict(verdict="REQUEST_CHANGES", severity="high",
+                      findings=["private reviewer statement"], required_fixes=["repair"]),
+                      model_family="qwen", provider_name="fixture")
+    call(s, "repair", reason="missing control")
+    for role in ROLES[3:-1]:
+        deliver(s, role)
+    assert failed["run_id"] not in (project / "development-trace.md").read_text()
+    packet = deliver(s, "scout")
+    prompt = (s.bb.bundles_dir / packet["run_id"] / "prompt.md").read_text()
+    assert "Runtime evidence index" in prompt
+    assert failed["bundle_sha256"] in prompt
+    assert '"superseded": true' in prompt
+    assert "private reviewer statement" not in prompt and "REQUEST_CHANGES" not in prompt
+    assert "p_engineer" not in prompt
+    assert "cost_usd" in prompt and "artifacts" in prompt

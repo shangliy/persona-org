@@ -104,3 +104,40 @@ def test_replaced_ticket_preserves_history_and_needs_own_verification(project):
     assert state["jobs"]["old"]["status"] == "returned"
     with pytest.raises(ValueError, match="replacement"):
         step(sched, "delegate", key="third", replaces="old", **dict(base, version="f"*64))
+
+
+def test_operator_records_actual_overrun_once_without_authorizing_more_work(active, monkeypatch):
+    from persona_org.dx import compute_next_action
+    from persona_org import organization
+    key = "exp-17"
+    step(active, "reserve", key=key, amount=0, deliverable="run summary",
+         deadline=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat())
+    actual = dict(key=key, artifact="a"*64, spent=0.10)
+    with pytest.raises(ValueError, match="exceeds"):
+        step(active, "complete", remote_id="17", **actual)
+    with pytest.raises(ValueError):
+        call(active, "reconcile", "user", reason="spent", **actual)
+    receipt = dict(**actual, reason="vendor invoice after timeout", external_receipt="vendor-17")
+    with pytest.raises(ValueError):
+        call(active, "reconcile", "p_architect", **receipt)
+    with monkeypatch.context() as patch:
+        def interrupt(*args):
+            raise OSError("interrupt after recording spend")
+        patch.setattr(organization, "save", interrupt)
+        with pytest.raises(OSError, match="interrupt"):
+            call(active, "reconcile", "user", **receipt)
+    restored = scheduler(active.workspace_root)
+    with pytest.raises(ValueError):
+        call(restored, "reconcile", "user", **dict(receipt, external_receipt="other"))
+    state = call(restored, "reconcile", "user", **receipt)
+    assert not state["jobs"][key]["reserved"]
+    assert state["jobs"][key]["overrun_usd"] == 0.10
+    assert compute_next_action(restored)["action"] == "BUDGET_BREACH"
+    assert call(restored, "reconcile", "user", **receipt) == state
+    with pytest.raises(ValueError):
+        call(restored, "reconcile", "user", **dict(receipt, spent=0.20))
+    assert restored.project.budget_summary()["spent_usd"] == 0.10
+    assert restored.project.budget_summary()["iterations"] == 4
+    with pytest.raises((ValueError, BudgetExceededError)):
+        step(restored, "reserve", key="fresh", amount=0, deliverable="anything",
+             deadline=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat())
