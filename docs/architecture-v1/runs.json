@@ -1,0 +1,123 @@
+{
+  "recorded_budget": {
+    "P": {
+      "rows": 17,
+      "usd": 0.0,
+      "tokens_recorded": 207084,
+      "ledger_sha256": "f347c6df1def62014d5780dce746df680d149058b46a7f1aeb5c3b353fcc2aab"
+    },
+    "V": {
+      "rows": 16,
+      "usd": 0.0,
+      "tokens_recorded": 100546,
+      "ledger_sha256": "4243cbe76b0c71bbf11bfd839f0f628e5175b45252573ad892934724831836b8"
+    }
+  },
+  "local_trial": [
+    {
+      "attempt": 1,
+      "id": "20270102-014910-engineer-1465a9",
+      "artifacts": {
+        "diff": "e1956678eba1d50009fea72cd917be2c6df6d32cf036325089a40750f83da5d3",
+        "test_report": "77ed7257db7c3455795a7c1fe2f34f09a0311c7d56ec7124bdaa8dac469061e1"
+      },
+      "at_receipt": {
+        "rows": 5,
+        "remaining": 15,
+        "cumulative_usd": 0.0
+      }
+    },
+    {
+      "attempt": 2,
+      "id": "20270102-020139-engineer-978ab4",
+      "artifacts": {
+        "diff": "e1956678eba1d50009fea72cd917be2c6df6d32cf036325089a40750f83da5d3",
+        "test_report": "23cc8027ea665845ae9e30323b5cc45149002c95001117e1ff190982899a378d"
+      },
+      "at_receipt": {
+        "rows": 7,
+        "remaining": 13,
+        "cumulative_usd": 0.0
+      }
+    },
+    {
+      "attempt": 3,
+      "id": "20270102-020233-engineer-111c5a",
+      "artifacts": {
+        "diff": "e1956678eba1d50009fea72cd917be2c6df6d32cf036325089a40750f83da5d3",
+        "test_report": "79537805d88eeb4d2ed4a77ed46f4c2d078d555899d2bd45bad13f5b531ac7d5"
+      },
+      "at_receipt": {
+        "rows": 9,
+        "remaining": 11,
+        "cumulative_usd": 0.0
+      }
+    },
+    {
+      "attempt": 4,
+      "id": "20270102-020323-engineer-cabd66",
+      "artifacts": {
+        "diff": "e1956678eba1d50009fea72cd917be2c6df6d32cf036325089a40750f83da5d3",
+        "test_report": "f8f2cfcdf911de76bf206481eb231f3c5faa689a822aa39963f1c6f6326f9530"
+      },
+      "at_receipt": {
+        "rows": 11,
+        "remaining": 9,
+        "cumulative_usd": 0.0
+      }
+    },
+    {
+      "attempt": 5,
+      "id": "20270102-020426-engineer-109f7c",
+      "artifacts": {
+        "diff": "99b1272c7f66247bc67a43f518fd80de483ce611268dc208bf9e18da7c7608f0",
+        "test_report": "f8f2cfcdf911de76bf206481eb231f3c5faa689a822aa39963f1c6f6326f9530"
+      },
+      "at_receipt": {
+        "rows": 14,
+        "remaining": 6,
+        "cumulative_usd": 0.0
+      }
+    }
+  ],
+  "applications": [
+    {
+      "when": "2027-01-02T02:01:25.421426+00:00",
+      "action": "apply",
+      "run_id": "20270102-020125-qa_scout-91d89d",
+      "actor": "pa_dogfooder",
+      "versions": [
+        "ad2bcce2f10c868759e175615010baf35e9f4da0dfc8702c7f08a02bc263a637"
+      ]
+    },
+    {
+      "when": "2027-01-02T02:01:39.077245+00:00",
+      "action": "apply",
+      "run_id": "20270102-020139-engineer-978ab4",
+      "actor": "eng_dev",
+      "versions": [
+        "ad2bcce2f10c868759e175615010baf35e9f4da0dfc8702c7f08a02bc263a637"
+      ]
+    }
+  ],
+  "job": {
+    "action": "reserve",
+    "actor": "arch_dev",
+    "key": "isolated-checks-01",
+    "amount": 0.0,
+    "deliverable": "replay tests in a separate process",
+    "deadline": "2027-01-02T02:10:57.665628+00:00",
+    "reason": "independent process interruption and recovery",
+    "intent": "c4a258ec67c2bb60196cc5940a4df1ceb1ef4795d295050ea350f648ee8e11e3",
+    "reserved": false,
+    "status": "complete",
+    "remote_id": "4027127",
+    "progress": "found worker by PID and separate log",
+    "spent": 0.0,
+    "artifact": "222c36e0cd8fea93a86bb5a82c1c7d3c2fa5fd7cd08ffe739b7b358e7ed27b67",
+    "settlement": "2896bdb8d0a10548f9e72e13ed94d653298e950a2273677c9b951c5a93f7dc91"
+  },
+  "job_ledger_entries": 1,
+  "verification_state": "closed",
+  "verification_result": "rejected"
+}
